@@ -120,7 +120,10 @@ def test_E2E_N9_03_backoffice_lista_e_relatorio(
     expect(page.locator("body")).to_contain_text(protocol)
     expect(page.locator("body")).to_contain_text(str(seed_term["year"]))
 
-    page.goto(f"{BASE_URL}/gestao/relatorios/financeiro/?term=all")
+    page.goto(
+        f"{BASE_URL}/gestao/relatorios/financeiro/"
+        f"?term=all&confirm=1&q={protocol}"
+    )
     _detail(page)
     expect(page.locator("body")).to_contain_text("Relatório Financeiro")
     expect(page.locator("body")).to_contain_text("Taxa de Projeto")

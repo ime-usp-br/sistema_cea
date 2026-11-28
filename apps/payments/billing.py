@@ -10,11 +10,14 @@ from .models import FeeRequirement, PaymentInstrument
 
 
 def fee_status_label(fee: FeeRequirement) -> str:
-    """Rótulo de situação da taxa no vocabulário do legado."""
+    """Rótulo de situação da taxa no vocabulário do legado.
+
+    Usa ``fee.payment_instruments.all()`` (aproveitando ``prefetch_related``)
+    em vez de ``fee.is_paid``, que dispara um ``EXISTS`` por taxa e causava
+    N+1 nas listagens/relatórios (RN-036/PERF).
+    """
     if fee.is_waived:
         return "Dispensada"
-    if fee.is_paid:
-        return "Pago"
     instruments = list(fee.payment_instruments.all())
     if any(
         item.state

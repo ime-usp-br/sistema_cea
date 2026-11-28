@@ -2444,6 +2444,148 @@ Os testes devem considerar as seguintes regras operacionais:
 
 ---
 
+## TS-REP-008 — Boleto pago prevalece sobre Pix cancelado
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- taxa com boleto pago e tentativa Pix cancelada posterior exibe status `Pago` e método `Boleto`;
+- o instrumento quitado é o principal da célula, não o mais recente por criação.
+
+---
+
+## TS-REP-009 — Duplicidade mostra pagamento mais recente por `paid_at`
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- dois instrumentos quitados na mesma taxa exibem o mais recente por `paid_at` como principal;
+- a linha sinaliza pagamento duplicado/excedente e soma o total efetivamente recebido.
+
+---
+
+## TS-REP-010 — Nome com fórmula é neutralizado em CSV/XLSX
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- nome iniciado por `=`, `+`, `-` ou `@` é exportado com prefixo de texto;
+- XLSX real (openpyxl) contém a célula neutralizada.
+
+---
+
+## TS-REP-011 — Exportação grava `FinancialExportAuditLog`
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- CSV e XLSX gravam usuário, formato, filtro, semestre e `row_count`;
+- o log dedicado é usado em vez de `ApplicationEvent`.
+
+---
+
+## TS-REP-012 — PII mascarada em tela e integral na exportação
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- tabela HTML exibe CPF/conta parcialmente mascarados;
+- CSV/XLSX exportam os dados integrais para uso institucional autorizado.
+
+---
+
+## TS-REP-013 — `?term=all` exige confirmação e aviso de PII
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- relatórios e exportações de todos os semestres exigem confirmação explícita;
+- aviso de sigilo/PII fica visível na tela e no bloqueio da exportação.
+
+---
+
+## TS-REP-014 — Relatório de auditoria conta submissões e correções reais
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- quantidade de submissões reflete o histórico da inscrição;
+- correções refletem submissões em `needs_correction`, não `reviews.count()`.
+
+---
+
+## TS-REP-015 — Relatório financeiro exibe devolução e saldo líquido
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- colunas de status de reembolso, valor devolvido e saldo líquido;
+- saldo líquido = total recebido − devoluções executadas.
+
+---
+
+## TS-REP-016 — Relatórios paginam, buscam e filtram
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- paginação de servidor em 25/50;
+- busca por protocolo/nome/e-mail e filtros de status/modalidade no financeiro e na auditoria.
+
+---
+
+# 21.1. Cenários de privacidade e DSAR
+
+## TS-PRV-001 — Aviso de Privacidade público e acessível
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- página pública `/privacidade/` descreve finalidades, compartilhamentos institucionais e canal do titular;
+- link funcional no rodapé, cadastro e ficha de inscrição.
+
+---
+
+## TS-PRV-002 — Secretaria corrige cadastro com trilha
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- Secretaria/Administrador alteram dados cadastrais/de contato com motivo obrigatório;
+- `ApplicationEvent` registra campos alterados e motivo, sem gravar PII no metadado.
+
+---
+
+## TS-PRV-003 — Anonimização bloqueada por fluxo ou pendência
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- anonimização bloqueada se houver inscrição ativa, taxa não quitada, pagamento em revisão ou devolução pendente;
+- ação restrita ao Administrador.
+
+---
+
+## TS-PRV-004 — Anonimização remove PII e preserva contabilidade
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- nome, CPF, e-mail, telefone, conta bancária e arquivos pessoais são removidos;
+- protocolo, valores de taxas, pagamentos e trilha financeira permanecem íntegros.
+
+---
+
+## TS-PRV-005 — Comando de anonimização exige confirmação
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- sem `--confirm` o comando falha sem alterar dados;
+- com confirmação e fundamentação executa a anonimização.
+
+---
+
 # 22. Cenários de eventos
 
 ## TS-EVT-001 — Eventos de inscrição

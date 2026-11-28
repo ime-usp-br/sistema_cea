@@ -112,7 +112,10 @@ def test_E2E_REP_002_sincronizacao_do_relatorio_usa_gateway_simulado(
     protocol = create_consultation_via_ui(page, login, track_protocol, e2e_term["id"])
     start_payment(page, protocol, "boleto")
     login_as("secretariat")
-    page.goto(f"{BASE_URL}/gestao/relatorios/financeiro/?term=all")
+    page.goto(
+        f"{BASE_URL}/gestao/relatorios/financeiro/"
+        f"?term=all&confirm=1&q={protocol}"
+    )
     wait_for_page(page, "Relatório Financeiro")
     row = page.locator("tr", has_text=protocol).first
     with page.expect_response(lambda response: "/sincronizar/" in response.url) as info:

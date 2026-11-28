@@ -490,6 +490,39 @@ class FinalDecisionForm(forms.Form):
     )
 
 
+class ApplicationContactUpdateForm(forms.ModelForm):
+    """Edição cadastral/de contato pela Secretaria (DSAR mediado, RN-040)."""
+
+    reason = forms.CharField(
+        widget=forms.Textarea(attrs={"rows": 3}),
+        label="Motivo da alteração",
+        required=True,
+    )
+
+    class Meta:
+        model = ServiceApplication
+        fields = [
+            "researcher_name",
+            "contact_email",
+            "contact_phone",
+            "tax_id",
+            "institution_name",
+            "course_name",
+            "mentor_name",
+            "has_whatsapp",
+        ]
+        labels = {
+            "researcher_name": "Nome do pesquisador",
+            "contact_email": "E-mail de contato",
+            "contact_phone": "Telefone de contato",
+            "tax_id": "CPF/CNPJ",
+            "institution_name": "Instituição/Unidade",
+            "course_name": "Curso",
+            "mentor_name": "Colaborador(es) ou orientador",
+            "has_whatsapp": "Telefone possui WhatsApp",
+        }
+
+
 class CancellationForm(forms.Form):
     """Motivo obrigatório para Cancelamento/Lixeira."""
 

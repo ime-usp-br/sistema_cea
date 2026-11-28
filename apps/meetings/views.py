@@ -2,10 +2,12 @@ from typing import Any, cast
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 
 from applications.models import ServiceApplication
+from base.pagination import PAGE_SIZE_CHOICES, paginate
 from payments.billing import fee_status_label
 from payments.models import FeeRequirement
 from terms.models import AcademicTerm
@@ -114,6 +116,38 @@ def _selected_term_id(selected_term, raw_term):
     return "all" if raw_term == "all" else None
 
 
+def _apply_application_filters(queryset, request, prefix: str):
+    """Busca e filtros de status/modalidade aplicados à inscrição relacionada."""
+    query = (request.GET.get("q") or "").strip()
+    if query:
+        queryset = queryset.filter(
+            Q(**{f"{prefix}protocol__icontains": query})
+            | Q(**{f"{prefix}researcher_name__icontains": query})
+            | Q(**{f"{prefix}contact_email__icontains": query})
+            | Q(**{f"{prefix}legacy_contact_email__icontains": query})
+        )
+    status = (request.GET.get("status") or "").strip()
+    modality = (request.GET.get("modality") or "").strip()
+    if status:
+        queryset = queryset.filter(**{f"{prefix}lifecycle_status": status})
+    if modality:
+        queryset = queryset.filter(**{f"{prefix}modality": modality})
+    return queryset
+
+
+def _list_context(request, page_obj, page_size) -> dict[str, Any]:
+    return {
+        "page_obj": page_obj,
+        "page_size": page_size,
+        "page_size_choices": PAGE_SIZE_CHOICES,
+        "q": (request.GET.get("q") or "").strip(),
+        "selected_status": (request.GET.get("status") or "").strip(),
+        "selected_modality": (request.GET.get("modality") or "").strip(),
+        "status_choices": ServiceApplication.LifecycleStatus.choices,
+        "modality_choices": ServiceApplication.Modality.choices,
+    }
+
+
 class ScreeningListView(RoleRequiredMixin, View):
     """Triagens de Projeto, por semestre (substitui a tela de Agendamentos)."""
 
@@ -125,11 +159,14 @@ class ScreeningListView(RoleRequiredMixin, View):
         raw_term = term_filter_id(request)
         selected_term = None if raw_term == "all" else resolve_term(request)
 
-        screenings = ProjectScreening.objects.select_related(
-            "application", "application__term"
-        ).order_by("-scheduled_date", "-scheduled_time")
+        screenings = (
+            ProjectScreening.objects.select_related("application", "application__term")
+            .prefetch_related("application__fee_requirements")
+            .order_by("-scheduled_date", "-scheduled_time")
+        )
         if selected_term is not None:
             screenings = screenings.filter(application__term=selected_term)
+        screenings = _apply_application_filters(screenings, request, "application__")
 
         awaiting = (
             ServiceApplication.objects.select_related("term")
@@ -141,8 +178,9 @@ class ScreeningListView(RoleRequiredMixin, View):
         if selected_term is not None:
             awaiting = awaiting.filter(term=selected_term)
 
+        page_obj, page_size = paginate(request, screenings)
         rows = []
-        for screening in screenings:
+        for screening in page_obj.object_list:
             application = screening.application
             project_fee = next(
                 (
@@ -168,12 +206,13 @@ class ScreeningListView(RoleRequiredMixin, View):
             {
                 "rows": rows,
                 "awaiting": awaiting,
-                "terms": list(AcademicTerm.objects.all()),
+                "terms": AcademicTerm.cached_list(),
                 "selected_term": selected_term,
                 "selected_term_id": _selected_term_id(selected_term, raw_term),
                 "show_all": raw_term == "all",
                 "can_manage": _can(user, _SECRETARIAT_ROLES),
                 "can_register_feedback": _can(user, _FEEDBACK_ROLES),
+                **_list_context(request, page_obj, page_size),
             },
         )
 
@@ -194,6 +233,7 @@ class ConsultationListView(RoleRequiredMixin, View):
         ).order_by("-scheduled_date", "-scheduled_time")
         if selected_term is not None:
             meetings = meetings.filter(application__term=selected_term)
+        meetings = _apply_application_filters(meetings, request, "application__")
 
         awaiting = (
             ServiceApplication.objects.select_related("term")
@@ -205,9 +245,10 @@ class ConsultationListView(RoleRequiredMixin, View):
         if selected_term is not None:
             awaiting = awaiting.filter(term=selected_term)
 
+        page_obj, page_size = paginate(request, meetings)
         rows = [
             {"meeting": meeting, "application": meeting.application}
-            for meeting in meetings
+            for meeting in page_obj.object_list
         ]
 
         return render(
@@ -216,12 +257,13 @@ class ConsultationListView(RoleRequiredMixin, View):
             {
                 "rows": rows,
                 "awaiting": awaiting,
-                "terms": list(AcademicTerm.objects.all()),
+                "terms": AcademicTerm.cached_list(),
                 "selected_term": selected_term,
                 "selected_term_id": _selected_term_id(selected_term, raw_term),
                 "show_all": raw_term == "all",
                 "can_manage": _can(user, _SECRETARIAT_ROLES),
                 "can_register_feedback": _can(user, _FEEDBACK_ROLES),
+                **_list_context(request, page_obj, page_size),
             },
         )
 

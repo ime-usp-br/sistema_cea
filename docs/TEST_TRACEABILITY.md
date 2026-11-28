@@ -212,6 +212,20 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-REP-005 | Exportação XLSX | `apps/reports/tests.py::test_TS_REP_005_exportacao_xlsx_colunas_financeiras`<br>`e2e/test_backoffice_e2e.py::test_E2E_REP_001_004_005_relatorio_financeiro_e_exportacoes` | Coberto |
 | TS-REP-006 | Relatório de auditoria | `apps/reports/tests.py::test_TS_REP_006_relatorio_auditoria_mostra_submissoes_e_decisoes`<br>`e2e/test_backoffice_e2e.py::test_E2E_REP_006_relatorio_de_auditoria` | Coberto |
 | TS-REP-007 | Relatório agrupado e export por semestre | `apps/reports/test_grouped_report.py::test_TS_REP_007_uma_linha_por_inscricao_com_tres_taxas`<br>`apps/reports/test_grouped_report.py::test_TS_REP_007_export_csv_usa_semestre_e_contem_taxas` | Coberto |
+| TS-REP-008 | Boleto pago prevalece sobre Pix cancelado | `apps/reports/tests.py::test_TS_REP_008_boleto_pago_prevalece_sobre_pix_cancelado` | Coberto |
+| TS-REP-009 | Duplicidade mostra pagamento mais recente por `paid_at` | `apps/reports/tests.py::test_TS_REP_009_duplicidade_usa_pagamento_mais_recente_por_paid_at` | Coberto |
+| TS-REP-010 | Nome com fórmula é neutralizado em CSV/XLSX | `apps/reports/tests.py::test_TS_REP_010_formula_em_nome_e_escapada_em_csv_e_xlsx` | Coberto |
+| TS-REP-011 | Exportação grava `FinancialExportAuditLog` | `apps/reports/tests.py::test_TS_REP_011_exportacao_grava_audit_log_com_filtros` | Coberto |
+| TS-REP-012 | PII mascarada em tela e integral na exportação | `apps/reports/tests.py::test_TS_REP_012_html_mascara_pii_e_exportacao_exporta_integral` | Coberto |
+| TS-REP-013 | `?term=all` exige confirmação e aviso de PII | `apps/reports/tests.py::test_TS_REP_013_term_all_exige_confirmacao_e_aviso_de_pii` | Coberto |
+| TS-REP-014 | Relatório de auditoria conta submissões e correções reais | `apps/reports/tests.py::test_TS_REP_014_auditoria_conta_submissoes_e_correcoes_reais` | Coberto |
+| TS-REP-015 | Relatório financeiro exibe devolução e saldo líquido | `apps/reports/tests.py::test_TS_REP_015_relatorio_exibe_devolucao_e_saldo_liquido` | Coberto |
+| TS-REP-016 | Relatórios paginam, buscam e filtram | `apps/reports/tests.py::test_TS_REP_016_relatorios_paginam_e_filtram` | Coberto |
+| TS-PRV-001 | Aviso de Privacidade público e acessível | `apps/applications/tests/test_privacy.py::test_TS_PRV_001_aviso_de_privacidade_publico_e_links`<br>`e2e/test_backoffice_e2e.py::test_E2E_PRV_001_aviso_de_privacidade_publico` | Coberto |
+| TS-PRV-002 | Secretaria corrige cadastro com trilha | `apps/applications/tests/test_privacy.py::test_TS_PRV_002_secretaria_corrige_cadastro_com_evento` | Coberto |
+| TS-PRV-003 | Anonimização bloqueada por fluxo ou pendência | `apps/applications/tests/test_privacy.py::test_TS_PRV_003_anonimizacao_bloqueada_com_fluxo_ou_pendencia` | Coberto |
+| TS-PRV-004 | Anonimização remove PII e preserva contabilidade | `apps/applications/tests/test_privacy.py::test_TS_PRV_004_anonimizacao_encerrada_limpa_pii_e_preserva_contabilidade` | Coberto |
+| TS-PRV-005 | Comando de anonimização exige confirmação | `apps/applications/tests/test_privacy.py::test_TS_PRV_005_comando_de_anonimizacao_exige_confirmacao` | Coberto |
 | TS-EVT-001 | Eventos de inscrição | `e2e/test_backoffice_e2e.py::test_E2E_EVT_001_historico_lista_eventos_da_inscricao` | Coberto |
 | TS-EVT-002 | Eventos de auditoria | `e2e/test_full_journeys_e2e.py::test_E2E_PROJECT_001_jornada_completa_ate_aprovado_como_projeto` | Coberto |
 | TS-EVT-003 | Eventos financeiros | `e2e/test_payments_e2e.py::test_E2E_REF_001_002_003_reembolso_completo_pela_ui` | Coberto |

@@ -1,12 +1,19 @@
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Any
 
+from django.core.cache import cache
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from applications.models import ServiceApplication
 from applications.services import ApplicationSubmissionService
 from audits.services import DatasetAuditService
-from payments.models import PaymentInstrument
+from bank_slips.models import BankSlipPaymentInstrument
+from payments.models import PaymentInstrument, RefundRequest
+from reports.models import FinancialExportAuditLog
 from reports.services import ReportService
 from terms.models import AcademicTerm
 from users.models import User
@@ -41,14 +48,16 @@ class ReportScenarioTests(TestCase):
         self.term = AcademicTerm.objects.create(year=2026, period="first")
         self.service = ReportService()
 
-    def create_project(self) -> ServiceApplication:
-        return ApplicationSubmissionService().create_application(
-            term=self.term,
-            owner=self.candidate,
-            modality="project",
-            researcher_name="Maria Pesquisadora",
-            contact_email="maria@example.com",
-        )
+    def create_project(self, **overrides) -> ServiceApplication:
+        payload: dict[str, Any] = {
+            "term": self.term,
+            "owner": self.candidate,
+            "modality": "project",
+            "researcher_name": "Maria Pesquisadora",
+            "contact_email": "maria@example.com",
+        }
+        payload.update(overrides)
+        return ApplicationSubmissionService().create_application(**payload)
 
     def ensure_fee(self, app: ServiceApplication):
         from payments.services import FeeCalculationService
@@ -146,7 +155,8 @@ class ReportScenarioTests(TestCase):
         self.assertEqual(row["project"], app.project_title or "")
         self.assertEqual(row["channel"], "Link externo")
         self.assertEqual(row["teacher_decision"], "Aprovado")
-        self.assertGreaterEqual(row["corrections"], 1)
+        self.assertEqual(row["submissions"], 1)
+        self.assertEqual(row["corrections"], 0)
 
     # TST-REP-001
     def test_views_requerem_permissao_secretaria(self):
@@ -155,6 +165,289 @@ class ReportScenarioTests(TestCase):
         self.assertEqual(response.status_code, 403)
         response = self.client.get(reverse("reports:audit_report"))
         self.assertEqual(response.status_code, 403)
+
+    def _paid_bank_slip(
+        self,
+        fee,
+        *,
+        reference: str,
+        amount: Decimal,
+        payment_date: date,
+        paid_at: datetime,
+    ) -> PaymentInstrument:
+        instrument = PaymentInstrument.objects.create(
+            fee_requirement=fee,
+            method=PaymentInstrument.Method.BANK_SLIP,
+            state=PaymentInstrument.State.PAID,
+            amount=amount,
+            paid_at=paid_at,
+        )
+        BankSlipPaymentInstrument.objects.create(
+            payment_instrument=instrument,
+            bank_slip_reference=reference,
+            bank_status=BankSlipPaymentInstrument.BankStatus.PAID,
+            document_amount=amount,
+            paid_amount=amount,
+            payment_date=payment_date,
+        )
+        return instrument
+
+    def test_TS_REP_008_boleto_pago_prevalece_sobre_pix_cancelado(self):
+        app = self.create_project()
+        fee = self.ensure_fee(app)
+        self._paid_bank_slip(
+            fee,
+            reference="B-001",
+            amount=fee.amount,
+            payment_date=date(2026, 1, 10),
+            paid_at=datetime(2026, 1, 10, 12, tzinfo=UTC),
+        )
+        PaymentInstrument.objects.create(
+            fee_requirement=fee,
+            method=PaymentInstrument.Method.PIX,
+            state=PaymentInstrument.State.CANCELED,
+            amount=fee.amount,
+        )
+        rows = self.service.build_financial_report_data(term=self.term)
+        cell = rows[0]["fees"]["application_fee"]
+        self.assertEqual(cell["status"], "Pago")
+        self.assertEqual(cell["method"], PaymentInstrument.Method.BANK_SLIP)
+        self.assertFalse(cell["duplicate"])
+
+    def test_TS_REP_009_duplicidade_usa_pagamento_mais_recente_por_paid_at(self):
+        app = self.create_project()
+        fee = self.ensure_fee(app)
+        PaymentInstrument.objects.create(
+            fee_requirement=fee,
+            method=PaymentInstrument.Method.PIX,
+            state=PaymentInstrument.State.PAID,
+            amount=fee.amount,
+            paid_at=datetime(2026, 1, 5, 10, tzinfo=UTC),
+        )
+        self._paid_bank_slip(
+            fee,
+            reference="B-002",
+            amount=fee.amount,
+            payment_date=date(2026, 2, 20),
+            paid_at=datetime(2026, 2, 20, 10, tzinfo=UTC),
+        )
+        rows = self.service.build_financial_report_data(term=self.term)
+        cell = rows[0]["fees"]["application_fee"]
+        self.assertEqual(cell["method"], PaymentInstrument.Method.BANK_SLIP)
+        self.assertTrue(cell["duplicate"])
+        self.assertEqual(cell["duplicate_count"], 2)
+        self.assertEqual(cell["total_received"], Decimal("160.00"))
+        self.assertEqual(rows[0]["total_received"], Decimal("160.00"))
+
+    def test_TS_REP_010_formula_em_nome_e_escapada_em_csv_e_xlsx(self):
+        from io import BytesIO
+
+        import openpyxl
+
+        app = self.create_project(researcher_name="=CMD|' /C calc'!A0")
+        self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
+        csv_response = self.service.export_financial_csv(term=self.term)
+        csv_content = csv_response.content.decode("utf-8-sig")
+        self.assertIn("'=CMD|' /C calc'!A0", csv_content)
+
+        xlsx_response = self.service.export_financial_xlsx(term=self.term)
+        workbook = openpyxl.load_workbook(BytesIO(xlsx_response.content))
+        sheet = workbook.active
+        header = [cell.value for cell in sheet[1]]
+        name_index = header.index("Pesquisador") + 1
+        value = sheet.cell(row=2, column=name_index).value
+        self.assertEqual(value, "'=CMD|' /C calc'!A0")
+
+    def test_TS_REP_011_exportacao_grava_audit_log_com_filtros(self):
+        app = self.create_project()
+        self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
+        self.client.force_login(self.secretariat)
+        response = self.client.get(
+            reverse("reports:financial_csv"),
+            {"term": str(self.term.pk), "q": app.protocol},
+        )
+        self.assertEqual(response.status_code, 200)
+        log = FinancialExportAuditLog.objects.get()
+        self.assertEqual(log.user, self.secretariat)
+        self.assertEqual(log.export_format, FinancialExportAuditLog.ExportFormat.CSV)
+        self.assertEqual(log.report_type, FinancialExportAuditLog.ReportType.FINANCIAL)
+        self.assertEqual(log.term, self.term)
+        self.assertIsNotNone(log.filters)
+        assert log.filters is not None
+        self.assertEqual(log.filters["term"], str(self.term.pk))
+        self.assertEqual(log.filters["q"], app.protocol)
+        self.assertEqual(log.row_count, 1)
+
+        self.client.get(
+            reverse("reports:financial_xlsx"), {"term": self.term.pk}
+        )
+        self.assertEqual(FinancialExportAuditLog.objects.count(), 2)
+        self.assertTrue(
+            FinancialExportAuditLog.objects.filter(
+                export_format=FinancialExportAuditLog.ExportFormat.XLSX
+            ).exists()
+        )
+
+    def test_TS_REP_012_html_mascara_pii_e_exportacao_exporta_integral(self):
+        app = self.create_project(
+            tax_id="123.456.789-01",
+            refund_account_holder_name="Maria",
+            refund_account_holder_tax_id="123.456.789-01",
+            refund_bank_name="Banco Teste",
+            refund_branch_number="0001",
+            refund_bank_account_number="12345-6",
+            refund_bank_account_type="checking",
+        )
+        self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
+        self.client.force_login(self.secretariat)
+        html = self.client.get(
+            reverse("reports:financial_report"), {"term": self.term.pk}
+        ).content.decode("utf-8")
+        self.assertIn("***.456.789-**", html)
+        self.assertIn("****345-6", html)
+        self.assertNotIn("123.456.789-01", html)
+
+        csv_content = self.service.export_financial_csv(term=self.term).content.decode(
+            "utf-8-sig"
+        )
+        self.assertIn("123.456.789-01", csv_content)
+        self.assertIn("12345-6", csv_content)
+
+    def test_TS_REP_013_term_all_exige_confirmacao_e_aviso_de_pii(self):
+        app = self.create_project()
+        self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
+        self.client.force_login(self.secretariat)
+        confirmation = self.client.get(
+            reverse("reports:financial_report"), {"term": "all"}
+        )
+        self.assertContains(confirmation, "Confirmação obrigatória")
+        self.assertContains(confirmation, "dados pessoais")
+        self.assertNotContains(confirmation, app.protocol)
+
+        confirmed = self.client.get(
+            reverse("reports:financial_report"), {"term": "all", "confirm": "1"}
+        )
+        self.assertContains(confirmed, app.protocol)
+        self.assertContains(confirmed, "Documento sigiloso")
+
+        blocked = self.client.get(
+            reverse("reports:financial_csv"), {"term": "all"}
+        )
+        self.assertEqual(blocked.status_code, 400)
+        allowed = self.client.get(
+            reverse("reports:financial_csv"), {"term": "all", "confirm": "1"}
+        )
+        self.assertEqual(allowed.status_code, 200)
+        allowed_log = FinancialExportAuditLog.objects.get()
+        self.assertIsNotNone(allowed_log.filters)
+        assert allowed_log.filters is not None
+        self.assertEqual(allowed_log.filters["term"], "all")
+
+    def test_TS_REP_014_auditoria_conta_submissoes_e_correcoes_reais(self):
+        app = self.create_project()
+        self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
+        audit_service = DatasetAuditService()
+        app.lifecycle_status = ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        app.dataset_audit_required = True
+        app.save(
+            update_fields=["lifecycle_status", "dataset_audit_required", "updated_at"]
+        )
+        audit_service.select_for_audit(
+            applications=[app], selected_by=self.secretariat
+        )
+        app.refresh_from_db()
+        first = audit_service.submit_dataset(
+            application=app,
+            submitted_by=self.candidate,
+            channel="external_link",
+            external_url="https://example.com/primeira",
+            external_link_declaration=True,
+            desidentification_declared=True,
+        )
+        audit_service.review_submission(
+            submission=first,
+            reviewer=self.teacher,
+            outcome="needs_correction",
+        )
+        app.refresh_from_db()
+        second = audit_service.submit_dataset(
+            application=app,
+            submitted_by=self.candidate,
+            channel="external_link",
+            external_url="https://example.com/segunda",
+            external_link_declaration=True,
+            desidentification_declared=True,
+        )
+        audit_service.review_submission(
+            submission=second,
+            reviewer=self.teacher,
+            outcome="approved",
+        )
+        rows = self.service.build_audit_report_data(term=self.term)
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row["submissions"] == 2 for row in rows))
+        self.assertTrue(all(row["corrections"] == 1 for row in rows))
+
+    def test_TS_REP_015_relatorio_exibe_devolucao_e_saldo_liquido(self):
+        app = self.create_project()
+        self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
+        RefundRequest.objects.create(
+            application=app,
+            status=RefundRequest.Status.EXECUTED,
+            amount=Decimal("30.00"),
+            reason="Desistência",
+        )
+        row = self.service.build_financial_report_data(term=self.term)[0]
+        self.assertEqual(row["refund_status"], "Executado")
+        self.assertEqual(row["refunded_amount"], Decimal("30.00"))
+        self.assertEqual(row["total_received"], Decimal("80.00"))
+        self.assertEqual(row["net_amount"], Decimal("50.00"))
+
+        self.client.force_login(self.secretariat)
+        html = self.client.get(
+            reverse("reports:financial_report"), {"term": self.term.pk}
+        ).content.decode("utf-8")
+        self.assertIn("Saldo líquido", html)
+        self.assertIn("Devolvido", html)
+
+    def test_TS_REP_016_relatorios_paginam_e_filtram(self):
+        for index in range(30):
+            ServiceApplication.objects.create(
+                term=self.term,
+                owner=self.candidate,
+                protocol=f"90000{index:04d}",
+                modality=(
+                    ServiceApplication.Modality.PROJECT
+                    if index % 2 == 0
+                    else ServiceApplication.Modality.CONSULTATION
+                ),
+                lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
+                researcher_name=f"Pessoa {index}",
+                contact_email=f"pessoa{index}@example.com",
+            )
+        self.client.force_login(self.secretariat)
+        first = self.client.get(
+            reverse("reports:financial_report"),
+            {"term": str(self.term.pk), "page_size": "25"},
+        )
+        self.assertEqual(len(first.context["rows"]), 25)
+        self.assertEqual(first.context["page_obj"].paginator.count, 30)
+        second = self.client.get(
+            reverse("reports:financial_report"),
+            {"term": str(self.term.pk), "page_size": "25", "page": "2"},
+        )
+        self.assertEqual(len(second.context["rows"]), 5)
+
+        filtered = self.client.get(
+            reverse("reports:financial_report"),
+            {
+                "term": str(self.term.pk),
+                "q": "900000007",
+                "modality": ServiceApplication.Modality.CONSULTATION,
+            },
+        )
+        self.assertEqual(len(filtered.context["rows"]), 1)
+        self.assertEqual(filtered.context["rows"][0]["protocol"], "900000007")
 
     # TST-REP-002
     def test_views_disponiveis_para_secretaria_e_admin(self):
@@ -172,3 +465,43 @@ class ReportScenarioTests(TestCase):
             self.assertEqual(
                 self.client.get(reverse("reports:financial_xlsx")).status_code, 200
             )
+
+    # TST-REP-017
+    def test_relatorio_financeiro_sem_regressao_n_mais_1(self) -> None:
+        first = self.create_project()
+        self.create_paid_instrument(first, PaymentInstrument.Method.PIX)
+        self.client.force_login(self.secretariat)
+        cache.clear()
+        AcademicTerm.current()
+        AcademicTerm.cached_list()
+
+        def count_queries() -> int:
+            with CaptureQueriesContext(connection) as ctx:
+                response = self.client.get(
+                    reverse("reports:financial_report"),
+                    {"term": str(self.term.pk), "page_size": "50"},
+                )
+                self.assertEqual(response.status_code, 200)
+            return len(ctx)
+
+        baseline = count_queries()
+        for index in range(5):
+            application = self.create_project(
+                researcher_name=f"Pessoa {index}",
+                contact_email=f"pessoa{index}@example.com",
+            )
+            self.create_paid_instrument(application, PaymentInstrument.Method.PIX)
+            fee = application.fee_requirements.first()
+            assert fee is not None
+            PaymentInstrument.objects.create(
+                fee_requirement=fee,
+                method=PaymentInstrument.Method.BANK_SLIP,
+                state=PaymentInstrument.State.CANCELED,
+                amount=fee.amount,
+            )
+        after = count_queries()
+        self.assertEqual(
+            baseline,
+            after,
+            f"Relatório financeiro disparou N+1 ({baseline} -> {after}).",
+        )

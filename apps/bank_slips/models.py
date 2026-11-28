@@ -38,6 +38,12 @@ class BankSlipPaymentInstrument(models.Model):
     class Meta:
         db_table = "bank_slip_payment_instruments"
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["bank_status", "due_date"],
+                name="idx_bank_slips_status_due",
+            ),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(bank_status__in=["E", "P", "V", "C"]),

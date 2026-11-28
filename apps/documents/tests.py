@@ -2,7 +2,10 @@ from datetime import date, time
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.core.cache import cache
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from applications.models import ServiceApplication
@@ -336,3 +339,62 @@ class DocumentDownloadViewTests(TestCase):
             )
         )
         self.assertEqual(response.status_code, 403)
+
+    # TST-DOC-015
+    def test_pdf_completo_sem_regressao_n_mais_1(self) -> None:
+        from applications.models import ApplicationAttachment
+        from files.models import FileAsset
+
+        secretariat = User.objects.create_user(
+            username="sec_pdf",
+            email="sec_pdf@example.com",
+            password="pass",
+            role=User.Role.SECRETARIAT,
+        )
+        self.client.force_login(secretariat)
+        cache.clear()
+        AcademicTerm.current()
+        AcademicTerm.cached_list()
+
+        baseline_asset = FileAsset.objects.create(
+            original_filename="anexo-base.pdf",
+            storage_key="anexos/anexo-base.pdf",
+            purpose=FileAsset.Purpose.APPLICATION_ATTACHMENT,
+            application=self.application,
+        )
+        ApplicationAttachment.objects.create(
+            application=self.application, file_asset=baseline_asset
+        )
+
+        def count_queries() -> int:
+            with patch.object(
+                DocumentRenderingService,
+                "_convert_to_pdf",
+                staticmethod(_capture_html),
+            ), CaptureQueriesContext(connection) as ctx:
+                response = self.client.get(
+                    reverse(
+                        "documents:application_full_pdf",
+                        kwargs={"protocol": self.application.protocol},
+                    )
+                )
+                self.assertEqual(response.status_code, 200)
+            return len(ctx)
+
+        baseline = count_queries()
+        for index in range(5):
+            asset = FileAsset.objects.create(
+                original_filename=f"anexo{index}.pdf",
+                storage_key=f"anexos/anexo{index}.pdf",
+                purpose=FileAsset.Purpose.APPLICATION_ATTACHMENT,
+                application=self.application,
+            )
+            ApplicationAttachment.objects.create(
+                application=self.application, file_asset=asset
+            )
+        after = count_queries()
+        self.assertEqual(
+            baseline,
+            after,
+            f"PDF completo disparou N+1 ({baseline} -> {after}).",
+        )

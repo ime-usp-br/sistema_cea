@@ -9,6 +9,15 @@ class FinancialExportAuditLog(models.Model):
         CSV = "csv", "CSV"
         XLSX = "xlsx", "XLSX"
 
+    class ReportType(models.TextChoices):
+        FINANCIAL = "financial", "Financeiro"
+        AUDIT = "audit", "Auditoria"
+
+    report_type = models.CharField(
+        max_length=20,
+        choices=ReportType.choices,
+        default=ReportType.FINANCIAL,
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,

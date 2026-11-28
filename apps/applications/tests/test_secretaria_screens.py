@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from applications.models import ApplicationEvent, ServiceApplication
 from applications.services import ApplicationSubmissionService
@@ -123,6 +124,89 @@ class SecretariaScreenTests(TestCase):
         self.assertContains(response, "evento do segundo semestre")
         self.assertNotContains(response, "evento do primeiro")
 
+    # TST-APP-109
+    def test_lista_pagina_busca_e_filtra_status_modalidade(self) -> None:
+        for index in range(30):
+            ServiceApplication.objects.create(
+                term=self.term_second,
+                owner=self.owner,
+                protocol=f"80000{index:04d}",
+                modality=(
+                    ServiceApplication.Modality.PROJECT
+                    if index % 2 == 0
+                    else ServiceApplication.Modality.CONSULTATION
+                ),
+                lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
+                researcher_name=f"Pessoa {index}",
+                contact_email=f"pessoa{index}@example.com",
+            )
+        self.client.force_login(self.secretariat)
+        first = self.client.get(
+            reverse("applications:list"), {"page_size": "25"}
+        )
+        self.assertEqual(len(first.context["rows"]), 25)
+        self.assertEqual(first.context["page_obj"].paginator.count, 30)
+        second = self.client.get(
+            reverse("applications:list"), {"page_size": "25", "page": "2"}
+        )
+        self.assertEqual(len(second.context["rows"]), 5)
+
+        searched = self.client.get(
+            reverse("applications:list"), {"q": "800000017"}
+        )
+        self.assertEqual(len(searched.context["rows"]), 1)
+        self.assertEqual(
+            searched.context["rows"][0]["application"].protocol, "800000017"
+        )
+
+        filtered = self.client.get(
+            reverse("applications:list"),
+            {"modality": ServiceApplication.Modality.CONSULTATION},
+        )
+        self.assertEqual(len(filtered.context["rows"]), 15)
+
+    # TST-APP-110
+    def test_lixeira_pagina_busca_e_filtra(self) -> None:
+        for index in range(30):
+            application = ServiceApplication.objects.create(
+                term=self.term_second,
+                owner=self.owner,
+                protocol=f"81000{index:04d}",
+                modality=ServiceApplication.Modality.PROJECT,
+                lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
+                researcher_name=f"Excluída {index}",
+                contact_email=f"excluida{index}@example.com",
+                soft_deleted_at=timezone.now(),
+            )
+            self.assertIsNotNone(application.soft_deleted_at)
+        self.client.force_login(self.secretariat)
+        first = self.client.get(
+            reverse("applications:deleted_list"), {"term": "all", "page_size": "25"}
+        )
+        self.assertEqual(len(first.context["applications"]), 25)
+        searched = self.client.get(
+            reverse("applications:deleted_list"),
+            {"term": "all", "q": "810000021"},
+        )
+        self.assertEqual(len(searched.context["applications"]), 1)
+
+    # TST-APP-111
+    def test_historico_pagina_busca_e_filtra(self) -> None:
+        application = self._create(self.term_second)
+        for index in range(30):
+            application.events.create(
+                event_code="test.event", description=f"Evento {index}"
+            )
+        self.client.force_login(self.secretariat)
+        first = self.client.get(
+            reverse("applications:event_list"), {"page_size": "25"}
+        )
+        self.assertEqual(len(first.context["events"]), 25)
+        searched = self.client.get(
+            reverse("applications:event_list"), {"q": "Evento 7"}
+        )
+        self.assertEqual(len(searched.context["events"]), 1)
+
     # TS-APP-PDF-LEGADO
     def test_TST_APP_040_PDF_full_contem_itens_do_legado(self) -> None:
         from unittest.mock import patch
@@ -151,3 +235,47 @@ class SecretariaScreenTests(TestCase):
         self.assertIn("Vínculo com a Instituição:", content)
         self.assertIn("Finalidade do projeto:", content)
         self.assertIn("Área de conhecimento:", content)
+
+    # TST-APP-112
+    def test_detalhe_sem_regressao_n_mais_1(self) -> None:
+        from django.core.cache import cache
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from payments.models import FeeRequirement, PaymentInstrument
+
+        application = self._create(self.term_second)
+        fee = FeeRequirement.objects.get(application=application)
+        PaymentInstrument.objects.create(
+            fee_requirement=fee,
+            method=PaymentInstrument.Method.PIX,
+            state=PaymentInstrument.State.CANCELED,
+            amount=fee.amount,
+        )
+        self.client.force_login(self.secretariat)
+        cache.clear()
+        AcademicTerm.current()
+        AcademicTerm.cached_list()
+
+        def count_queries() -> int:
+            with CaptureQueriesContext(connection) as ctx:
+                response = self.client.get(
+                    reverse("applications:detail", args=[application.protocol])
+                )
+                self.assertEqual(response.status_code, 200)
+            return len(ctx)
+
+        baseline = count_queries()
+        for _ in range(5):
+            PaymentInstrument.objects.create(
+                fee_requirement=fee,
+                method=PaymentInstrument.Method.PIX,
+                state=PaymentInstrument.State.CANCELED,
+                amount=fee.amount,
+            )
+        after = count_queries()
+        self.assertEqual(
+            baseline,
+            after,
+            f"Detalhe disparou N+1 ({baseline} -> {after}).",
+        )

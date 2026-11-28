@@ -1,7 +1,7 @@
 # Inscrições CEA — Sistema de Inscrições do CEA/IME-USP
 
 Aplicação web para o processo de inscrições, pagamentos, auditoria de dados e
-seleção de projetos do Centro de Ensino e Aprendizagem (CEA) do IME-USP.
+seleção de projetos do Centro de Estatística Aplicada (CEA) do IME-USP.
 
 - **Stack:** Python 3.14 · Django 5.2 LTS · MariaDB 10.5.21 · Redis · Celery
 - **Autenticação:** Senha Única USP (OAuth 1.0a) + login local para candidatos

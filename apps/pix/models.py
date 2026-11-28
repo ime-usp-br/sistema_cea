@@ -61,6 +61,11 @@ class PixWebhookEvent(models.Model):
     class Meta:
         db_table = "pix_webhook_events"
         ordering = ["-received_at"]
+        indexes = [
+            models.Index(
+                fields=["pix_reference"], name="idx_pix_webhooks_reference"
+            ),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(

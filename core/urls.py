@@ -21,7 +21,7 @@ from django.shortcuts import redirect
 from django.urls import include, path
 
 from base.health import health_live, health_ready
-from base.views import index, logout_view
+from base.views import index, logout_view, privacy_notice
 from users.views import UserLoginView
 
 
@@ -94,6 +94,7 @@ urlpatterns = [
     ),
     path('health/live/', health_live, name='health_live'),
     path('health/ready/', health_ready, name='health_ready'),
+    path('privacidade/', privacy_notice, name='privacy'),
     path('', index, name='index'),
     path('', include('users.urls')),
     path('', include('terms.urls')),

@@ -94,7 +94,10 @@
     </main>
 
     <footer class="container footer-main">
-        <p>&copy; {% now "Y" %} - Universidade de São Paulo</p>
+        <p>
+            &copy; {% now "Y" %} - Universidade de São Paulo |
+            <a href="{% url 'privacy' %}">Aviso de Privacidade</a>
+        </p>
     </footer>
 
     {% block extra_js %}{% endblock %}

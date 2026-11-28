@@ -158,19 +158,30 @@ def test_E2E_REP_001_004_005_relatorio_financeiro_e_exportacoes(
     login_as("secretariat")
     page.goto(f"{BASE_URL}/gestao/relatorios/financeiro/?term=all")
     wait_for_page(page, "Relatório Financeiro")
+    expect(page.locator("body")).to_contain_text("Confirmação obrigatória")
+    expect(page.locator("body")).to_contain_text("dados pessoais")
+
+    page.goto(
+        f"{BASE_URL}/gestao/relatorios/financeiro/"
+        f"?term=all&confirm=1&q={protocol}"
+    )
+    wait_for_page(page, "Relatório Financeiro")
     expect(page.locator("body")).to_contain_text(protocol)
     expect(page.locator("body")).to_contain_text("R$ 140,00")
 
-    csv = page.request.get(f"{BASE_URL}/gestao/relatorios/financeiro/csv/?term=all")
+    csv = page.request.get(
+        f"{BASE_URL}/gestao/relatorios/financeiro/csv/?term=all&confirm=1"
+    )
     assert csv.status == 200
     assert protocol.encode() in csv.body()
 
-    xlsx = page.request.get(f"{BASE_URL}/gestao/relatorios/financeiro/xlsx/?term=all")
+    xlsx = page.request.get(
+        f"{BASE_URL}/gestao/relatorios/financeiro/xlsx/?term=all&confirm=1"
+    )
     assert xlsx.status == 200
-    # Com openpyxl instalado o conteúdo é XLSX (zip "PK"); sem ele o serviço
-    # cai no fallback TSV (TS-REP-005). Em ambos os casos o protocolo aparece.
+    # openpyxl real: XLSX é um ZIP ("PK") e o protocolo aparece no conteúdo.
     body = xlsx.body()
-    assert body.startswith(b"PK") or protocol.encode() in body
+    assert body.startswith(b"PK")
     assert "attachment" in xlsx.headers.get("content-disposition", "")
 
 
@@ -184,7 +195,10 @@ def test_E2E_REP_006_relatorio_de_auditoria(
     login()
     submit_dataset_file(page, protocol)
     login_as("secretariat")
-    page.goto(f"{BASE_URL}/gestao/relatorios/auditoria/?term=all")
+    page.goto(
+        f"{BASE_URL}/gestao/relatorios/auditoria/"
+        f"?term=all&confirm=1&q={protocol}"
+    )
     wait_for_page(page)
     expect(page.locator("body")).to_contain_text(protocol)
 
@@ -231,3 +245,13 @@ def test_E2E_DOC_001_pdfs_e_anexos_baixam(
     attachment_link = page.locator("a", has_text="documento-e2e.pdf").first.get_attribute("href")
     attachment = page.request.get(f"{BASE_URL}{attachment_link}")
     assert attachment.status == 200
+
+
+# Cobre: TS-PRV-001
+def test_E2E_PRV_001_aviso_de_privacidade_publico(page: Page) -> None:
+    page.goto(f"{BASE_URL}/privacidade/")
+    expect(page.locator("body")).to_contain_text("Aviso de Privacidade")
+    expect(page.locator("body")).to_contain_text("Centro de Estatística Aplicada")
+    expect(page.locator("body")).to_contain_text("Senha Única USP")
+    page.goto(BASE_URL)
+    expect(page.locator("footer")).to_contain_text("Aviso de Privacidade")

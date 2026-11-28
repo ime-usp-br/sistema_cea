@@ -119,6 +119,10 @@
                     <span>{{ form.data_use_authorization_accepted.label }}</span>
                 </label>
                 {% if form.data_use_authorization_accepted.errors %}<div class="field-errors">{{ form.data_use_authorization_accepted.errors }}</div>{% endif %}
+                <p class="text-muted">
+                    Saiba como seus dados são tratados no
+                    <a href="{% url 'privacy' %}">Aviso de Privacidade do CEA/IME-USP</a>.
+                </p>
             </div>
 
             <hr class="form-section-divider">

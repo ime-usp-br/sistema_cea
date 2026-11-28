@@ -245,6 +245,13 @@ class ServiceApplication(models.Model):
             models.Index(fields=["term"], name="idx_svc_applications_term"),
             models.Index(fields=["owner"], name="idx_svc_applications_owner"),
             models.Index(fields=["protocol"], name="idx_svc_applications_protocol"),
+            models.Index(
+                fields=["term", "lifecycle_status", "created_at"],
+                name="idx_svc_apps_term_stat_created",
+            ),
+            models.Index(
+                fields=["soft_deleted_at"], name="idx_svc_apps_soft_deleted"
+            ),
         ]
         constraints = [
             models.UniqueConstraint(fields=["protocol"], name="uq_service_applications_protocol"),
@@ -415,6 +422,16 @@ class ApplicationEvent(models.Model):
     class Meta:
         db_table = "application_events"
         ordering = ["-occurred_at"]
+        indexes = [
+            models.Index(
+                fields=["application", "occurred_at"],
+                name="idx_app_events_app_occurred",
+            ),
+            models.Index(
+                fields=["event_code", "occurred_at"],
+                name="idx_app_events_code_occurred",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.application_id} - {self.event_code}"

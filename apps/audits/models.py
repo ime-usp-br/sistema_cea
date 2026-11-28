@@ -49,6 +49,12 @@ class DatasetAuditSubmission(models.Model):
     class Meta:
         db_table = "dataset_audit_submissions"
         ordering = ["-submitted_at"]
+        indexes = [
+            models.Index(
+                fields=["state", "submitted_at"],
+                name="idx_audit_sub_state_submitted",
+            ),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(submission_channel__in=["file", "external_link"]),
