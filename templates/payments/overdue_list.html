@@ -39,7 +39,7 @@
     {% csrf_token %}
     <div class="form-actions">
         <button type="submit" class="btn btn-primary"
-                onclick="return confirm('Enviar e-mail de cobrança para os selecionados?')">
+                onclick="var n=document.querySelectorAll('input[name=slip_ids]:checked').length; if(!n){alert('Selecione ao menos um boleto vencido.'); return false;} return confirm('Enviar '+n+' e-mail(s) de cobrança?');">
             Enviar e-mail de cobrança para os selecionados
         </button>
     </div>

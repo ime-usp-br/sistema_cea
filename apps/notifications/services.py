@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 from django.conf import settings
@@ -48,16 +49,58 @@ class NotificationService:
         attachments: list[dict[str, Any]] | None = None,
         context_overrides: dict[str, Any] | None = None,
         bcc: list[str] | None = None,
+        file_asset_ids: list[str] | None = None,
+        render_ficha_pdf: bool = False,
     ) -> None:
+        from .models import NotificationDispatch, NotificationTemplate
+
+        template = NotificationTemplate.objects.filter(
+            code=template_code, is_active=True
+        ).first()
+        if template is None:
+            logging.getLogger(__name__).error(
+                "Template de notificação ausente/inativo: %s", template_code
+            )
+            return
         merged_context = {**context_data, **(context_overrides or {})}
-        send_notification_task.delay(
-            template_code=template_code,
-            recipient_email=recipient_email,
-            context_data=merged_context,
+        asset_ids = list(file_asset_ids or [])
+        legacy_attachments: list[dict[str, Any]] = []
+        for attachment in attachments or []:
+            if attachment.get("file_asset_id"):
+                asset_ids.append(str(attachment["file_asset_id"]))
+            else:
+                legacy_attachments.append(attachment)
+        payload = {
+            "schema_version": 1,
+            "context": merged_context,
+            "application_id": application_id,
+            "bcc": bcc or [],
+            "file_asset_ids": asset_ids,
+            "render_ficha_pdf": bool(render_ficha_pdf),
+            "attachments": _serialize_attachments(legacy_attachments or None),
+        }
+        dispatch = NotificationDispatch.objects.create(
+            template=template,
             application_id=application_id,
-            attachments=_serialize_attachments(attachments),
-            bcc=bcc,
+            recipient_email=recipient_email,
+            bcc_recipients=bcc or [],
+            status=NotificationDispatch.Status.PENDING,
+            payload=payload,
         )
+
+        def _dispatch() -> None:
+            try:
+                send_notification_task.delay(
+                    dispatch_id=dispatch.pk, schema_version=1
+                )
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "Fila indisponível; dispatch %s permanece PENDING.", dispatch.pk
+                )
+
+        # Cria o dispatch no banco e tenta enfileirar; falha do broker deixa
+        # o registro PENDING para a varredura Outbox recuperar.
+        _dispatch()
 
     def notify_application_submitted(
         self,
@@ -89,55 +132,14 @@ class NotificationService:
             self.center_email,
             context,
             application.pk,
-            attachments=self._application_submitted_center_attachments(application),
+            file_asset_ids=[
+                str(pk)
+                for pk in application.file_assets.filter(
+                    purpose="application_attachment"
+                ).values_list("pk", flat=True)
+            ],
+            render_ficha_pdf=True,
         )
-
-    def _application_submitted_center_attachments(
-        self, application: ServiceApplication
-    ) -> list[dict[str, Any]]:
-        """Monta os anexos do e-mail do CEA: ficha em PDF + arquivos do candidato.
-
-        Paridade com os Mailables ``NotifyCEAAboutApplication`` e
-        ``NotifyInscribedAboutApplication`` do legado (Gap A): gera a ficha de
-        inscrição via ``DocumentRenderingService`` e anexa todos os ``FileAsset``
-        de ``application_attachment`` enviados pelo candidato.
-        """
-        from django.core.files.storage import default_storage
-
-        from documents.services import DocumentRenderingService
-        from files.models import FileAsset
-
-        attachments: list[dict[str, Any]] = []
-        try:
-            pdf = DocumentRenderingService().render_application_full_pdf(application)
-            attachments.append(
-                {
-                    "filename": f"ficha-{application.protocol}.pdf",
-                    "content": pdf,
-                    "mimetype": "application/pdf",
-                }
-            )
-        except Exception:  # noqa: BLE001 - falha de renderização não impede o envio
-            pass
-        for asset in (
-            application.file_assets.filter(
-                purpose=FileAsset.Purpose.APPLICATION_ATTACHMENT
-            )
-            .order_by("created_at")
-            .iterator()
-        ):
-            try:
-                content = default_storage.open(asset.storage_key, "rb").read()
-            except FileNotFoundError:
-                continue
-            attachments.append(
-                {
-                    "filename": asset.original_filename,
-                    "content": content,
-                    "mimetype": asset.content_type or "application/octet-stream",
-                }
-            )
-        return attachments
 
     def notify_correction_requested(
         self, application: ServiceApplication, note: str | None = None

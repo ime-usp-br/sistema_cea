@@ -1,4 +1,5 @@
 from celery import shared_task
+from core.task_locks import task_lock
 from django.utils import timezone
 
 from payments.models import FeeRequirement, PaymentInstrument
@@ -37,15 +38,27 @@ def regenerate_overdue_bank_slips_task() -> int:
             payment_instrument__fee_requirement__fee_type=(
                 FeeRequirement.FeeType.APPLICATION_FEE
             ),
+            payment_instrument__fee_requirement__application__soft_deleted_at__isnull=True,
         )
         .exclude(payment_instrument__state=PaymentInstrument.State.PAID)
     )
     regenerated = 0
-    for slip in overdue:
-        service.regenerate_slip(
-            slip, notify_template_code="payment_failure_regenerated"
-        )
-        regenerated += 1
+    with task_lock("bank_slips:regenerate", timeout=3600) as acquired:
+        if not acquired:
+            return 0
+        for slip in overdue:
+            try:
+                service.regenerate_slip(
+                    slip, notify_template_code="payment_failure_regenerated"
+                )
+            except Exception:
+                import logging
+
+                logging.getLogger(__name__).exception(
+                    "Falha ao regenerar boleto %s", slip.pk
+                )
+                continue
+            regenerated += 1
     return regenerated
 
 
@@ -74,11 +87,23 @@ def sync_pending_bank_slips_task() -> int:
                 PaymentInstrument.State.ACTIVE,
                 PaymentInstrument.State.CREATED,
             ],
+            payment_instrument__fee_requirement__application__soft_deleted_at__isnull=True,
         )
         .exclude(payment_instrument__state=PaymentInstrument.State.PAID)
     )
     synced = 0
-    for slip in pending:
-        service.sync_bank_slip_status(slip)
-        synced += 1
+    with task_lock("bank_slips:sync", timeout=900) as acquired:
+        if not acquired:
+            return 0
+        for slip in pending:
+            try:
+                service.sync_bank_slip_status(slip)
+            except Exception:
+                import logging
+
+                logging.getLogger(__name__).exception(
+                    "Falha ao sincronizar boleto %s", slip.pk
+                )
+                continue
+            synced += 1
     return synced

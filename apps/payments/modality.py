@@ -328,8 +328,6 @@ def _modality_change_attachments(
     application: ServiceApplication,
 ) -> list[dict[str, Any]] | None:
     """Anexa o PDF do boleto mais recente da inscrição (paridade legado)."""
-    from django.core.files.storage import default_storage
-
     from bank_slips.models import BankSlipPaymentInstrument
 
     slip = (
@@ -345,14 +343,10 @@ def _modality_change_attachments(
     )
     if slip is None or slip.pdf_asset is None:
         return None
-    try:
-        content = default_storage.open(slip.pdf_asset.storage_key, "rb").read()
-    except FileNotFoundError:
-        return None
     return [
         {
+            "file_asset_id": slip.pdf_asset_id,
             "filename": slip.pdf_asset.original_filename,
-            "content": content,
             "mimetype": "application/pdf",
         }
     ]

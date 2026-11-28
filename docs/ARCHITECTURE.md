@@ -3005,3 +3005,52 @@ A arquitetura é considerada aderente quando:
 23. relatórios financeiros refletirem Pix, boleto, manual, créditos e reembolsos;
 24. eventos permitirem auditoria completa;
 25. integrações externas puderem ser simuladas em teste.
+
+---
+
+## 46. Processamento assíncrono, Outbox e observabilidade (P1-1)
+
+### 46.1 Topologia
+
+- `web`: Gunicorn/runserver; não gera PDF de e-mail nem lê anexos para envio.
+- `worker`: consome Celery; gera ficha do CEA e lê anexos do volume `media`
+  compartilhado apenas por `file_asset_ids`.
+- `beat`: único agendador, sem portas e sem rede `web`; usa locks no Redis por
+  tarefa (`core.task_locks.task_lock`).
+- `redis`: broker/cache interno com `maxmemory` e política LRU.
+
+### 46.2 Outbox de notificações
+
+1. O serviço cria `NotificationDispatch(PENDING)` com `payload` versionado
+   (`schema_version=1`), contexto, destinatários e ids de `FileAsset`.
+2. Tenta enfileirar; falha do broker é logada e o registro permanece PENDING.
+3. `send_notification_task` renderiza assunto/corpo no worker, grava
+   `rendered_subject`/`rendered_body`, resolve anexos e envia.
+4. `retry_pending_notification_dispatches_task` recupera PENDING antigos.
+5. `FileAsset` ausente no disco falha explicitamente; recusa por tamanho do SMTP
+   reenvia sem anexos e orienta download autenticado.
+
+### 46.3 Jobs periódicos
+
+| Job | Frequência | Lock |
+|---|---|---|
+| `bank_slips.tasks.sync_pending_bank_slips_task` | 15 min | `bank_slips:sync` |
+| `bank_slips.tasks.regenerate_overdue_bank_slips_task` | 1 h | `bank_slips:regenerate` |
+| `pix.tasks.expire_stale_pix_task` | 15 min | `pix:expire` |
+| `pix.tasks.reconcile_completed_pix_task` | diária | `pix:reconcile` |
+| `notifications.tasks.retry_pending_notification_dispatches_task` | 10 min | `notifications:outbox` |
+| `users.tasks.cleanup_expired_auth_data_task` | diária | `users:cleanup_auth` |
+
+Cada item de boleto/Pix é isolado: falha em um não interrompe a leva. Nenhum
+`select_for_update(skip_locked=True)` é usado (MariaDB 10.5).
+
+### 46.4 Healthchecks e logs
+
+- `/health/live/`: processo web vivo.
+- `/health/ready/`: MariaDB (`SELECT 1`), cache Redis (set/get) e escrita/leitura
+  em `MEDIA_ROOT`; retorna 503 e `degraded` se algo falhar.
+- `RequestIDMiddleware` aceita/produz `X-Request-ID`; logs JSON incluem
+  `request_id` e mascaram CPF/e-mail.
+- Entrypoint registra `GIT_SHA`, aplica `migrate` sob `GET_LOCK` e configura
+  timeouts/limites de Gunicorn/Celery.
+- PDF inválido não tem fallback silencioso fora de `DEBUG`.

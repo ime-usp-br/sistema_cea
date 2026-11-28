@@ -3,6 +3,11 @@
 Data da linha de base: 2026-11-23
 Escopo: suíte de navegador em `e2e/`, stack `docker-compose.e2e.yml` e catálogo de `docs/TEST_SCENARIOS.md`.
 
+> **Atualização 2026-11-28 (P1-1):** a stack E2E cobre também o Outbox de
+> notificações (eager), healthchecks `/health/live|ready` e anexos por
+> `FileAsset` resolvidos no worker. `run_e2e.sh` passou a falhar o gate quando o
+> pytest reporta qualquer `failed/error`, mesmo que o `docker compose` retorne zero.
+>
 > **Atualização 2026-11-28 (P0-5):** o fluxo acadêmico 09/11 passou a cobrir
 > triagem (feedback) → seleção manual em levas → auditoria → **Parecer Final**.
 > Foram ajustados `E2E_AUD_012..016`, `E2E_PROJECT_001`, `E2E_MEET_010/011/014`,

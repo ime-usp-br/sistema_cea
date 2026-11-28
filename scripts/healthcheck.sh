@@ -4,7 +4,7 @@
 set -euo pipefail
 
 PORT="${WEB_PORT:-8000}"
-URL="${HEALTHCHECK_URL:-http://127.0.0.1:${PORT}/auth/login/}"
+URL="${HEALTHCHECK_URL:-http://127.0.0.1:${PORT}/health/live/}"
 
 # ALLOWED_HOSTS restritivo rejeitaria "Host: 127.0.0.1". Usa o primeiro host
 # público configurado (ou HEALTHCHECK_HOST) no header, mantendo a conexão local.
