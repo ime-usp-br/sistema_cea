@@ -10,6 +10,7 @@ novo ADR que referencia e, quando aplicável, substitui o anterior.
 | [ADR-002](ADR-002-monolito-modular-e-dono-unico-de-estado.md) | Monolito modular e dono único de estado | P0-1 | Aceito |
 | [ADR-003](ADR-003-auth-usp-admin-blindado-e-sigilo-docente.md) | Autenticação USP, Admin blindado e sigilo do Docente | P0-2 | Aceito |
 | [ADR-004](ADR-004-schema-canonico-e-dono-unico-de-estado.md) | Schema canônico, constraints e dono único de estado | P0-3 | Aceito |
+| [ADR-005](ADR-005-nucleo-financeiro-isencao-reembolso-e-idempotencia.md) | Núcleo financeiro: isenção, reembolso integral e idempotência | P0-4 | Aceito |
 
 ## Convenções
 

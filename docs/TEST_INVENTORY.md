@@ -200,6 +200,10 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PAY-005 | `apps/payments/tests.py` | `test_TST_PAY_005_GAP_002b_permite_confirmar_manual_no_vencimento` |
 | TST-PAY-006 | `apps/payments/tests.py` | `test_TST_PAY_006_GAP_002c_permite_confirmar_manual_apos_vencimento` |
 | TST-PAY-007 | `apps/payments/tests.py` | `test_TST_PAY_007_projeto_com_taxa_de_projeto_paga_convertido_para_consulta_gera_excesso` |
+| TST-PAY-105 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_105_reembolso_parcial_rejeitado` |
+| TST-PAY-106 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_106_reembolso_integral_executa_e_muda_estado` |
+| TST-PAY-107 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_107_confirmacao_manual_com_valor_divergente_rejeitada` |
+| TST-PAY-108 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_108_idempotencia_por_chave_de_intencao` |
 | TST-PIX-001 | `apps/pix/tests.py` | `test_webhook_endpoint_confirma_pagamento` |
 | TST-PIX-002 | `apps/pix/tests.py` | `test_webhook_endpoint_token_invalido_rejeitado` |
 | TST-PIX-003 | `apps/pix/tests.py` | `test_owner_pode_ver_a_pagina` |

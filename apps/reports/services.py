@@ -6,8 +6,8 @@ from typing import Any
 from django.http import HttpResponse
 
 from applications.models import ServiceApplication
+from payments.billing import fee_status_label
 from payments.models import FeeRequirement, PaymentInstrument
-from payments.services import fee_status_label
 
 AUDIT_FIELDS = [
     "protocol",
