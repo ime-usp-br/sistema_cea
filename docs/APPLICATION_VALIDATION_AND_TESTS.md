@@ -6,6 +6,18 @@ O formulário de inscrição (`ApplicationForm`) deve aplicar estritamente as re
 
 ### 1.1 Regras Gerais (Todas as Modalidades)
 - `researcher_name`, `contact_email`, `contact_email_confirmation`, `contact_phone`, `tax_id`, `institution_name` e `term` são obrigatórios.
+- **CPF/CNPJ:** obrigatório para candidato sem `codpes` (externo), salvo quando
+  marcado `is_foreigner_without_cpf=True` ("Sou estrangeiro(a) e não possuo CPF
+  brasileiro"). Candidato com `codpes` (USP) não precisa informar CPF.
+- **Semestre:** o `term` do POST é ignorado; o servidor usa sempre
+  `AcademicTerm.current()` (semestre vigente explícito por `is_current`).
+- **Janela de Projeto (fail-closed):** `submission_start_date` e
+  `submission_end_date` do semestre vigente são obrigatórias e devem conter a
+  data local; ausência de qualquer data bloqueia a inscrição de Projeto.
+  Consulta é contínua.
+- **Cláusula didática:** o texto da autorização de uso de dados é preservado
+  exatamente como aprovado (RN-011) e sua versão é gravada em
+  `data_use_authorization_version`.
 - `data_use_authorization_accepted` (Autorização de uso de dados para fins didáticos/científicos) **deve ser obrigatoriamente Marcado (True)**.
 - `contact_email` e `contact_email_confirmation` devem ser idênticos (o campo de repetição é obrigatório).
 - `tax_id` (CPF/CNPJ) e `refund_account_holder_tax_id` devem passar na validação de dígitos verificadores (`validate_br_tax_id`).

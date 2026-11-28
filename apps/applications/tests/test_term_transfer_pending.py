@@ -71,6 +71,7 @@ class TermTransferPendingTests(TestCase):
         self.assertTrue(consultation.transfer_pending)
 
         new_term = AcademicTerm.objects.create(year=2100, period="second")
+        service.migrate_pending_applications(new_term, actor=self.secretariat)
 
         project.refresh_from_db()
         consultation.refresh_from_db()
@@ -140,6 +141,9 @@ class TermTransferPendingTests(TestCase):
             application, decided_by=self.secretariat
         )
         new_term = AcademicTerm.objects.create(year=2100, period="second")
+        TermTransferService().migrate_pending_applications(
+            new_term, actor=self.secretariat
+        )
         application.refresh_from_db()
         resolution = DatasetAuditResolution.objects.create(
             submission=submission,

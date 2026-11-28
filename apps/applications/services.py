@@ -4,14 +4,15 @@ from typing import Any
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import UploadedFile
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from files.models import FileAsset
 from files.services import create_file_asset
 
+from .events import record_application_event
 from .models import (
     ApplicationAttachment,
     ApplicationCatalogSelection,
-    ApplicationEvent,
     CatalogOption,
     ServiceApplication,
 )
@@ -74,7 +75,7 @@ class TermTransferService:
                 application.save(
                     update_fields=["transfer_pending", "transfer_reason", "updated_at"]
                 )
-                ApplicationEvent.objects.create(
+                record_application_event(
                     application=application,
                     event_code="term.transfer_pending",
                     actor=decided_by,
@@ -96,7 +97,7 @@ class TermTransferService:
                     "updated_at",
                 ]
             )
-            ApplicationEvent.objects.create(
+            record_application_event(
                 application=application,
                 event_code="term.transferred",
                 actor=decided_by,
@@ -138,7 +139,7 @@ class TermTransferService:
                         "updated_at",
                     ]
                 )
-                ApplicationEvent.objects.create(
+                record_application_event(
                     application=application,
                     event_code="term.transfer_auto",
                     actor=actor,
@@ -156,17 +157,31 @@ class ProtocolGenerationError(RuntimeError):
 
 
 class ProtocolGenerator:
-    """Gera protocolos de 9 dígitos únicos (preenchidos com zeros à esquerda)."""
+    """Gera protocolos AAMMDDXXX (data local + 3 dígitos), esgotando 1.000/dia.
+
+    Percorre todas as 1.000 combinações do dia em ordem aleatória e lança
+    ``ProtocolGenerationError`` apenas quando todas estiverem ocupadas.
+    """
 
     def __init__(self, model: type[ServiceApplication] = ServiceApplication) -> None:
         self.model = model
 
     def generate(self) -> str:
-        for _ in range(100):
-            protocol = f"{secrets.randbelow(1_000_000_000):09d}"
-            if not self.model.objects.all_with_deleted().filter(protocol=protocol).exists():
+        prefix = timezone.localdate().strftime("%y%m%d")
+        candidates = list(range(1000))
+        secrets.SystemRandom().shuffle(candidates)
+        taken = set(
+            self.model.objects.all_with_deleted()
+            .filter(protocol__startswith=prefix)
+            .values_list("protocol", flat=True)
+        )
+        for candidate in candidates:
+            protocol = f"{prefix}{candidate:03d}"
+            if protocol not in taken:
                 return protocol
-        raise ProtocolGenerationError("Não foi possível gerar um protocolo único.")
+        raise ProtocolGenerationError(
+            f"Esgotadas as 1.000 combinações de protocolo do dia {prefix}."
+        )
 
 
 class ApplicationSubmissionService:
@@ -200,6 +215,8 @@ class ApplicationSubmissionService:
         expected_support: str | None = None,
         data_already_collected: bool | None = None,
         data_use_authorization_accepted: bool = False,
+        data_use_authorization_version: str | None = None,
+        is_foreigner_without_cpf: bool = False,
         mentor_declaration_accepted: bool = False,
         wants_refund_receipt: bool = False,
         refund_receipt_details: str | None = None,
@@ -213,27 +230,36 @@ class ApplicationSubmissionService:
         catalog_other_text: str | None = None,
         attachments: list[UploadedFile] | None = None,
     ) -> ServiceApplication:
-        dataset_audit_required = modality == ServiceApplication.Modality.PROJECT and owner is not None
-        # Ambas as modalidades começam em awaiting_payment: o candidato paga a
-        # taxa de inscrição antes de seguir (auditoria, no caso de Projeto).
-        lifecycle_status = ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
+        dataset_audit_required = (
+            modality == ServiceApplication.Modality.PROJECT and owner is not None
+        )
+        # Consulta nasce com auditoria "não exigida"; Projeto fica NULL até a
+        # seleção explícita para auditoria (AUD-SPEC-065).
         dataset_audit_state = (
-            ServiceApplication.DatasetAuditState.AWAITING_SUBMISSION
-            if dataset_audit_required
+            ServiceApplication.DatasetAuditState.NOT_REQUIRED
+            if modality == ServiceApplication.Modality.CONSULTATION
             else None
         )
+        accepted_at = timezone.now() if data_use_authorization_accepted else None
         base_values: dict[str, Any] = {
             "term": term,
             "owner": owner,
             "modality": modality,
             "origin": ServiceApplication.Origin.CREATED_PORTAL,
-            "lifecycle_status": lifecycle_status,
+            "lifecycle_status": ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
             "dataset_audit_required": dataset_audit_required,
             "dataset_audit_state": dataset_audit_state,
             "researcher_name": researcher_name,
             "contact_email": contact_email,
             "has_whatsapp": has_whatsapp,
             "data_use_authorization_accepted": data_use_authorization_accepted,
+            "data_use_authorization_accepted_at": accepted_at,
+            "data_use_authorization_version": (
+                data_use_authorization_version
+                if data_use_authorization_accepted
+                else None
+            ),
+            "is_foreigner_without_cpf": is_foreigner_without_cpf,
             "mentor_declaration_accepted": mentor_declaration_accepted,
             "wants_refund_receipt": wants_refund_receipt,
         }
@@ -267,35 +293,43 @@ class ApplicationSubmissionService:
         for _ in range(MAX_PROTOCOL_ATTEMPTS):
             protocol = self.protocol_generator.generate()
             try:
+                # Inscrição, catálogo, anexos, taxa inicial e evento em UMA
+                # transação: qualquer falha faz rollback completo (RN-011).
                 with transaction.atomic():
-                    application = ServiceApplication.objects.create(protocol=protocol, **values)
+                    application = ServiceApplication.objects.create(
+                        protocol=protocol, **values
+                    )
+                    self._add_catalog_selections(
+                        application, catalog_option_ids or [], catalog_other_text
+                    )
+                    for uploaded_file in attachments or []:
+                        self._add_attachment(application, owner, uploaded_file)
+                    from payments.services import FeeCalculationService
+
+                    FeeCalculationService().create_application_fee(application)
+                    record_application_event(
+                        application=application,
+                        event_code="application.created",
+                        actor=owner,
+                        description=(
+                            f"Inscrição criada "
+                            f"({application.get_modality_display()})."
+                        ),
+                        metadata={
+                            "modality": application.modality,
+                            "term_id": application.term_id,
+                        },
+                    )
             except IntegrityError:
+                application = None
                 continue
             break
         if application is None:
             raise ProtocolGenerationError("Não foi possível gerar um protocolo único.")
 
-        self._add_catalog_selections(application, catalog_option_ids or [], catalog_other_text)
-        for uploaded_file in attachments or []:
-            self._add_attachment(application, owner, uploaded_file)
-        from payments.services import FeeCalculationService
-
-        FeeCalculationService().create_application_fee(application)
-        ApplicationEvent.objects.create(
-            application=application,
-            event_code="application.created",
-            actor=owner,
-            description=(
-                f"Inscrição criada ({application.get_modality_display()})."
-            ),
-            metadata={
-                "modality": application.modality,
-                "term_id": application.term_id,
-            },
-        )
-
         # Gatilho do legado ``NotifyInscribedAboutApplication``/``NotifyCEAAboutApplication``
         # (D6): confirma a submissão para o candidato e avisa a equipe CEA.
+        # (Outbox/on_commit entra na etapa P1-1.)
         from notifications.services import NotificationService
 
         NotificationService().notify_application_submitted(application)

@@ -185,7 +185,7 @@ class LegacyImporter:
             "modality", ServiceApplication.Modality.PROJECT
         )
         application.lifecycle_status = raw.get(
-            "lifecycle_status", ServiceApplication.LifecycleStatus.SUBMITTED
+            "lifecycle_status", ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
         )
         application.researcher_name = raw.get("researcher_name", "")
         application.contact_email = raw.get("contact_email", "")
@@ -545,7 +545,7 @@ class LegacyImporter:
             occurred_at = _parse_legacy_datetime(item.get("occurred_at"))
             if occurred_at is not None:
                 ApplicationEvent.objects.filter(pk=event.pk).update(
-                    occurred_at=occurred_at, created_at=occurred_at
+                    occurred_at=occurred_at
                 )
 
     # ------------------------------------------------------------------

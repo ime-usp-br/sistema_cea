@@ -495,7 +495,10 @@ class PixDetailViewPermissionTests(TestCase):
             )
         instrument = pix.payment_instrument
         instrument.state = PaymentInstrument.State.EXPIRED
-        instrument.save(update_fields=["state", "updated_at"])
+        instrument.active_unique_fee_token = None
+        instrument.save(
+            update_fields=["state", "active_unique_fee_token", "updated_at"]
+        )
         self.client.force_login(self.candidate)
         response = self.client.get(self._detail_url())
         self.assertContains(response, "Gerar Pix")

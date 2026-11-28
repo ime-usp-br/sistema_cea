@@ -151,6 +151,9 @@ EVENT_COLUMNS = [
 ]
 
 _STATUS_MAP = {
+    "aguardando pagamento": "awaiting_payment",
+    "cancelada": "canceled",
+    "cancelado": "canceled",
     "aguardando agendamento da triagem": "awaiting_screening_scheduling",
     "aguardando resultado da triagem": "awaiting_screening_result",
     "aprovado como projeto": "approved_as_project",
@@ -390,7 +393,7 @@ def _modality(value: Any) -> str:
 
 
 def _status(value: Any) -> str:
-    return _STATUS_MAP.get(_normalize(value), "submitted")
+    return _STATUS_MAP.get(_normalize(value), "awaiting_payment")
 
 
 def _fee_type(value: Any) -> str:

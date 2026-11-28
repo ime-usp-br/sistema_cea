@@ -264,14 +264,27 @@ class PixPaymentService:
         with transaction.atomic():
             instrument.state = PaymentInstrument.State.PAID
             instrument.paid_at = now
-            instrument.save(update_fields=["state", "paid_at", "updated_at"])
+            instrument.active_unique_fee_token = None
+            instrument.save(
+                update_fields=[
+                    "state",
+                    "paid_at",
+                    "active_unique_fee_token",
+                    "updated_at",
+                ]
+            )
             pix.paid_at = now
             pix.external_status = "pago"
             pix.save(update_fields=["paid_at", "external_status", "updated_at"])
             refresh_payment_state(application)
             advance_lifecycle_after_application_fee(application)
             application.save(
-                update_fields=["payment_state", "lifecycle_status", "updated_at"]
+                update_fields=[
+                    "payment_state",
+                    "lifecycle_status",
+                    "dataset_audit_state",
+                    "updated_at",
+                ]
             )
             event.processed = True
             event.error_message = None
@@ -300,7 +313,10 @@ class PixPaymentService:
         application = instrument.fee_requirement.application
         with transaction.atomic():
             instrument.state = PaymentInstrument.State.REQUIRES_REVIEW
-            instrument.save(update_fields=["state", "updated_at"])
+            instrument.active_unique_fee_token = None
+            instrument.save(
+                update_fields=["state", "active_unique_fee_token", "updated_at"]
+            )
             pix.external_status = "requires_review"
             pix.save(update_fields=["external_status", "updated_at"])
             event.processed = True
@@ -365,7 +381,14 @@ class PixPaymentService:
         for pix in stale:
             with transaction.atomic():
                 pix.payment_instrument.state = PaymentInstrument.State.EXPIRED
-                pix.payment_instrument.save(update_fields=["state", "updated_at"])
+                pix.payment_instrument.active_unique_fee_token = None
+                pix.payment_instrument.save(
+                    update_fields=[
+                        "state",
+                        "active_unique_fee_token",
+                        "updated_at",
+                    ]
+                )
                 pix.external_status = "expirado"
                 pix.save(update_fields=["external_status", "updated_at"])
             count += 1

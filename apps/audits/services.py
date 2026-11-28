@@ -250,7 +250,7 @@ class DatasetAuditService:
         resolution_enum = DatasetAuditResolution.Resolution(resolution)
         application = submission.application
         if application.lifecycle_status != (
-            ServiceApplication.LifecycleStatus.DATASET_REJECTED_PENDING_RESOLUTION
+            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION
         ):
             raise DatasetAuditError(
                 "Apenas inscrições rejeitadas pendentes de decisão podem ser resolvidas."
@@ -402,10 +402,10 @@ class DatasetAuditService:
             submission.state = DatasetAuditSubmission.State.REJECTED
             submission.save(update_fields=["state", "updated_at"])
             application.lifecycle_status = (
-                ServiceApplication.LifecycleStatus.DATASET_REJECTED_PENDING_RESOLUTION
+                ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION
             )
             application.dataset_audit_state = (
-                ServiceApplication.DatasetAuditState.REJECTED_PENDING_RESOLUTION
+                ServiceApplication.DatasetAuditState.REJECTED
             )
             notification_service.notify_dataset_rejected(application, note)
         application.save(

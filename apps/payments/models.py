@@ -41,6 +41,18 @@ class FeeRequirement(models.Model):
                 condition=Q(amount=F("base_amount") + F("adjustment_amount")),
                 name="chk_fee_requirements_amount",
             ),
+            models.CheckConstraint(
+                condition=Q(amount__gte=Decimal("0.00")),
+                name="chk_fee_requirements_amount_non_negative",
+            ),
+            models.CheckConstraint(
+                condition=Q(base_amount__gte=Decimal("0.00")),
+                name="chk_fee_requirements_base_non_negative",
+            ),
+            models.UniqueConstraint(
+                fields=["application", "fee_type"],
+                name="uq_fee_requirements_application_fee_type",
+            ),
         ]
 
     @property
@@ -107,6 +119,9 @@ class PaymentInstrument(models.Model):
         related_name="superseded_instruments",
     )
     active_unique_fee_token = models.BigIntegerField(null=True, blank=True, unique=True)
+    idempotency_key = models.CharField(
+        max_length=64, unique=True, null=True, blank=True
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -138,6 +153,19 @@ class PaymentInstrument(models.Model):
                 fields=["active_unique_fee_token"],
                 name="uq_payment_instruments_active_token",
             ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        state__in=["created", "active"],
+                        active_unique_fee_token=F("fee_requirement_id"),
+                    )
+                    | Q(
+                        ~Q(state__in=["created", "active"]),
+                        active_unique_fee_token__isnull=True,
+                    )
+                ),
+                name="chk_payment_instruments_active_token",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -160,6 +188,9 @@ class ManualPaymentConfirmation(models.Model):
         related_name="manual_payment_confirmations",
     )
     confirmed_at = models.DateTimeField()
+    received_amount = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("0.00")
+    )
     note = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

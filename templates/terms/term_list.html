@@ -51,6 +51,15 @@
                         <td>{{ term.submission_end_date|date:"d/m/Y"|default:"—" }}</td>
                         <td class="actions">
                             <a href="{% url 'terms:update' term.pk %}" class="btn btn-sm btn-secondary">Editar</a>
+                            {% if not current_term or current_term.pk != term.pk %}
+                                <form method="post" action="{% url 'terms:set_current' term.pk %}" style="display:inline">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm btn-primary"
+                                            onclick="return confirm('Definir {{ term|escapejs }} como semestre vigente?');">
+                                        Definir como vigente
+                                    </button>
+                                </form>
+                            {% endif %}
                         </td>
                     </tr>
                 {% endfor %}

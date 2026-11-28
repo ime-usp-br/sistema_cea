@@ -31,7 +31,7 @@ LEGACY_RECORD: dict[str, Any] = {
     "legacy_contact_email": "carla@example.com",
     "legacy_contact_tax_id": "33333333333",
     "project_title": "Projeto legado B",
-    "lifecycle_status": ServiceApplication.LifecycleStatus.SUBMITTED,
+    "lifecycle_status": ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
     "term": {"year": 2025, "period": "first"},
 }
 

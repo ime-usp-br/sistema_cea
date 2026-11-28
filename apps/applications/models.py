@@ -66,14 +66,6 @@ class ServiceApplication(models.Model):
         CONSULTATION = "consultation", "Consulta"
 
     class LifecycleStatus(models.TextChoices):
-        SUBMITTED = "submitted", "Submetida"
-        AWAITING_DATASET_SUBMISSION = "awaiting_dataset_submission", "Aguardando envio de dados"
-        AWAITING_DATASET_REVIEW = "awaiting_dataset_review", "Aguardando análise de dados"
-        AWAITING_DATASET_CORRECTION = "awaiting_dataset_correction", "Aguardando correção de dados"
-        DATASET_REJECTED_PENDING_RESOLUTION = (
-            "dataset_rejected_pending_resolution",
-            "Dados rejeitados — aguardando decisão",
-        )
         AWAITING_PAYMENT = "awaiting_payment", "Aguardando pagamento"
         AWAITING_SCREENING_SCHEDULING = "awaiting_screening_scheduling", "Aguardando agendamento da triagem"
         AWAITING_SCREENING_RESULT = "awaiting_screening_result", "Aguardando resultado da triagem"
@@ -85,19 +77,22 @@ class ServiceApplication(models.Model):
             "awaiting_consultation_result",
             "Aguardando resultado da reunião de consulta",
         )
+        AWAITING_AUDIT_SELECTION = "awaiting_audit_selection", "Aguardando seleção para auditoria"
+        AWAITING_DATASET_SUBMISSION = "awaiting_dataset_submission", "Aguardando envio de dados"
+        AWAITING_DATASET_REVIEW = "awaiting_dataset_review", "Aguardando análise de dados"
+        AWAITING_DATASET_CORRECTION = "awaiting_dataset_correction", "Aguardando correção de dados"
+        AWAITING_FINAL_DECISION = "awaiting_final_decision", "Aguardando parecer final"
         APPROVED_AS_PROJECT = "approved_as_project", "Aprovado como Projeto"
         APPROVED_AS_CONSULTATION = "approved_as_consultation", "Aprovado como Consulta"
         NOT_APPROVED = "not_approved", "Não aprovado"
         TRANSFERRED = "transferred", "Transferida"
         CANCELED = "canceled", "Cancelada"
 
-    # TODO(AI-Assumption): payment_state e dataset_audit_state terão a máquina
-    # de estados definitiva definida nas Fases 4 e 5. Os valores abaixo são
-    # provisórios para dar estabilidade ao modelo nesta fase.
     class PaymentState(models.TextChoices):
         PENDING = "pending", "Pendente"
         PARTIALLY_PAID = "partially_paid", "Parcialmente pago"
         PAID = "paid", "Pago"
+        PARTIALLY_REFUNDED = "partially_refunded", "Parcialmente reembolsado"
         REFUNDED = "refunded", "Reembolsado"
 
     class DatasetAuditState(models.TextChoices):
@@ -105,7 +100,7 @@ class ServiceApplication(models.Model):
         AWAITING_SUBMISSION = "awaiting_submission", "Aguardando envio"
         AWAITING_REVIEW = "awaiting_review", "Aguardando análise"
         NEEDS_CORRECTION = "needs_correction", "Correção necessária"
-        REJECTED_PENDING_RESOLUTION = "rejected_pending_resolution", "Rejeitada — aguardando decisão"
+        REJECTED = "rejected", "Rejeitada"
         APPROVED = "approved", "Aprovada"
 
     class Origin(models.TextChoices):
@@ -134,7 +129,7 @@ class ServiceApplication(models.Model):
     lifecycle_status = models.CharField(
         max_length=60,
         choices=LifecycleStatus.choices,
-        default=LifecycleStatus.SUBMITTED,
+        default=LifecycleStatus.AWAITING_PAYMENT,
     )
     payment_state = models.CharField(
         max_length=30,
@@ -198,10 +193,22 @@ class ServiceApplication(models.Model):
     data_already_collected = models.BooleanField(null=True, blank=True)
 
     data_use_authorization_accepted = models.BooleanField(null=True, blank=True)
+    data_use_authorization_accepted_at = models.DateTimeField(null=True, blank=True)
+    data_use_authorization_version = models.CharField(max_length=20, null=True, blank=True)
     mentor_declaration_accepted = models.BooleanField(null=True, blank=True)
+
+    is_foreigner_without_cpf = models.BooleanField(default=False)
+    audit_selection_batch = models.PositiveIntegerField(null=True, blank=True)
+    selected_for_audit_at = models.DateTimeField(null=True, blank=True)
 
     legacy_contact_email = models.CharField(max_length=255, null=True, blank=True)
     legacy_contact_tax_id = models.CharField(max_length=20, null=True, blank=True)
+    legacy_contact_email_norm = models.CharField(
+        max_length=255, null=True, blank=True, db_index=True
+    )
+    legacy_tax_id_norm = models.CharField(
+        max_length=20, null=True, blank=True, db_index=True
+    )
 
     soft_deleted_at = models.DateTimeField(null=True, blank=True)
 
@@ -233,6 +240,55 @@ class ServiceApplication(models.Model):
             models.CheckConstraint(
                 condition=models.Q(modality_credit_amount__gte=0),
                 name="chk_service_applications_modality_credit",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    lifecycle_status__in=[
+                        "awaiting_payment",
+                        "awaiting_screening_scheduling",
+                        "awaiting_screening_result",
+                        "awaiting_consultation_scheduling",
+                        "awaiting_consultation_result",
+                        "awaiting_audit_selection",
+                        "awaiting_dataset_submission",
+                        "awaiting_dataset_review",
+                        "awaiting_dataset_correction",
+                        "awaiting_final_decision",
+                        "approved_as_project",
+                        "approved_as_consultation",
+                        "not_approved",
+                        "transferred",
+                        "canceled",
+                    ]
+                ),
+                name="chk_service_applications_lifecycle",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(payment_state__isnull=True)
+                | models.Q(
+                    payment_state__in=[
+                        "pending",
+                        "partially_paid",
+                        "paid",
+                        "partially_refunded",
+                        "refunded",
+                    ]
+                ),
+                name="chk_service_applications_payment_state",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(dataset_audit_state__isnull=True)
+                | models.Q(
+                    dataset_audit_state__in=[
+                        "not_required",
+                        "awaiting_submission",
+                        "awaiting_review",
+                        "needs_correction",
+                        "rejected",
+                        "approved",
+                    ]
+                ),
+                name="chk_service_applications_audit_state",
             ),
         ]
 
@@ -311,7 +367,7 @@ class ApplicationEvent(models.Model):
 
     application = models.ForeignKey(
         ServiceApplication,
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="events",
     )
     event_code = models.CharField(max_length=100)
@@ -325,7 +381,6 @@ class ApplicationEvent(models.Model):
     )
     metadata = models.JSONField(null=True, blank=True)
     occurred_at = models.DateTimeField(auto_now_add=True)
-    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "application_events"

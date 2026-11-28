@@ -197,7 +197,7 @@ class RejectedResolutionListView(RoleRequiredMixin, View):
             .filter(
                 state=DatasetAuditSubmission.State.REJECTED,
                 application__lifecycle_status=(
-                    ServiceApplication.LifecycleStatus.DATASET_REJECTED_PENDING_RESOLUTION
+                    ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION
                 ),
             )
             .order_by("-submitted_at")
@@ -217,7 +217,7 @@ class SubmissionResolutionView(RoleRequiredMixin, View):
             pk=submission_id,
         )
         if submission.application.lifecycle_status != (
-            ServiceApplication.LifecycleStatus.DATASET_REJECTED_PENDING_RESOLUTION
+            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION
         ):
             raise Http404("Submissão não está pendente de decisão administrativa.")
         return submission

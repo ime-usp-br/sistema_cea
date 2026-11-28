@@ -8,6 +8,8 @@ novo ADR que referencia e, quando aplicável, substitui o anterior.
 |---|---|---|---|
 | [ADR-001](ADR-001-mariadb-10-5-e-django-5-2-lts.md) | MariaDB 10.5.21 e Django 5.2 LTS como plataforma oficial | P0-1 | Aceito |
 | [ADR-002](ADR-002-monolito-modular-e-dono-unico-de-estado.md) | Monolito modular e dono único de estado | P0-1 | Aceito |
+| [ADR-003](ADR-003-auth-usp-admin-blindado-e-sigilo-docente.md) | Autenticação USP, Admin blindado e sigilo do Docente | P0-2 | Aceito |
+| [ADR-004](ADR-004-schema-canonico-e-dono-unico-de-estado.md) | Schema canônico, constraints e dono único de estado | P0-3 | Aceito |
 
 ## Convenções
 

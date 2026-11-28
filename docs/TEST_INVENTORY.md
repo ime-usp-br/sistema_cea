@@ -57,6 +57,14 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-APP-050 | `apps/applications/tests.py` | `test_application_delete_view_exige_secretaria` |
 | TST-APP-051 | `apps/applications/tests/test_e2e_cleanup.py` | `test_e2e_cleanup_desativa_prefixo_preservando_seed` |
 | TST-APP-052 | `apps/applications/tests/test_e2e_cleanup.py` | `test_e2e_cleanup_purge_protocol_e_escopado` |
+| TST-APP-101 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_101_protocolo_aammddxxx_e_esgota_1000_combinacoes` |
+| TST-APP-102 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_102_falha_na_taxa_faz_rollback_completo` |
+| TST-APP-103 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_103_consulta_nasce_not_required_e_projeto_nulo` |
+| TST-APP-104 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_104_transicao_invalida_e_rejeitada` |
+| TST-APP-105 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_105_transicao_valida_registra_evento` |
+| TST-APP-106 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_106_dois_semestres_vigentes_falham` |
+| TST-APP-107 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_107_taxa_duplicada_por_inscricao_falha` |
+| TST-APP-108 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_108_instrumento_pago_nao_pode_manter_token` |
 | TST-AUD-001 | `apps/audits/tests.py` | `test_validate_external_url_helper` |
 | TST-AUD-002 | `apps/audits/tests.py` | `test_TST_AUD_002_GAP_001_link_externo_nao_pode_apontar_para_localhost_ssrf` |
 | TST-AUD-003 | `apps/audits/tests.py` | `test_TST_AUD_003_GAP_001b_url_publica_continua_aceita` |
