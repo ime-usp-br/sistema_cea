@@ -49,6 +49,13 @@
                         <td>{{ claim.created_at|date:"d/m/Y H:i" }}</td>
                         <td class="actions">
                             <a href="{% url 'imports:claim_approve' claim.pk %}" class="btn btn-sm btn-primary">Aprovar</a>
+                            <form method="post" action="{% url 'imports:claim_reject' claim.pk %}" class="d-inline">
+                                {% csrf_token %}
+                                <input type="text" name="reason" required placeholder="Motivo da rejeição"
+                                       aria-label="Motivo da rejeição">
+                                <button type="submit" class="btn btn-sm btn-outline-danger"
+                                        onclick="return confirm('Rejeitar a solicitação de resgate #{{ claim.pk }}?')">Rejeitar</button>
+                            </form>
                         </td>
                     </tr>
                 {% endfor %}

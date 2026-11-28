@@ -2,6 +2,7 @@ import os
 import shutil
 import tempfile
 from datetime import date
+from decimal import Decimal
 from io import StringIO
 from typing import Any
 
@@ -28,7 +29,12 @@ from imports.sql_dump import (
     read_dump,
 )
 from meetings.models import ConsultationMeeting, ProjectScreening
-from payments.models import FeeRequirement, PaymentInstrument
+from payments.models import (
+    FeeRequirement,
+    PaymentInstrument,
+    RefundRequest,
+)
+from users.models import User
 
 
 def _sql_literal(value: Any) -> str:
@@ -49,6 +55,43 @@ def _insert(table: str, columns: list[str], rows: list[dict[str, Any]]) -> str:
             "(" + ", ".join(_sql_literal(row.get(column)) for column in columns) + ")"
         )
     return f"INSERT INTO `{table}` VALUES {', '.join(values)};\n"
+
+
+def build_status_dump(*statuses: str) -> str:
+    """Dump mínimo com uma inscrição por status informado."""
+    rows = []
+    for index, status in enumerate(statuses, start=1):
+        rows.append(
+            {
+                "id": index,
+                "semesterID": 1,
+                "protocol": f"12345678{index}",
+                "projectResponsible": f"Pessoa {index}",
+                "CPFCNPJ": f"1111111111{index}",
+                "email": f"pessoa{index}@example.com",
+                "serviceType": "Projeto",
+                "status": status,
+                "created_at": "2025-03-01 10:00:00",
+                "updated_at": "2025-03-01 10:00:00",
+            }
+        )
+    return _insert(
+        "semesters",
+        SEMESTER_COLUMNS,
+        [
+            {
+                "id": 1,
+                "year": 2025,
+                "period": "1° Semestre",
+                "started_at": "2025-03-01 00:00:00",
+                "finished_at": "2025-07-01 00:00:00",
+                "start_date_enrollments": "2025-02-01 00:00:00",
+                "end_date_enrollments": "2025-02-28 00:00:00",
+                "created_at": "2025-01-01 00:00:00",
+                "updated_at": "2025-01-01 00:00:00",
+            }
+        ],
+    ) + _insert("applications", APPLICATION_COLUMNS, rows)
 
 
 def build_dump() -> str:
@@ -328,10 +371,21 @@ class SqlDumpTests(TestCase):
         ) as handle:
             handle.write(build_dump())
             self.dump_path = handle.name
+        self._extra_dumps: list[str] = []
+
+    def _write_dump(self, text: str) -> str:
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".sql", delete=False, encoding="utf-8"
+        ) as handle:
+            handle.write(text)
+            self._extra_dumps.append(handle.name)
+            return handle.name
 
     def tearDown(self) -> None:
         self.override.disable()
         os.unlink(self.dump_path)
+        for path in self._extra_dumps:
+            os.unlink(path)
         shutil.rmtree(self.media_root, ignore_errors=True)
 
     # TST-IMP-001
@@ -518,3 +572,117 @@ class SqlDumpTests(TestCase):
                 dump="/tmp/dump-que-nao-existe.sql",
                 stdout=StringIO(),
             )
+
+    # TS-IMP-009
+    def test_TS_IMP_009_mapeia_status_conhecidos_e_falha_em_desconhecido(self) -> None:
+        known_path = self._write_dump(
+            build_status_dump("Aguardando pagamento", "Cancelada", "Cancelado")
+        )
+        records = build_records(read_dump(known_path))
+        self.assertEqual(
+            [record["lifecycle_status"] for record in records],
+            ["awaiting_payment", "canceled", "canceled"],
+        )
+
+        unknown_path = self._write_dump(build_status_dump("Status Inventado"))
+        with self.assertRaises(CommandError):
+            call_command(
+                "import_legacy_sql",
+                dump=unknown_path,
+                stdout=StringIO(),
+            )
+        self.assertEqual(
+            ServiceApplication.all_objects.filter(origin="imported").count(), 0
+        )
+
+    # TS-IMP-010
+    def test_TS_IMP_010_dry_run_relata_sem_gravar(self) -> None:
+        output = StringIO()
+        call_command(
+            "import_legacy_sql",
+            dump=self.dump_path,
+            dry_run=True,
+            stdout=output,
+        )
+        self.assertIn("DRY-RUN", output.getvalue())
+        self.assertEqual(ServiceApplication.all_objects.count(), 0)
+        self.assertEqual(FeeRequirement.objects.count(), 0)
+        self.assertEqual(ApplicationEvent.objects.count(), 0)
+        self.assertEqual(FileAsset.objects.count(), 0)
+
+    # TS-IMP-012
+    def test_TS_IMP_012_update_preserva_resgatada_e_refundrequest(self) -> None:
+        storage_root = os.path.join(self.media_root, "legacy")
+        os.makedirs(os.path.join(storage_root, "123456789"))
+        with open(os.path.join(storage_root, "123456789", "arquivo.pdf"), "wb") as handle:
+            handle.write(b"%PDF-1.4")
+        with open(
+            os.path.join(storage_root, "123456789", "comprovante.pdf"), "wb"
+        ) as handle:
+            handle.write(b"imagem")
+
+        call_command(
+            "import_legacy_sql",
+            dump=self.dump_path,
+            storage_root=storage_root,
+            stdout=StringIO(),
+        )
+        user = User.objects.create_user(
+            username="dono_legado",
+            email="dono@example.com",
+            password="pass",
+            role=User.Role.CANDIDATE,
+        )
+        claimed = ServiceApplication.all_objects.get(protocol="123456789")
+        claimed.owner = user
+        claimed.researcher_name = "Movimentada no portal"
+        claimed.save(update_fields=["owner", "researcher_name", "updated_at"])
+
+        with_refund = ServiceApplication.all_objects.get(protocol="987654321")
+        RefundRequest.objects.create(
+            application=with_refund,
+            amount=Decimal("10.00"),
+            reason="Solicitação criada no portal",
+        )
+
+        fee_ids = set(FeeRequirement.objects.values_list("pk", flat=True))
+        instrument_ids = set(PaymentInstrument.objects.values_list("pk", flat=True))
+        event_ids = set(ApplicationEvent.objects.values_list("pk", flat=True))
+        file_ids = set(FileAsset.objects.values_list("pk", flat=True))
+
+        call_command(
+            "import_legacy_sql",
+            dump=self.dump_path,
+            storage_root=storage_root,
+            update=True,
+            stdout=StringIO(),
+        )
+
+        claimed.refresh_from_db()
+        self.assertEqual(claimed.owner, user)
+        self.assertEqual(claimed.researcher_name, "Movimentada no portal")
+        self.assertEqual(
+            set(FeeRequirement.objects.values_list("pk", flat=True)), fee_ids
+        )
+        self.assertEqual(
+            set(PaymentInstrument.objects.values_list("pk", flat=True)),
+            instrument_ids,
+        )
+        self.assertEqual(
+            set(ApplicationEvent.objects.values_list("pk", flat=True)), event_ids
+        )
+        self.assertEqual(set(FileAsset.objects.values_list("pk", flat=True)), file_ids)
+        self.assertTrue(
+            RefundRequest.objects.filter(application=with_refund).exists()
+        )
+
+    # TS-IMP-014
+    def test_TS_IMP_014_popula_colunas_normalizadas_de_contato(self) -> None:
+        call_command(
+            "import_legacy_sql",
+            dump=self.dump_path,
+            stdout=StringIO(),
+        )
+        app = ServiceApplication.all_objects.get(protocol="123456789")
+        self.assertEqual(app.legacy_contact_email_norm, "um@example.com")
+        self.assertEqual(app.legacy_tax_id_norm, "11111111111")

@@ -60,11 +60,17 @@ class Command(BaseCommand):
             action="store_true",
             help="Atualiza protocolos já existentes em vez de reportar duplicidade.",
         )
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Valida e relata o lote sem gravar dados nem arquivos.",
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
         importer = LegacyImporter(
             attachments_root=options.get("attachments_root") or None,
             update_existing=bool(options.get("update")),
+            dry_run=bool(options.get("dry_run")),
         )
         data_path = options.get("data") or ""
         records = (
@@ -73,7 +79,15 @@ class Command(BaseCommand):
             else EXAMPLE_RECORDS
         )
         report = importer.import_records(records)
-        self.stdout.write(self.style.SUCCESS(f"Criadas: {report.created_count}"))
+        if importer.dry_run:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"DRY-RUN: {report.created_count} inscrição(ões) seriam "
+                    "processadas; nenhum dado foi gravado."
+                )
+            )
+        else:
+            self.stdout.write(self.style.SUCCESS(f"Criadas: {report.created_count}"))
         for protocol in report.created:
             self.stdout.write(f"  - {protocol.protocol} ({protocol.get_modality_display()})")
         for error in report.errors:

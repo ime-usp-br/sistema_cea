@@ -1,10 +1,14 @@
 import json
 import mimetypes
 import os
+import re
 from datetime import date, datetime, time
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
+from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from applications.models import (
@@ -17,7 +21,12 @@ from bank_slips.models import BankSlipPaymentInstrument
 from files.models import FileAsset
 from files.services import create_file_asset_from_bytes
 from meetings.models import ConsultationMeeting, ProjectScreening
-from payments.models import FeeRequirement, ManualPaymentConfirmation, PaymentInstrument
+from payments.models import (
+    FeeRequirement,
+    ManualPaymentConfirmation,
+    PaymentInstrument,
+    RefundRequest,
+)
 from terms.models import AcademicTerm
 
 STATE_TO_INSTRUMENT = {
@@ -120,9 +129,11 @@ class LegacyImporter:
         attachments_root: str | None = None,
         *,
         update_existing: bool = False,
+        dry_run: bool = False,
     ) -> None:
         self.attachments_root = attachments_root
         self.update_existing = update_existing
+        self.dry_run = dry_run
         self._warned_no_storage = False
 
     def load_records_from_file(self, path: str) -> list[dict[str, Any]]:
@@ -135,10 +146,21 @@ class LegacyImporter:
     def import_records(self, records: list[dict[str, Any]]) -> ImportReport:
         report = ImportReport()
         for raw in records:
-            try:
-                self._import_record(raw, report)
-            except Exception as exc:  # noqa: BLE001 - captura e reporta por registro
-                report.errors.append(f"{raw.get('protocol', '?')}: {exc}")
+            if self.dry_run:
+                # O --dry-run executa toda a validação/upsert e desfaz o lote no
+                # banco ao final de cada registro; arquivos não são gravados.
+                with transaction.atomic():
+                    try:
+                        self._import_record(raw, report)
+                    except Exception as exc:  # noqa: BLE001 - reporta por registro
+                        report.errors.append(f"{raw.get('protocol', '?')}: {exc}")
+                    finally:
+                        transaction.set_rollback(True)
+            else:
+                try:
+                    self._import_record(raw, report)
+                except Exception as exc:  # noqa: BLE001 - reporta por registro
+                    report.errors.append(f"{raw.get('protocol', '?')}: {exc}")
         return report
 
     def _import_record(self, raw: dict[str, Any], report: ImportReport) -> None:
@@ -150,13 +172,23 @@ class LegacyImporter:
         created = application is None
         if application is not None and not self.update_existing:
             raise ValueError("protocolo duplicado")  # TS-IMP-007
+        if (
+            application is not None
+            and self.update_existing
+            and self._is_protected(application)
+        ):
+            report.warnings.append(
+                f"{protocol}: inscrição já movimentada no novo portal; "
+                "estado atual preservado (RN-039)."
+            )
+            return
         if application is None:
             application = ServiceApplication(protocol=protocol)
 
         self._apply_fields(application, raw, created=created)
         self._apply_dates(application, raw)
         self._import_catalog(application, raw.get("catalog_options"))
-        self._import_payments(application, raw.get("payments"))
+        self._import_payments(application, raw.get("payments"), raw.get("legacy_id"))
         self._import_triages(application, raw.get("triages"), report)
         self._import_consultations(
             application, raw.get("consultation_meetings"), report
@@ -168,6 +200,27 @@ class LegacyImporter:
         )
         self._refresh_payment_state(application)
         report.created.append(application)
+
+    @staticmethod
+    def _is_protected(application: ServiceApplication) -> bool:
+        """Impede que o dump regrida inscrição já movimentada no novo portal."""
+        if application.owner_id is not None:
+            return True
+        if ApplicationEvent.objects.filter(application=application).exclude(
+            event_code__startswith="legacy."
+        ).exists():
+            return True
+        if RefundRequest.objects.filter(application=application).exists():
+            return True
+        if FeeRequirement.objects.filter(application=application).filter(
+            Q(is_waived=True) | Q(is_canceled=True)
+        ).exists():
+            return True
+        return PaymentInstrument.objects.filter(
+            fee_requirement__application=application
+        ).exclude(
+            Q(idempotency_key__isnull=True) | Q(idempotency_key__startswith="legacy-")
+        ).exists()
 
     # ------------------------------------------------------------------
     # Inscrição
@@ -184,9 +237,12 @@ class LegacyImporter:
         application.modality = raw.get(
             "modality", ServiceApplication.Modality.PROJECT
         )
-        application.lifecycle_status = raw.get(
+        lifecycle_status = raw.get(
             "lifecycle_status", ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
         )
+        if lifecycle_status not in ServiceApplication.LifecycleStatus.values:
+            raise ValueError(f"status legado desconhecido: {lifecycle_status!r}")
+        application.lifecycle_status = lifecycle_status
         application.researcher_name = raw.get("researcher_name", "")
         application.contact_email = raw.get("contact_email", "")
         application.contact_phone = raw.get("contact_phone")
@@ -232,6 +288,13 @@ class LegacyImporter:
         application.legacy_contact_tax_id = raw.get(
             "legacy_contact_tax_id", raw.get("tax_id")
         )
+        email_source = application.legacy_contact_email or application.contact_email
+        tax_source = application.legacy_contact_tax_id or application.tax_id
+        application.legacy_contact_email_norm = (
+            email_source.strip().lower() if email_source else None
+        )
+        tax_digits = re.sub(r"\D", "", tax_source or "")
+        application.legacy_tax_id_norm = tax_digits or None
         if created:
             application.owner = None
             application.origin = ServiceApplication.Origin.IMPORTED
@@ -298,8 +361,6 @@ class LegacyImporter:
     def _import_catalog(
         self, application: ServiceApplication, selections: Any
     ) -> None:
-        if self.update_existing:
-            application.catalog_selections.all().delete()
         if not selections:
             return
         for item in selections:
@@ -319,13 +380,11 @@ class LegacyImporter:
     # ------------------------------------------------------------------
 
     def _import_payments(
-        self, application: ServiceApplication, payments: Any
+        self,
+        application: ServiceApplication,
+        payments: Any,
+        legacy_id: Any = None,
     ) -> None:
-        if self.update_existing:
-            PaymentInstrument.objects.filter(
-                fee_requirement__application=application
-            ).delete()
-            FeeRequirement.objects.filter(application=application).delete()
         if not payments:
             return
 
@@ -351,19 +410,22 @@ class LegacyImporter:
                 representative.get("document_amount") or representative.get("amount")
             )
             discount_amount = _decimal(representative.get("discount_amount"))
-            fee = FeeRequirement.objects.create(
+            fee, _ = FeeRequirement.objects.update_or_create(
                 application=application,
                 fee_type=fee_type,
-                base_amount=document_amount,
-                adjustment_amount=-discount_amount,
-                amount=document_amount - discount_amount,
-                reason=str(representative.get("reason") or "Taxa importada"),
+                defaults={
+                    "base_amount": document_amount,
+                    "adjustment_amount": -discount_amount,
+                    "amount": document_amount - discount_amount,
+                    "reason": str(representative.get("reason") or "Taxa importada"),
+                },
             )
             fee_dates = self._aggregate_dates(items)
             if fee_dates:
                 FeeRequirement.objects.filter(pk=fee.pk).update(**fee_dates)
 
-            for item in items:
+            used_ids: set[int] = set()
+            for index, item in enumerate(items):
                 state = STATE_TO_INSTRUMENT.get(
                     item.get("state", "paid"), PaymentInstrument.State.CREATED
                 )
@@ -371,21 +433,68 @@ class LegacyImporter:
                     item.get("document_amount") or item.get("amount")
                 )
                 paid_at = _parse_legacy_datetime(item.get("paid_at"))
-                instrument = PaymentInstrument.objects.create(
-                    fee_requirement=fee,
-                    method=item.get(
-                        "method", PaymentInstrument.Method.BANK_SLIP
-                    ),
-                    state=state,
-                    amount=instrument_amount,
-                    paid_at=paid_at,
+                method = item.get(
+                    "method", PaymentInstrument.Method.BANK_SLIP
                 )
+                key = self._payment_key(
+                    legacy_id, application.protocol, fee_type, index
+                )
+                instrument = PaymentInstrument.objects.filter(
+                    idempotency_key=key
+                ).first()
+                if instrument is None:
+                    instrument = (
+                        PaymentInstrument.objects.filter(
+                            fee_requirement=fee,
+                            idempotency_key__isnull=True,
+                            method=method,
+                            amount=instrument_amount,
+                            paid_at=paid_at,
+                        )
+                        .exclude(pk__in=used_ids)
+                        .first()
+                    )
+                if instrument is None:
+                    instrument = PaymentInstrument.objects.create(
+                        fee_requirement=fee,
+                        method=method,
+                        state=state,
+                        amount=instrument_amount,
+                        paid_at=paid_at,
+                        idempotency_key=key,
+                    )
+                else:
+                    instrument.fee_requirement = fee
+                    instrument.method = method
+                    instrument.state = state
+                    instrument.amount = instrument_amount
+                    instrument.paid_at = paid_at
+                    instrument.idempotency_key = key
+                    instrument.save(
+                        update_fields=[
+                            "fee_requirement",
+                            "method",
+                            "state",
+                            "amount",
+                            "paid_at",
+                            "idempotency_key",
+                            "updated_at",
+                        ]
+                    )
+                used_ids.add(instrument.pk)
                 dates = self._dates_from_items([item])
                 if dates:
                     PaymentInstrument.objects.filter(pk=instrument.pk).update(
                         **dates
                     )
                 self._import_bank_slip(instrument, item)
+
+    @staticmethod
+    def _payment_key(
+        legacy_id: Any, protocol: str, fee_type: str, index: int
+    ) -> str:
+        source = legacy_id if legacy_id is not None else protocol
+        return f"legacy-{source}-{fee_type}-{index}"[:64]
 
     def _import_bank_slip(
         self, instrument: PaymentInstrument, item: dict[str, Any]
@@ -396,20 +505,33 @@ class LegacyImporter:
         reference = str(data.get("reference") or "").strip()[:60]
         if not reference:
             reference = f"legacy-{data.get('id') or instrument.pk}"[:60]
-        if BankSlipPaymentInstrument.objects.filter(
+        slip = BankSlipPaymentInstrument.objects.filter(
+            payment_instrument=instrument
+        ).first()
+        collision = BankSlipPaymentInstrument.objects.filter(
             bank_slip_reference=reference
-        ).exists():
-            reference = f"{reference[:50]}-{data.get('id') or instrument.pk}"[:60]
-        slip = BankSlipPaymentInstrument.objects.create(
-            payment_instrument=instrument,
-            bank_slip_reference=reference,
-            due_date=_parse_legacy_date(data.get("due_date")),
-            bank_status=str(data.get("bank_status") or "E")[:1],
-            document_amount=_decimal(data.get("document_amount")),
-            discount_amount=_decimal(data.get("discount_amount")),
-            paid_amount=_decimal(data.get("paid_amount")),
-            payment_date=_parse_legacy_date(data.get("payment_date")),
         )
+        if slip is not None:
+            collision = collision.exclude(pk=slip.pk)
+        if collision.exists():
+            reference = f"{reference[:50]}-{data.get('id') or instrument.pk}"[:60]
+        defaults = {
+            "bank_slip_reference": reference,
+            "due_date": _parse_legacy_date(data.get("due_date")),
+            "bank_status": str(data.get("bank_status") or "E")[:1],
+            "document_amount": _decimal(data.get("document_amount")),
+            "discount_amount": _decimal(data.get("discount_amount")),
+            "paid_amount": _decimal(data.get("paid_amount")),
+            "payment_date": _parse_legacy_date(data.get("payment_date")),
+        }
+        if slip is None:
+            slip = BankSlipPaymentInstrument.objects.create(
+                payment_instrument=instrument, **defaults
+            )
+        else:
+            for field, value in defaults.items():
+                setattr(slip, field, value)
+            slip.save(update_fields=[*defaults, "updated_at"])
         dates = self._dates_from_items([data])
         if dates:
             BankSlipPaymentInstrument.objects.filter(pk=slip.pk).update(**dates)
@@ -531,18 +653,36 @@ class LegacyImporter:
     def _import_events(
         self, application: ServiceApplication, events: Any
     ) -> None:
-        if self.update_existing:
-            ApplicationEvent.objects.filter(
-                application=application, event_code__startswith="legacy."
-            ).delete()
         for item in events or []:
-            event = ApplicationEvent.objects.create(
-                application=application,
-                event_code=str(item.get("event_code") or "legacy.evento")[:100],
-                description=item.get("description"),
-                metadata=item.get("metadata"),
-            )
+            event_code = str(item.get("event_code") or "legacy.evento")[:100]
+            metadata = item.get("metadata")
+            legacy_id = (metadata or {}).get("legacy_id")
             occurred_at = _parse_legacy_datetime(item.get("occurred_at"))
+            event = None
+            if legacy_id is not None:
+                for candidate in ApplicationEvent.objects.filter(
+                    application=application, event_code=event_code
+                ):
+                    if (candidate.metadata or {}).get("legacy_id") == legacy_id:
+                        event = candidate
+                        break
+            if event is None and occurred_at is not None:
+                event = ApplicationEvent.objects.filter(
+                    application=application,
+                    event_code=event_code,
+                    occurred_at=occurred_at,
+                ).first()
+            if event is None:
+                event = ApplicationEvent.objects.create(
+                    application=application,
+                    event_code=event_code,
+                    description=item.get("description"),
+                    metadata=metadata,
+                )
+            else:
+                event.description = item.get("description")
+                event.metadata = metadata
+                event.save(update_fields=["description", "metadata"])
             if occurred_at is not None:
                 ApplicationEvent.objects.filter(pk=event.pk).update(
                     occurred_at=occurred_at
@@ -563,12 +703,6 @@ class LegacyImporter:
         if self.attachments_root is None:
             self._warn_no_storage(report)
             return
-        if self.update_existing:
-            application.attachments.all().delete()
-            FileAsset.objects.filter(
-                application=application,
-                purpose=FileAsset.Purpose.APPLICATION_ATTACHMENT,
-            ).delete()
         for item in attachments:
             file_asset = self._create_file_asset(
                 application,
@@ -577,7 +711,7 @@ class LegacyImporter:
                 report,
             )
             if file_asset is not None:
-                application.attachments.create(file_asset=file_asset)
+                application.attachments.get_or_create(file_asset=file_asset)
 
     def _import_deposit_receipts(
         self,
@@ -590,11 +724,6 @@ class LegacyImporter:
         if self.attachments_root is None:
             self._warn_no_storage(report)
             return
-        if self.update_existing:
-            FileAsset.objects.filter(
-                application=application,
-                purpose=FileAsset.Purpose.PAYMENT_RECEIPT,
-            ).delete()
         for item in receipts:
             self._create_file_asset(
                 application,
@@ -602,6 +731,18 @@ class LegacyImporter:
                 FileAsset.Purpose.PAYMENT_RECEIPT,
                 report,
             )
+
+    def _resolve_attachment_path(self, legacy_path: str) -> Path:
+        """Resolve o caminho legado garantindo que não escape do root (RN-039)."""
+        assert self.attachments_root is not None
+        root = Path(self.attachments_root).resolve()
+        candidate = Path(legacy_path)
+        resolved = (candidate if candidate.is_absolute() else root / candidate).resolve()
+        if not resolved.is_relative_to(root):
+            raise ValueError(
+                f"caminho de anexo fora de attachments_root: {legacy_path}"
+            )
+        return resolved
 
     def _create_file_asset(
         self,
@@ -615,19 +756,24 @@ class LegacyImporter:
             report.missing_files.append("?")
             return None
         assert self.attachments_root is not None
-        full_path = (
-            os.path.join(self.attachments_root, legacy_path)
-            if not os.path.isabs(legacy_path)
-            else legacy_path
-        )
-        if not os.path.exists(full_path):
+        full_path = self._resolve_attachment_path(str(legacy_path))
+        if not full_path.exists():
             report.missing_files.append(str(legacy_path))  # TS-IMP-008
             return None
-        with open(full_path, "rb") as handle:
-            content = handle.read()
         original_filename = item.get("original_filename") or os.path.basename(
             str(legacy_path)
         )
+        if self.dry_run:
+            return None
+        existing = FileAsset.objects.filter(
+            application=application,
+            purpose=purpose,
+            original_filename=str(original_filename)[:255],
+        ).first()
+        if existing is not None:
+            return existing
+        with open(full_path, "rb") as handle:
+            content = handle.read()
         content_type = (
             item.get("content_type")
             or mimetypes.guess_type(original_filename)[0]

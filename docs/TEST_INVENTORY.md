@@ -155,6 +155,8 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-IMP-016 | `apps/imports/tests.py` | `test_view_claim_queue_exibe_solicitacoes` |
 | TST-IMP-017 | `apps/imports/tests.py` | `test_view_claim_queue_requer_secretaria` |
 | TST-IMP-018 | `apps/imports/tests.py` | `test_view_claim_approve_manual` |
+| TST-IMP-019 | `apps/imports/tests.py` | `test_view_claim_queue_exibe_somente_pendentes` |
+| TST-IMP-020 | `apps/imports/tests.py` | `test_view_claim_request_exige_protocolo_de_nove_digitos` |
 | TST-MEET-001 | `apps/meetings/test_screenings.py` | `test_TST_MEET_001_TRIAGENS_filtra_por_semestre_atual_por_default` |
 | TST-MEET-002 | `apps/meetings/test_screenings.py` | `test_TST_MEET_002_REUNIOES_nao_tem_coluna_taxa_projeto` |
 | TST-MEET-003 | `apps/meetings/test_screenings.py` | `test_TST_MEET_003_TRIAGENS_exibe_taxa_projeto_para_secretaria` |

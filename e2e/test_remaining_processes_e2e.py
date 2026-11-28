@@ -342,3 +342,80 @@ def test_E2E_REF_005_reembolso_acima_do_pago_e_rejeitado(
     assert response_info.value.status == 400
     expect(page.locator("body")).to_contain_text("deve ser integral")
     assert application_state(protocol)["refunds"] == []
+
+
+# Cobre: TS-CLAIM-009
+@pytest.mark.p0
+def test_E2E_CLAIM_009_dois_fatores_exigem_protocolo_e_contato_da_mesma_inscricao(
+    page: Page,
+    login,
+    application_state,
+    manage,
+    candidate_account,
+    track_protocol,
+) -> None:
+    own_protocol = f"{uuid.uuid4().int % 1_000_000_000:09d}"
+    other_protocol = f"{uuid.uuid4().int % 1_000_000_000:09d}"
+    other_email = f"legado-{uuid.uuid4().hex[:8]}@example.com"
+    manage(
+        "e2e_create_imported_application",
+        "--protocol",
+        own_protocol,
+        "--contact-email",
+        candidate_account["email"],
+    )
+    manage(
+        "e2e_create_imported_application",
+        "--protocol",
+        other_protocol,
+        "--contact-email",
+        other_email,
+    )
+    track_protocol(own_protocol)
+    track_protocol(other_protocol)
+
+    login()
+    page.goto(f"{BASE_URL}/vincular-inscricao/")
+    wait_for_page(page)
+    page.fill('input[name="protocol"]', own_protocol)
+    page.fill('input[name="contact_email_or_tax_id"]', other_email)
+    with page.expect_response(
+        lambda response: "/vincular-inscricao/" in response.url
+        and response.request.method == "POST"
+    ) as response_info:
+        page.click("main button[type='submit']")
+    assert response_info.value.status == 400
+    expect(page.locator("body")).to_contain_text("Nenhuma inscrição importada")
+    assert application_state(own_protocol)["owner"] is None
+
+
+# Cobre: TS-CLAIM-014
+def test_E2E_CLAIM_014_vinculacao_manual_do_titular_na_ficha(
+    page: Page,
+    login_as,
+    application_state,
+    manage,
+    candidate_account,
+    track_protocol,
+) -> None:
+    protocol = f"{uuid.uuid4().int % 1_000_000_000:09d}"
+    manage(
+        "e2e_create_imported_application",
+        "--protocol",
+        protocol,
+        "--contact-email",
+        f"legado-{uuid.uuid4().hex[:8]}@example.com",
+    )
+    track_protocol(protocol)
+
+    login_as("secretariat")
+    page.goto(f"{BASE_URL}/inscricoes/{protocol}/")
+    wait_for_page(page)
+    page.fill("#owner-identifier", candidate_account["email"])
+    page.fill("#owner-justification", "Atendimento mediado com documento.")
+    page.click("main button:has-text('Vincular titular manualmente')")
+    wait_for_page(page)
+
+    state = application_state(protocol)
+    assert state["owner"] == candidate_account["username"]
+    assert "claim.manually_linked" in {event["code"] for event in state["events"]}

@@ -158,18 +158,16 @@ _STATUS_MAP = {
     "aguardando resultado da triagem": "awaiting_screening_result",
     "aprovado como projeto": "approved_as_project",
     "aprovado como consulta": "approved_as_consultation",
-    "não aprovado": "not_approved",
     "nao aprovado": "not_approved",
-    "aguardando agendamento da reunião de consulta": "awaiting_consultation_scheduling",
-    "aguardando resultado da reunião de consulta": "awaiting_consultation_result",
+    "aguardando agendamento da reuniao de consulta": "awaiting_consultation_scheduling",
+    "aguardando resultado da reuniao de consulta": "awaiting_consultation_result",
 }
 
 _FEE_TYPE_MAP = {
-    "taxa de inscrição": "application_fee",
     "taxa de inscricao": "application_fee",
-    "taxa de inscrição (substituído)": "application_fee",
+    "taxa de inscricao (substituido)": "application_fee",
     "taxa de projeto": "project_fee",
-    "taxa de projeto (substituído)": "project_fee",
+    "taxa de projeto (substituido)": "project_fee",
     "complemento de taxa": "supplement_fee",
 }
 
@@ -393,7 +391,17 @@ def _modality(value: Any) -> str:
 
 
 def _status(value: Any) -> str:
-    return _STATUS_MAP.get(_normalize(value), "awaiting_payment")
+    """Mapeia o status legado estrito; desconhecido é erro (RN-039)."""
+    normalized = _normalize(value)
+    mapped = _STATUS_MAP.get(normalized)
+    if mapped is None:
+        raise ValueError(f"status legado desconhecido: {value!r}")
+    return mapped
+
+
+def _decision(value: Any) -> str | None:
+    normalized = _normalize(value)
+    return _STATUS_MAP.get(normalized) if normalized else None
 
 
 def _fee_type(value: Any) -> str:
@@ -553,7 +561,7 @@ def _build_triage(row: dict[str, Any], fallback_year: int | None) -> dict[str, A
         teacher_feedback = "screening_completed"
     elif feedback.startswith("triagem nao realizada"):
         teacher_feedback = "screening_not_completed"
-    decision: str | None = _status(row.get("decision"))
+    decision: str | None = _decision(row.get("decision"))
     if _normalize(row.get("decision")) not in _STATUS_MAP:
         decision = None
     return {
@@ -578,7 +586,7 @@ def _build_consultation(row: dict[str, Any], fallback_year: int | None) -> dict[
         teacher_feedback = "consultation_completed"
     elif feedback.startswith("consulta nao realizada"):
         teacher_feedback = "consultation_not_completed"
-    decision: str | None = _status(row.get("decision"))
+    decision: str | None = _decision(row.get("decision"))
     if _normalize(row.get("decision")) not in _STATUS_MAP:
         decision = None
     return {

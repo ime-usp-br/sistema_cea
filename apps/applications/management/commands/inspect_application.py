@@ -180,6 +180,10 @@ class Command(BaseCommand):
                     "dataset_audit_required": application.dataset_audit_required,
                     "legacy_contact_email": application.legacy_contact_email,
                     "legacy_contact_tax_id": application.legacy_contact_tax_id,
+                    "legacy_contact_email_norm": (
+                        application.legacy_contact_email_norm
+                    ),
+                    "legacy_tax_id_norm": application.legacy_tax_id_norm,
                     "term": {
                         "id": application.term_id,
                         "year": application.term.year,
