@@ -97,13 +97,23 @@ class ReportScenarioTests(TestCase):
         self.assertIn(app.protocol, content)
 
     def test_TS_REP_005_exportacao_xlsx_colunas_financeiras(self):
+        from io import BytesIO
+
+        import openpyxl
+
         app = self.create_project()
         self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
         response = self.service.export_financial_xlsx()
         self.assertIn("attachment", response["Content-Disposition"])
-        content = response.content.decode("utf-8-sig", errors="replace")
-        self.assertIn("Protocolo", content)
-        self.assertIn(app.protocol, content)
+        workbook = openpyxl.load_workbook(BytesIO(response.content))
+        sheet = workbook.active
+        header = [cell.value for cell in sheet[1]]
+        self.assertIn("Protocolo", header)
+        protocols = [
+            row[header.index("Protocolo")].value
+            for row in sheet.iter_rows(min_row=2)
+        ]
+        self.assertIn(app.protocol, protocols)
 
     def test_TS_REP_006_relatorio_auditoria_mostra_submissoes_e_decisoes(self):
         app = self.create_project()

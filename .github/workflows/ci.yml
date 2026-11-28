@@ -5,34 +5,45 @@ on:
     branches: ["main"]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
-      postgres:
-        image: postgres:17-alpine
+      mariadb:
+        image: mariadb:10.5.21
         env:
-          POSTGRES_DB: uspdb
-          POSTGRES_USER: uspuser
-          POSTGRES_PASSWORD: usppass
+          MARIADB_DATABASE: uspdb
+          MARIADB_USER: uspuser
+          MARIADB_PASSWORD: usppass
+          MARIADB_ROOT_PASSWORD: usproot
         ports:
-          - 5432:5432
+          - 3306:3306
         options: >-
-          --health-cmd "pg_isready -U uspuser -d uspdb"
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uuspuser -pusppass"
           --health-interval 5s
           --health-timeout 5s
-          --health-retries 10
+          --health-retries 20
       redis:
         image: redis:7-alpine
         ports:
           - 6379:6379
 
     env:
+      APP_ENV: test
       DJANGO_ENV: development
       DEBUG: "True"
       SECRET_KEY: ci-secret-key
       ALLOWED_HOSTS: "*"
-      DATABASE_URL: postgres://uspuser:usppass@localhost:5432/uspdb
+      DB_CONNECTION: mysql
+      DATABASE_URL: mysql://uspuser:usppass@127.0.0.1:3306/uspdb
       REDIS_URL: redis://localhost:6379/0
       ENABLE_LOCAL_LOGIN: "True"
 
@@ -42,9 +53,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
+          cache: "poetry"
 
       - name: Instalar Poetry
         run: pip install poetry
+
+      - name: Instalar cliente MariaDB (backup/restore)
+        run: sudo apt-get update && sudo apt-get install -y mariadb-client
 
       - name: Instalar dependências
         run: |
@@ -57,7 +72,7 @@ jobs:
       - name: Tipos (MyPy)
         run: mypy .
 
-      - name: Testes
+      - name: Testes (MariaDB 10.5.21)
         run: pytest
 
       - name: Cobertura de produção (meta 92% como aviso)

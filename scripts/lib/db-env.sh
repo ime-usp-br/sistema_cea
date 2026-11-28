@@ -53,7 +53,7 @@ db_env_load() {
         DB_CONNECTION="$scheme"
     fi
 
-    DB_CONNECTION="${DB_CONNECTION:-postgres}"
+    DB_CONNECTION="${DB_CONNECTION:-mysql}"
     DB_HOST="${DB_HOST:-}"
     DB_PORT="${DB_PORT:-}"
     DB_NAME="${DB_NAME:-}"

@@ -32,11 +32,11 @@ Sempre consulte os documentos fundacionais do projeto antes de propor ou gerar c
 
 ## 4. Execução Local (Docker)
 
-O projeto roda **inteiramente via Docker Compose** (Postgres, Redis, Web, Celery). Nenhum comando deve ser executado no host; sempre use o serviço `web` como container de execução:
+O projeto roda **inteiramente via Docker Compose** (Web, Redis, Celery) sobre **MariaDB 10.5.21 externo**. Nenhum comando deve ser executado no host; sempre use o serviço `web` como container de execução:
 
 | Comando | Descrição |
 |---|---|
-| `docker compose up -d` | Sobe os serviços (Web, Postgres, Redis, Celery). |
+| `docker compose up -d` | Sobe os serviços (Web, Redis, Celery); o MariaDB 10.5.21 é externo (`DB_HOST`). |
 | `docker compose exec web python manage.py makemigrations <app>` | Gera migrações. |
 | `docker compose exec --user "$(id -u):$(id -g)" web python manage.py makemigrations <app>` | Gera migrações quando o container não consegue escrever no *bind mount* (o container roda como `appuser` uid 1000, enquanto os arquivos do host pertencem ao usuário local). |
 | `docker compose exec web python manage.py migrate` | Aplica migrações. |

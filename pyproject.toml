@@ -9,11 +9,9 @@ package-mode = false
 [tool.poetry.dependencies]
 python = "^3.14"
 senhaunica-socialite-python = {git = "https://github.com/ime-usp-br/senhaunica-socialite-python.git"}
-replicado-python = {git = "https://github.com/ime-usp-br/replicado-python.git"}
 django = "^5.2"
 django-environ = "^0.12.0"
 whitenoise = "^6.11.0"
-psycopg = {extras = ["binary"], version = "^3.3.2"}
 pymysql = "^1.2.4"
 django-extensions = "^4.1"
 gunicorn = "^23.0.0"
@@ -22,6 +20,7 @@ weasyprint = "^66.0"
 celery = "^5.3"
 redis = "^5.0"
 zeep = "^4.3.3"
+openpyxl = "^3.1.5"
 
 [tool.poetry.group.dev.dependencies]
 ruff = "*"
