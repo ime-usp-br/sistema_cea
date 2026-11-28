@@ -139,6 +139,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'core.middleware.RequestIDMiddleware',
     'core.middleware.RateLimitMiddleware',
 ]
 
@@ -399,6 +400,22 @@ CELERY_BEAT_SCHEDULE = {
     "regenerate-overdue-bank-slips": {
         "task": "bank_slips.tasks.regenerate_overdue_bank_slips_task",
         "schedule": 3600.0,
+    },
+    "expire-stale-pix": {
+        "task": "pix.tasks.expire_stale_pix_task",
+        "schedule": 900.0,
+    },
+    "reconcile-completed-pix": {
+        "task": "pix.tasks.reconcile_completed_pix_task",
+        "schedule": 86400.0,
+    },
+    "cleanup-expired-auth-data": {
+        "task": "users.tasks.cleanup_expired_auth_data_task",
+        "schedule": 86400.0,
+    },
+    "retry-pending-notifications": {
+        "task": "notifications.tasks.retry_pending_notification_dispatches_task",
+        "schedule": 600.0,
     },
 }
 

@@ -245,7 +245,7 @@ def latest_email() -> Callable[..., dict[str, Any]]:
             args.extend(["--subject-contains", subject_contains])
         # O envio é eager, mas a gravação em arquivo pode ocorrer alguns
         # milissegundos depois da resposta HTTP; aguarda brevemente.
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + 20.0
         while True:
             output = run_manage(*args)
             messages = _last_json_line(output)

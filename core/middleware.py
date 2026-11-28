@@ -170,3 +170,29 @@ class RateLimitMiddleware:
         response["X-RateLimit-Limit"] = str(rule.limit)
         response["X-RateLimit-Remaining"] = str(remaining)
         return response
+
+
+class RequestIDMiddleware:
+    """Propaga/produz ``request_id`` e o injeta nos logs JSON (P1-1)."""
+
+    HEADER = "HTTP_X_REQUEST_ID"
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        from core.logging import REQUEST_ID_CTX
+
+        request_id = (request.META.get(self.HEADER) or "").strip()
+        if not request_id:
+            import uuid
+
+            request_id = uuid.uuid4().hex
+        request.request_id = request_id  # type: ignore[attr-defined]
+        token = REQUEST_ID_CTX.set(request_id)
+        try:
+            response = self.get_response(request)
+        finally:
+            REQUEST_ID_CTX.reset(token)
+        response["X-Request-ID"] = request_id
+        return response

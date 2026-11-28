@@ -5,7 +5,6 @@ from decimal import Decimal
 from typing import Any
 
 from django.conf import settings
-from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils import timezone
 
@@ -124,13 +123,12 @@ class BankSlipPaymentService:
         return slip
 
     def _build_pdf_attachment(self, slip: BankSlipPaymentInstrument) -> dict[str, Any] | None:
-        """Monta o anexo do PDF do boleto (bytes) para o e-mail (paridade com ``attachData()``)."""
+        """Referencia o PDF do boleto por ``FileAsset`` (sem base64 no Redis)."""
         if slip.pdf_asset is None:
             return None
-        content = default_storage.open(slip.pdf_asset.storage_key, "rb").read()
         return {
+            "file_asset_id": slip.pdf_asset_id,
             "filename": slip.pdf_asset.original_filename,
-            "content": content,
             "mimetype": "application/pdf",
         }
 

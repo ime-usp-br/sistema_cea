@@ -2731,3 +2731,68 @@ O sistema será considerado aderente quando:
 - `received_amount` é gravado na confirmação;
 - valor menor ou maior que a taxa é recusado com orientação (reembolso integral
   no excedente).
+
+---
+
+## TS-NOT-016 — Outbox versionado sem base64
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- `NotificationDispatch` é criado como `PENDING` antes do enfileiramento;
+- payload tem `schema_version=1` e `file_asset_ids`, sem bytes/base64;
+- worker grava `rendered_subject`/`rendered_body` e resolve anexos do storage.
+
+## TS-NOT-017 — Anexo ausente falha explicitamente
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- task marca `FAILED` com mensagem clara;
+- nenhum e-mail incompleto é enviado.
+
+## TS-NOT-018 — Redis indisponível não derruba o fluxo
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- inscrição permanece salva e a resposta não é 500;
+- dispatch permanece `PENDING` para a varredura Outbox.
+
+## TS-NOT-019 — Varredura reenfileira PENDING
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- dispatch PENDING antigo é reenfileirado com `dispatch_id`;
+- limite de tentativas evita loop infinito.
+
+## TS-NFR-007 — `/health/live/` e `/health/ready/`
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- live responde 200 sem tocar dependências;
+- ready responde 200 com banco, cache e mídia OK; 503 e `degraded` em falha.
+
+## TS-NFR-008 — Ready degradado sem cache
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- `/health/ready/` retorna 503 e identifica `cache` com erro.
+
+## TS-NFR-009 — Correlação por request_id
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- `X-Request-ID` recebido é ecoado; ausente é gerado;
+- logs incluem o mesmo `request_id`.
+
+## TS-NFR-010 — Mascaramento de CPF e e-mail em logs
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- CPF e e-mail não aparecem em claro no JSON de log.

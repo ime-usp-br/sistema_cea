@@ -20,6 +20,7 @@ Nginx Proxy Manager (rede Docker externa `web`)
 Stack `sistema-cea-<env>` (Portainer)
   ├─ web    (Gunicorn/runserver, rede default + web)
   ├─ worker (Celery, rede default)
+  ├─ beat   (Celery beat único, rede default)
   └─ redis  (broker/cache interno, rede default)
        │
        └── DB_HOST: db-<env>.<dominio>:<DB_PORT>  (banco EXTERNO, fora do Docker da app)
@@ -30,7 +31,7 @@ Stack `sistema-cea-<env>` (Portainer)
 - A aplicação **não publica portas**. O NPM alcança o container pelo alias
   estável `sistema-cea-<APP_ENV>-web` na rede `web`.
 - O Redis é broker/cache interno da stack (não é banco de dados) e não é exposto.
-- Logs vão para stdout/stderr; healthcheck no endpoint real `/auth/login/`.
+- Logs vão para stdout/stderr (rotação 10 MB × 3); healthcheck em `/health/live/`.
 
 ### Por que `web` também está na rede `default`
 
@@ -238,7 +239,8 @@ interno ou endereço acessível. **Não use `extra_hosts` em produção.**
 ## 7. Migrações
 
 - `RUN_MIGRATIONS=true` (padrão) faz o entrypoint do serviço **web** rodar
-  `python manage.py migrate --noinput` no boot.
+  `migrate` no boot, protegido por `GET_LOCK("cea-migrations")` no MariaDB
+  para evitar corrida entre réplicas.
 - O **worker** nunca roda migrações.
 - Em produção, garanta **uma réplica web** durante o boot ou dispare as
   migrações manualmente antes de escalar:
@@ -254,7 +256,7 @@ make migrate
 
 ## 8. Healthcheck
 
-O healthcheck consulta o endpoint real `/auth/login/` dentro do container,
+O healthcheck consulta `/health/live/` dentro do container,
 enviando `Host` igual ao primeiro item de `ALLOWED_HOSTS` (para funcionar com
 `ALLOWED_HOSTS` restritivo). Use `HEALTHCHECK_HOST` para sobrescrever.
 
@@ -381,3 +383,20 @@ o volume `postgres_data` (arquivado, não usado). Não havia
 `docker-compose.db.yml` no repositório.
 
 Não crie `docker-compose.db.yml`, serviço `db`, rede `db` nem alias de banco.
+
+### 8.1 Endpoints de saúde
+
+- `/health/live/`: processo web vivo (usado pelo Docker healthcheck).
+- `/health/ready/`: MariaDB + Redis + escrita/leitura em `MEDIA_ROOT`; responde
+  `503` e `{"status":"degraded"}` quando alguma dependência falha.
+
+Use `/health/ready/` no monitoramento externo (Beszel/uptime) e mantenha o
+`/health/live/` no healthcheck do container para não reiniciar por Redis lento.
+
+### 8.2 Beat e limites
+
+O serviço `beat` é obrigatório e deve ter **uma única réplica**. Ajuste com
+`BEAT_MEM_LIMIT`/`BEAT_CPUS`, `WORKER_MEM_LIMIT`/`WORKER_CPUS`,
+`WEB_MEM_LIMIT`/`WEB_CPUS`, `GUNICORN_TIMEOUT`, `CELERY_CONCURRENCY` e
+`CELERY_MAX_TASKS_PER_CHILD`. O Redis opera com `maxmemory 256mb` e política
+`allkeys-lru`.

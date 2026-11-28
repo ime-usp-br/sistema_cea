@@ -2,7 +2,7 @@ from datetime import date, time
 from decimal import Decimal
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from applications.models import ServiceApplication
@@ -109,11 +109,18 @@ class DocumentRenderingServiceTests(TestCase):
         self.assertIn("Resumo de Triagem", result.decode("utf-8"))
 
     # TST-DOC-004
+    @override_settings(DEBUG=True)
     def test_pdf_fallback_sem_weasyprint_retorna_mock(self) -> None:
         html = "<html><body>OK</body></html>"
         with patch.dict("sys.modules", {"weasyprint": None}):
             result = DocumentRenderingService._convert_to_pdf(html)
         self.assertTrue(result.startswith(b"%PDF-1.4"))
+
+    @override_settings(DEBUG=False)
+    def test_TST_DOC_099_pdf_sem_weasyprint_falha_em_producao(self) -> None:
+        html = "<html><body>OK</body></html>"
+        with patch.dict("sys.modules", {"weasyprint": None}), self.assertRaises(ImportError):
+            DocumentRenderingService._convert_to_pdf(html)
 
     # TS-NFR-004
     def test_TS_NFR_004_textos_longos_quebram_linha(self) -> None:

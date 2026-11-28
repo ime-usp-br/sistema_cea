@@ -1,6 +1,7 @@
 from typing import cast
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
@@ -305,7 +306,23 @@ class OverdueReminderView(RoleRequiredMixin, View):
         user = cast(User, request.user)
         raw_ids = request.POST.getlist("slip_ids")
         slip_ids = [int(pk) for pk in raw_ids if pk.isdigit()]
-        _overdue_service.send_overdue_reminders(actor=user, slip_ids=slip_ids or None)
+        if not slip_ids:
+            messages.error(
+                request, "Selecione ao menos um boleto vencido para cobrança."
+            )
+            return redirect("payments:overdue_list")
+        sent = _overdue_service.send_overdue_reminders(
+            actor=user, slip_ids=slip_ids
+        )
+        if sent:
+            messages.success(
+                request, f"{sent} cobrança(s) enviada(s) para os boletos selecionados."
+            )
+        else:
+            messages.error(
+                request,
+                "Nenhum boleto válido foi selecionado (pago/Lixeira/fora de atraso).",
+            )
         return redirect("payments:overdue_list")
 
 

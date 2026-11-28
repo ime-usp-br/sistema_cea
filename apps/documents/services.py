@@ -79,5 +79,9 @@ class DocumentRenderingService:
             from weasyprint import HTML
 
             return HTML(string=html_content).write_pdf()
-        except Exception:  # noqa: BLE001 - WeasyPrint indisponível -> fallback
-            return b"%PDF-1.4\n" + html_content.encode("utf-8")
+        except Exception:
+            # Fallback só existe em DEBUG/testes. Em produção, PDF inválido
+            # silencioso é pior que falha explícita (P1-1).
+            if settings.DEBUG:
+                return b"%PDF-1.4\n" + html_content.encode("utf-8")
+            raise

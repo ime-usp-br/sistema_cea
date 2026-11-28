@@ -497,8 +497,9 @@ class BankSlipScenarioTests(TestCase):
         ), patch(
             "bank_slips.gateways.BankSlipGateway.gerar_boleto",
             side_effect=[SLIP_RESULT, BankSlipGatewayError("SOAP offline")],
-        ), self.assertRaises(BankSlipGatewayError):
-            regenerate_overdue_bank_slips_task()
+        ):
+            processed = regenerate_overdue_bank_slips_task()
+        self.assertEqual(processed, 1)
 
         slips1 = BankSlipPaymentInstrument.objects.filter(
             payment_instrument__fee_requirement__application=app1

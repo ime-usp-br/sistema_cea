@@ -669,6 +669,7 @@ class OverdueBillingService:
                     PaymentInstrument.State.ACTIVE,
                     PaymentInstrument.State.CREATED,
                 ],
+                payment_instrument__fee_requirement__application__soft_deleted_at__isnull=True,
             )
             .order_by("due_date")
         )
@@ -719,16 +720,14 @@ class OverdueBillingService:
 
     def send_overdue_reminders(self, actor: Any = None, slip_ids: list[int] | None = None) -> int:
         """Dispara e-mails de cobrança; sem ``slip_ids`` usa todos os vencidos."""
-        from bank_slips.models import BankSlipPaymentInstrument
         from notifications.services import NotificationService
 
         notification_service = NotificationService()
-        if slip_ids:
-            slips = BankSlipPaymentInstrument.objects.filter(
-                pk__in=slip_ids
-            ).select_related("payment_instrument__fee_requirement__application")
-        else:
-            slips = self.get_overdue_slips()
+        slips = (
+            self.get_overdue_slips().filter(pk__in=slip_ids)
+            if slip_ids
+            else self.get_overdue_slips()
+        )
         sent = 0
         for slip in slips:
             application = slip.payment_instrument.fee_requirement.application

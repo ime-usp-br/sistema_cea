@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import re
@@ -37,15 +38,34 @@ class JsonFormatter(logging.Formatter):
             "timestamp": datetime.now(UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": redact_sensitive(record.getMessage()),
+            "message": mask_personal_data(redact_sensitive(record.getMessage())),
         }
         for key in ("application_id", "protocol", "event", "request_id", "user_id"):
             value = getattr(record, key, None)
             if value is not None:
                 payload[key] = value
+        if "request_id" not in payload:
+            request_id = REQUEST_ID_CTX.get()
+            if request_id:
+                payload["request_id"] = request_id
         for key in record.__dict__:
             if key.lower() in SENSITIVE_FIELDS:
                 payload[key] = "***"
         if record.exc_info:
-            payload["exception"] = redact_sensitive(self.formatException(record.exc_info))
+            payload["exception"] = mask_personal_data(
+                redact_sensitive(self.formatException(record.exc_info))
+            )
         return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+REQUEST_ID_CTX: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "request_id", default=None
+)
+CPF_RE = re.compile(r"\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b")
+EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
+
+
+def mask_personal_data(value: str) -> str:
+    """Mascara CPF e e-mail em mensagens de log (LGPD/T-03.8)."""
+    value = CPF_RE.sub("***.***.***-**", value)
+    return EMAIL_RE.sub(r"\1***\2", value)

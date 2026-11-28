@@ -135,6 +135,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-DOC-012 | `apps/documents/tests.py` | `test_primeira_pagina_owner_candidato_nao_pode_baixar` |
 | TST-DOC-013 | `apps/documents/tests.py` | `test_primeira_pagina_docente_pode_baixar` |
 | TST-DOC-014 | `apps/documents/tests.py` | `test_primeira_pagina_outro_candidato_nao_pode_baixar` |
+| TST-DOC-099 | `apps/documents/tests.py` | `test_TST_DOC_099_pdf_sem_weasyprint_falha_em_producao` |
 | TST-ENV-001 | `e2e/test_remaining_processes_e2e.py` | `test_E2E_ENV_001_stack_sem_gateways_externos` |
 | TST-IMP-001 | `apps/imports/test_sql_dump.py` | `test_read_dump_extrai_tabelas` |
 | TST-IMP-002 | `apps/imports/test_sql_dump.py` | `test_build_records_mapeia_inscricao_completa` |

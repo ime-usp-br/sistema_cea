@@ -20,6 +20,7 @@ from django.contrib.auth import views as auth_views
 from django.shortcuts import redirect
 from django.urls import include, path
 
+from base.health import health_live, health_ready
 from base.views import index, logout_view
 from users.views import UserLoginView
 
@@ -91,6 +92,8 @@ urlpatterns = [
         ),
         name='password_change_done',
     ),
+    path('health/live/', health_live, name='health_live'),
+    path('health/ready/', health_ready, name='health_ready'),
     path('', index, name='index'),
     path('', include('users.urls')),
     path('', include('terms.urls')),

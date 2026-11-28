@@ -43,7 +43,7 @@ case "${CONTAINER_ROLE}" in
     *) die "CONTAINER_ROLE inválido: '${CONTAINER_ROLE}' (use web, worker ou beat)." ;;
 esac
 
-log "Papel: ${CONTAINER_ROLE}; DJANGO_ENV=${DJANGO_ENV}; APP_ENV=${APP_ENV:-dev}"
+log "Papel: ${CONTAINER_ROLE}; DJANGO_ENV=${DJANGO_ENV}; APP_ENV=${APP_ENV:-dev}; GIT_SHA=${GIT_SHA:-unknown}"
 
 # Espera o banco externo por domínio. O script falha com mensagem clara em
 # timeout e rejeita hosts que sejam nomes de serviço Compose.
@@ -57,12 +57,34 @@ if [ "${CONTAINER_ROLE}" = "worker" ] || [ "${CONTAINER_ROLE}" = "beat" ]; then
         exec celery -A core beat -l "${CELERY_LOG_LEVEL:-info}"
     fi
     log "Iniciando Celery worker..."
-    exec celery -A core worker -l "${CELERY_LOG_LEVEL:-info}"
+    exec celery -A core worker -l "${CELERY_LOG_LEVEL:-info}" \
+        --concurrency "${CELERY_CONCURRENCY:-4}" \
+        --max-tasks-per-child "${CELERY_MAX_TASKS_PER_CHILD:-1000}"
 fi
 
 if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
-    log "Aplicando migrações do banco..."
-    python manage.py migrate --noinput
+    log "Aplicando migrações do banco (com GET_LOCK)..."
+    python - <<'PY'
+import os
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "core.settings")
+import django
+
+django.setup()
+from django.core.management import call_command  # noqa: E402
+from django.db import connection  # noqa: E402
+
+with connection.cursor() as cursor:
+    cursor.execute("SELECT GET_LOCK(%s, %s)", ["cea-migrations", int(os.environ.get("MIGRATION_LOCK_TIMEOUT", "120"))])
+    acquired = cursor.fetchone()[0]
+if acquired != 1:
+    raise SystemExit("Não foi possível adquirir o lock de migração.")
+try:
+    call_command("migrate", interactive=False, verbosity=1)
+finally:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT RELEASE_LOCK(%s)", ["cea-migrations"])
+PY
 else
     log "RUN_MIGRATIONS=false: migrações não serão aplicadas."
 fi
@@ -92,6 +114,9 @@ if [ "${DJANGO_ENV}" = "production" ]; then
     exec gunicorn core.wsgi:application \
         --bind "0.0.0.0:${WEB_PORT}" \
         --workers "${GUNICORN_WORKERS:-3}" \
+        --timeout "${GUNICORN_TIMEOUT:-60}" \
+        --max-requests "${GUNICORN_MAX_REQUESTS:-1000}" \
+        --max-requests-jitter "${GUNICORN_MAX_REQUESTS_JITTER:-100}" \
         --access-logfile - \
         --error-logfile -
 fi
