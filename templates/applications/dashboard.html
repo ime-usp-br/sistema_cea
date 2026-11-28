@@ -39,9 +39,13 @@
                     <span class="shortcut-card-desc">Analisar submissões pendentes</span>
                 </a>
                 {% if is_admin or is_secretariat %}
-                    <a href="{% url 'audits:resolution_list' %}" class="shortcut-card">
-                        <span class="shortcut-card-title">Auditorias rejeitadas</span>
-                        <span class="shortcut-card-desc">Decidir submissões rejeitadas</span>
+                    <a href="{% url 'audits:selection' %}" class="shortcut-card">
+                        <span class="shortcut-card-title">Seleção para auditoria</span>
+                        <span class="shortcut-card-desc">Convocar inscrições em levas</span>
+                    </a>
+                    <a href="{% url 'applications:final_decision_list' %}" class="shortcut-card">
+                        <span class="shortcut-card-title">Parecer Final</span>
+                        <span class="shortcut-card-desc">Registrar a decisão soberana</span>
                     </a>
                     <a href="{% url 'meetings:screening_list' %}" class="shortcut-card">
                         <span class="shortcut-card-title">Triagens</span>

@@ -152,8 +152,21 @@ class NavigationFlowTests(TestCase):
         project.refresh_from_db()
         self.assertEqual(
             project.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION,
+            ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING,
         )
+        project.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        )
+        project.dataset_audit_required = True
+        project.save(
+            update_fields=["lifecycle_status", "dataset_audit_required", "updated_at"]
+        )
+        from audits.services import DatasetAuditService
+
+        DatasetAuditService().select_for_audit(
+            applications=[project], selected_by=self.secretariat
+        )
+        project.refresh_from_db()
 
         # Candidata submete dados de auditoria a partir da página de detalhe.
         self.client.force_login(self.candidate)
@@ -170,6 +183,7 @@ class NavigationFlowTests(TestCase):
             "file": _SUF(
                 "dados-nav.csv", b"coluna_a,coluna_b\n1,2\n", content_type="text/csv"
             ),
+            "desidentification_declared": "on",
         }
         submit = self.client.post(
             reverse("audits:submit", args=[project.protocol]), payload
@@ -236,7 +250,7 @@ class NavigationFlowTests(TestCase):
             (reverse("applications:dashboard"), "Painel"),
             (reverse("applications:create"), "Nova inscrição"),
             (reverse("audits:teacher_queue"), "Fila de auditoria"),
-            (reverse("audits:resolution_list"), "Auditorias rejeitadas"),
+            (reverse("audits:selection"), "Seleção manual para auditoria"),
             (reverse("meetings:screening_list"), "Triagens"),
             (reverse("meetings:consultation_list"), "Reuniões de Consulta"),
             (reverse("payments:refund_list"), "Reembolsos"),

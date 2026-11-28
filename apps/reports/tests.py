@@ -117,14 +117,24 @@ class ReportScenarioTests(TestCase):
 
     def test_TS_REP_006_relatorio_auditoria_mostra_submissoes_e_decisoes(self):
         app = self.create_project()
+        self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
         audit_service = DatasetAuditService()
-        audit_service.enable_audit(application=app)
+        app.lifecycle_status = ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        app.dataset_audit_required = True
+        app.save(
+            update_fields=["lifecycle_status", "dataset_audit_required", "updated_at"]
+        )
+        audit_service.select_for_audit(
+            applications=[app], selected_by=self.secretariat
+        )
+        app.refresh_from_db()
         submission = audit_service.submit_dataset(
             application=app,
             submitted_by=self.candidate,
             channel="external_link",
             external_url="https://example.com/dados",
             external_link_declaration=True,
+            desidentification_declared=True,
         )
         audit_service.review_submission(
             submission=submission,

@@ -1,0 +1,48 @@
+{% extends "base/base.html" %}
+
+{% block title %}Parecer Final — {{ application.protocol }}{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+{% url 'applications:final_decision_list' as parent_url %}
+{% include "base/_breadcrumbs.html" with current_page="Parecer Final" parent_label="Parecer Final" parent_url=parent_url %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Parecer Final — {{ application.protocol }}</h1>
+        <p class="page-subtitle">
+            {{ application.researcher_name }} · {{ application.term }} ·
+            {{ application.get_lifecycle_status_display }}
+        </p>
+    </div>
+    <a href="{% url 'applications:detail' application.protocol %}" class="btn btn-ghost">
+        Voltar à inscrição
+    </a>
+</div>
+
+{% if audit_state != "approved" %}
+    <div class="alert alert-warning" role="alert">
+        <strong>Atenção:</strong> a auditoria de dados não está aprovada
+        (estado atual: {{ application.get_dataset_audit_state_display|default:"não selecionada" }}).
+        Aprovar como Projeto agora é uma decisão soberana e gera alerta de divergência.
+    </div>
+{% endif %}
+
+<div class="card" style="max-width: 760px;">
+    <div class="card-body">
+        <form method="post" class="form">
+            {% csrf_token %}
+            {{ form.as_p }}
+            {% if form.non_field_errors %}
+                <div class="alert alert-error">{{ form.non_field_errors }}</div>
+            {% endif %}
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Registrar Parecer Final</button>
+                <a href="{% url 'applications:final_decision_list' %}" class="btn btn-ghost">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

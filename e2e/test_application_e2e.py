@@ -54,7 +54,7 @@ def test_E2E_001_submissao_valida_de_projeto_redireciona_ao_detalhe(
 
     fill_valid_project(page)
     page.once("dialog", lambda dialog: dialog.accept())
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
 
     expect(page).to_have_url(re.compile(r".*" + DETAIL_PATH_RE.pattern))
     _track_current_application(page, track_protocol)
@@ -76,7 +76,7 @@ def test_E2E_002_submissao_valida_de_consulta_aguarda_pagamento(
 
     fill_valid_consultation(page)
     page.once("dialog", lambda dialog: dialog.accept())
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
 
     expect(page).to_have_url(re.compile(r".*" + DETAIL_PATH_RE.pattern))
     _track_current_application(page, track_protocol)
@@ -96,7 +96,7 @@ def test_E2E_003_projeto_vazio_mostra_resumo_de_erro_e_nao_envia(
     login()
     _go_to_new_application(page)
 
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
 
     summary = page.locator("#form-error-summary")
     expect(summary).to_be_visible()
@@ -145,7 +145,7 @@ def test_E2E_005_catalogo_outro_exibe_campo_complementar_e_exige_preenchimento(
     expect(other_field).to_be_visible()
 
     # Sem preencher o texto complementar, o envio deve ser bloqueado com erro.
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page.locator("body")).to_contain_text("Informe o texto complementar")
 
 

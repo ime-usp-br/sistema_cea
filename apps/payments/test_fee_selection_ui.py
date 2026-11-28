@@ -96,17 +96,11 @@ class FeeSelectionUITests(TestCase):
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
         )
         self._pay_fee(application, app_fee)
-        submission = DatasetAuditService().submit_dataset(
-            application=application,
-            submitted_by=self.candidate,
-            channel="external_link",
-            external_url="https://example.com/dados",
-            external_link_declaration=True,
-        )
-        DatasetAuditService().review_submission(
-            submission=submission, reviewer=self.teacher, outcome="approved"
-        )
         application.refresh_from_db()
+        application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING
+        )
+        application.save(update_fields=["lifecycle_status", "updated_at"])
         ProjectScreeningService().schedule_screening(
             application=application,
             scheduled_by=self.secretariat,
@@ -120,15 +114,33 @@ class FeeSelectionUITests(TestCase):
             recorded_by=self.teacher,
             teacher_feedback="screening_completed",
         )
-        ProjectScreeningService().record_decision(
-            screening=application.project_screening,
+        application.refresh_from_db()
+        DatasetAuditService().select_for_audit(
+            applications=[application], selected_by=self.secretariat
+        )
+        application.refresh_from_db()
+        submission = DatasetAuditService().submit_dataset(
+            application=application,
+            submitted_by=self.candidate,
+            channel="external_link",
+            external_url="https://example.com/dados",
+            external_link_declaration=True,
+            desidentification_declared=True,
+        )
+        DatasetAuditService().review_submission(
+            submission=submission, reviewer=self.teacher, outcome="approved"
+        )
+        from applications.final_decision import FinalDecisionService
+
+        FinalDecisionService().record_final_decision(
+            application=application,
             decided_by=self.secretariat,
             decision="approved_as_project",
         )
         application.refresh_from_db()
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
+            ServiceApplication.LifecycleStatus.APPROVED_AS_PROJECT,
         )
         return application
 
@@ -253,10 +265,14 @@ class FeeSelectionUITests(TestCase):
         self.assertFalse(project_fee.is_paid)
         advance_lifecycle_after_application_fee(application)
         application.refresh_from_db()
+        # A aprovação vem do Parecer Final; taxa de projeto pendente não reabre
+        # nem altera o estado.
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
+            ServiceApplication.LifecycleStatus.APPROVED_AS_PROJECT,
         )
+        project_fee.refresh_from_db()
+        self.assertFalse(project_fee.is_paid)
 
     # Regressão do redirect para a ficha do candidato (a regra de negócio de
     # reembolso é coberta por ``apps/payments/tests.py::TS_REF_001``).

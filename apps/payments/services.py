@@ -71,7 +71,9 @@ def cancel_external_charge(instrument: PaymentInstrument) -> None:
 def refresh_payment_state(application: ServiceApplication) -> str | None:
     """Recomputa o payment_state da inscrição com base nas taxas pagas."""
     fees = list(application.fee_requirements.all())
-    non_waived = [fee for fee in fees if not fee.is_waived]
+    non_waived = [
+        fee for fee in fees if not fee.is_waived and not fee.is_canceled
+    ]
     unpaid = [fee for fee in non_waived if not fee.is_paid]
     if not non_waived:
         application.payment_state = None
@@ -85,43 +87,38 @@ def refresh_payment_state(application: ServiceApplication) -> str | None:
 
 
 def advance_lifecycle_after_application_fee(application: ServiceApplication) -> None:
-    """Avança o fluxo da inscrição após o pagamento de uma taxa (TS-PAY-008).
+    """Avança o fluxo após a quitação/isenção da taxa inicial (RN-025).
 
-    Sequência do Projeto (após pagar):
-      - pagar a taxa de inscrição (sem taxa de projeto) -> awaiting_dataset_submission
-        (auditoria);
-      - pagar a taxa de projeto (já criada)            -> approved_as_project.
-    Enquanto houver taxa de projeto pendente, a inscrição permanece em
-    ``awaiting_payment`` (D3: o candidato paga a taxa de projeto pela UI).
+    Fluxo 09/11:
+      - Projeto: taxa de inscrição paga/isenta -> ``awaiting_screening_scheduling``
+        (a Taxa de Projeto só é emitida no Parecer Final).
+      - Consulta: sem taxas pendentes -> ``awaiting_consultation_scheduling``.
 
-    Consulta: quando não há mais taxas pendentes (ex.: complemento de R$ 60)
-    -> awaiting_consultation_scheduling.
+    A Taxa de Projeto paga (fluxo legado/importado) mantém o comportamento de
+    aprovação imediata para não regredir registros históricos.
     """
     if application.lifecycle_status != ServiceApplication.LifecycleStatus.AWAITING_PAYMENT:
         return
     if application.modality == ServiceApplication.Modality.PROJECT:
         project_fee = application.fee_requirements.filter(
-            fee_type=FeeRequirement.FeeType.PROJECT_FEE
+            fee_type=FeeRequirement.FeeType.PROJECT_FEE, is_canceled=False
         ).first()
         if project_fee is not None and project_fee.is_paid:
             application.lifecycle_status = (
                 ServiceApplication.LifecycleStatus.APPROVED_AS_PROJECT
             )
-        elif project_fee is not None:
-            # Taxa de projeto criada e ainda pendente: mantém aguardando pagamento.
             return
-        else:
-            application.lifecycle_status = (
-                ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION
-            )
-            application.dataset_audit_state = (
-                ServiceApplication.DatasetAuditState.AWAITING_SUBMISSION
-            )
+        if project_fee is not None and not project_fee.is_waived:
+            # Taxa de projeto criada e ainda pendente (fluxo legado).
+            return
+        application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING
+        )
     else:
         pending_fees = [
             fee
             for fee in application.fee_requirements.all()
-            if not fee.is_waived and not fee.is_paid
+            if not fee.is_waived and not fee.is_canceled and not fee.is_paid
         ]
         if pending_fees:
             return
@@ -145,7 +142,11 @@ class FeeSelectionService:
     )
 
     def ordered_fees(self, application: ServiceApplication) -> list[FeeRequirement]:
-        fees = list(application.fee_requirements.all())
+        fees = [
+            fee
+            for fee in application.fee_requirements.all()
+            if not fee.is_canceled
+        ]
         return sorted(fees, key=self._sort_key)
 
     def _sort_key(self, fee: FeeRequirement) -> tuple[int, int]:
@@ -183,12 +184,33 @@ class FeeCalculationService:
         existing = application.fee_requirements.filter(
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
         ).first()
-        if existing is not None:
-            return None
         if application.modality == ServiceApplication.Modality.PROJECT:
             base = APPLICATION_FEE_PROJECT
         else:
             base = APPLICATION_FEE_CONSULTATION
+        if existing is not None:
+            if not existing.is_canceled:
+                return None
+            existing.is_canceled = False
+            existing.canceled_at = None
+            existing.cancel_reason = None
+            existing.base_amount = base
+            existing.adjustment_amount = Decimal("0.00")
+            existing.amount = base
+            existing.adjustment_reason = adjustment_reason
+            existing.save(
+                update_fields=[
+                    "is_canceled",
+                    "canceled_at",
+                    "cancel_reason",
+                    "base_amount",
+                    "adjustment_amount",
+                    "amount",
+                    "adjustment_reason",
+                    "updated_at",
+                ]
+            )
+            return existing
         return FeeRequirement.objects.create(
             application=application,
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE,
@@ -208,13 +230,36 @@ class FeeCalculationService:
         existing = application.fee_requirements.filter(
             fee_type=FeeRequirement.FeeType.PROJECT_FEE
         ).first()
-        if existing is not None:
-            return None
         adjustment = Decimal("0.00")
         credit = application.modality_credit_amount or Decimal("0.00")
         if credit > 0:
             adjustment = -credit
         amount = PROJECT_FEE + adjustment
+        if existing is not None:
+            if not existing.is_canceled:
+                return None
+            existing.is_canceled = False
+            existing.canceled_at = None
+            existing.cancel_reason = None
+            existing.base_amount = PROJECT_FEE
+            existing.adjustment_amount = adjustment
+            existing.amount = amount
+            existing.adjustment_reason = adjustment_reason or (
+                "Crédito de modalidade aplicado" if credit > 0 else None
+            )
+            existing.save(
+                update_fields=[
+                    "is_canceled",
+                    "canceled_at",
+                    "cancel_reason",
+                    "base_amount",
+                    "adjustment_amount",
+                    "amount",
+                    "adjustment_reason",
+                    "updated_at",
+                ]
+            )
+            return existing
         return FeeRequirement.objects.create(
             application=application,
             fee_type=FeeRequirement.FeeType.PROJECT_FEE,
@@ -238,7 +283,28 @@ class FeeCalculationService:
             fee_type=FeeRequirement.FeeType.SUPPLEMENT_FEE
         ).first()
         if existing is not None:
-            return None
+            if not existing.is_canceled:
+                return None
+            existing.is_canceled = False
+            existing.canceled_at = None
+            existing.cancel_reason = None
+            existing.base_amount = amount
+            existing.adjustment_amount = Decimal("0.00")
+            existing.amount = amount
+            existing.adjustment_reason = adjustment_reason
+            existing.save(
+                update_fields=[
+                    "is_canceled",
+                    "canceled_at",
+                    "cancel_reason",
+                    "base_amount",
+                    "adjustment_amount",
+                    "amount",
+                    "adjustment_reason",
+                    "updated_at",
+                ]
+            )
+            return existing
         return FeeRequirement.objects.create(
             application=application,
             fee_type=FeeRequirement.FeeType.SUPPLEMENT_FEE,
@@ -444,258 +510,6 @@ class ManualPaymentService:
         # TS-NOT-008/TS-MAN-003: confirmação manual é operação interna e não
         # dispara e-mail ao candidato.
         return confirmation
-
-
-class ModalityChangeService:
-    """Gerencia a conversão Projeto <-> Consulta, recalculando taxas e créditos."""
-
-    def __init__(self, fee_service: FeeCalculationService | None = None) -> None:
-        self.fee_service = fee_service or FeeCalculationService()
-
-    def convert_to_consultation(
-        self,
-        *,
-        application: ServiceApplication,
-        decided_by: Any = None,
-        note: str | None = None,
-    ) -> None:
-        """Converte a inscrição para a modalidade Consulta."""
-        with transaction.atomic():
-            self._cancel_scheduled_screenings(application, decided_by)
-            application.modality = ServiceApplication.Modality.CONSULTATION
-            application.dataset_audit_required = False
-            application.dataset_audit_state = None
-            app_fee = application.fee_requirements.filter(
-                fee_type=FeeRequirement.FeeType.APPLICATION_FEE
-            ).first()
-            # Paridade com o legado: o ``SUM()`` considerava TODOS os boletos com
-            # status 'P' (incluindo a Taxa de Projeto) para deduzir os R$ 140,00.
-            # Olhar apenas a taxa de inscrição gerava cobrança indevida (Gap 3).
-            total_paid = self._total_paid(application)
-            if total_paid >= APPLICATION_FEE_CONSULTATION:
-                record_application_event(
-                    application=application,
-                    event_code="modality.excess_recorded",
-                    actor=decided_by,
-                    description="Conversão sem cobrança adicional: excesso registrado.",
-                    metadata={"paid_amount": str(total_paid)},
-                )
-            elif app_fee is not None and app_fee.is_paid:
-                difference = APPLICATION_FEE_CONSULTATION - total_paid
-                if difference > 0:
-                    self.fee_service.create_supplement_fee(
-                        application,
-                        amount=difference,
-                    )
-                else:
-                    record_application_event(
-                        application=application,
-                        event_code="modality.excess_recorded",
-                        actor=decided_by,
-                        description="Conversão sem cobrança adicional: excesso registrado.",
-                        metadata={"paid_amount": str(total_paid)},
-                    )
-            elif app_fee is not None:
-                self._replace_application_fee(
-                    app_fee, APPLICATION_FEE_CONSULTATION
-                )
-            else:
-                self.fee_service.create_application_fee(application)
-            # Fluxo sequencial: se ainda houver alguma taxa pendente para
-            # Consulta (ex.: complemento de R$ 60), a inscrição aguarda o
-            # pagamento; caso contrário, avança para o agendamento.
-            pending_fees = [
-                fee
-                for fee in application.fee_requirements.all()
-                if not fee.is_waived and not fee.is_paid
-            ]
-            application.lifecycle_status = (
-                ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_SCHEDULING
-                if not pending_fees
-                else ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
-            )
-            application.save(
-                update_fields=[
-                    "modality",
-                    "dataset_audit_required",
-                    "dataset_audit_state",
-                    "lifecycle_status",
-                    "updated_at",
-                ]
-            )
-            record_application_event(
-                application=application,
-                event_code="modality.converted_to_consultation",
-                actor=decided_by,
-                description=note or "Inscrição convertida para Consulta.",
-            )
-            self._notify_modality_change(application)
-
-    def convert_to_project(
-        self,
-        *,
-        application: ServiceApplication,
-        decided_by: Any = None,
-        note: str | None = None,
-    ) -> None:
-        """Converte a inscrição para a modalidade Projeto, aplicando crédito se paga.
-
-        Fluxo sequencial: um Projeto inicia aguardando o pagamento da taxa de
-        inscrição. Se essa taxa já estiver paga (ex.: Consulta paga convertida),
-        o próximo passo é enviar os dados para auditoria; caso contrário, a
-        inscrição aguarda o pagamento.
-        """
-        with transaction.atomic():
-            application.modality = ServiceApplication.Modality.PROJECT
-            app_fee = application.fee_requirements.filter(
-                fee_type=FeeRequirement.FeeType.APPLICATION_FEE
-            ).first()
-            if app_fee is not None and app_fee.is_paid:
-                application.modality_credit_amount = CONSULTATION_TO_PROJECT_CREDIT
-                fee_paid = True
-            elif app_fee is not None:
-                self._replace_application_fee(app_fee, APPLICATION_FEE_PROJECT)
-                fee_paid = False
-            else:
-                self.fee_service.create_application_fee(application)
-                fee_paid = False
-            if application.owner_id is not None:
-                application.dataset_audit_required = True
-                application.dataset_audit_state = (
-                    ServiceApplication.DatasetAuditState.AWAITING_SUBMISSION
-                )
-                application.lifecycle_status = (
-                    ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION
-                    if fee_paid
-                    else ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
-                )
-            else:
-                application.dataset_audit_required = False
-                application.dataset_audit_state = None
-                application.lifecycle_status = (
-                    ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
-                )
-            application.save(
-                update_fields=[
-                    "modality",
-                    "modality_credit_amount",
-                    "dataset_audit_required",
-                    "dataset_audit_state",
-                    "lifecycle_status",
-                    "updated_at",
-                ]
-            )
-            record_application_event(
-                application=application,
-                event_code="modality.converted_to_project",
-                actor=decided_by,
-                description=note or "Inscrição convertida para Projeto.",
-            )
-            self._notify_modality_change(application)
-
-    @staticmethod
-    def _cancel_scheduled_screenings(application: ServiceApplication, canceled_by: Any) -> None:
-        """Cancela triagens agendadas antes da conversão para Consulta.
-
-        Paridade com o Laravel: ao trocar a modalidade de Projeto para Consulta,
-        o sistema "reseta" os status, mas triagens previamente agendadas
-        (``SCHEDULED``/``RESCHEDULED``) não podem ficar órfãs no banco. Cada
-        triagem pendente é cancelada via ``ProjectScreeningService.cancel_screening``,
-        registrando o evento de auditoria correspondente.
-        """
-        from meetings.models import ProjectScreening
-        from meetings.services import ProjectScreeningService
-
-        screenings = ProjectScreening.objects.filter(application=application).exclude(
-            state__in=[
-                ProjectScreening.State.CANCELED,
-                ProjectScreening.State.COMPLETED,
-            ]
-        )
-        if not screenings.exists():
-            return
-        service = ProjectScreeningService()
-        for screening in screenings:
-            service.cancel_screening(screening=screening, canceled_by=canceled_by)
-
-    def _notify_modality_change(self, application: ServiceApplication) -> None:
-        """Notifica o candidato sobre a mudança de modalidade (NotifyServiceChange).
-
-        Paridade com o legado: anexa o PDF do boleto ativo da inscrição ao e-mail
-        (Gap B), quando disponível.
-        """
-        from notifications.services import NotificationService
-
-        attachments = self._modality_change_attachments(application)
-        NotificationService().notify_modality_changed(
-            application, attachments=attachments
-        )
-
-    def _modality_change_attachments(
-        self, application: ServiceApplication
-    ) -> list[dict[str, Any]] | None:
-        """Monta o anexo do PDF do boleto ativo da inscrição, se houver."""
-        from django.core.files.storage import default_storage
-
-        from bank_slips.models import BankSlipPaymentInstrument
-
-        slip = (
-            BankSlipPaymentInstrument.objects.select_related(
-                "payment_instrument__fee_requirement", "pdf_asset"
-            )
-            .filter(
-                payment_instrument__fee_requirement__application=application,
-                pdf_asset__isnull=False,
-            )
-            .order_by("-payment_instrument__created_at")
-            .first()
-        )
-        if slip is None or slip.pdf_asset is None:
-            return None
-        try:
-            content = default_storage.open(slip.pdf_asset.storage_key, "rb").read()
-        except FileNotFoundError:
-            return None
-        return [
-            {
-                "filename": slip.pdf_asset.original_filename,
-                "content": content,
-                "mimetype": "application/pdf",
-            }
-        ]
-
-    @staticmethod
-    def _total_paid(application: ServiceApplication) -> Decimal:
-        """Soma o total efetivamente pago em TODAS as taxas da inscrição."""
-        total = Decimal("0.00")
-        for fee in application.fee_requirements.all():
-            total += fee.paid_amount
-        return total
-
-    def _replace_application_fee(
-        self, app_fee: FeeRequirement, new_base: Decimal
-    ) -> None:
-        """Substitui a cobrança de inscrição não paga por um novo valor (TS-FEE-006)."""
-        for instrument in app_fee.payment_instruments.filter(
-            state__in=[
-                PaymentInstrument.State.ACTIVE,
-                PaymentInstrument.State.CREATED,
-            ]
-        ):
-            # Paridade com o legado: baixa o boleto antigo no banco via SOAP
-            # antes de marcar o instrumento como CANCELADO (Gap A).
-            cancel_external_charge(instrument)
-            instrument.state = PaymentInstrument.State.CANCELED
-            instrument.active_unique_fee_token = None
-            instrument.save(
-                update_fields=["state", "active_unique_fee_token", "updated_at"]
-            )
-        app_fee.base_amount = new_base
-        app_fee.adjustment_amount = Decimal("0.00")
-        app_fee.amount = new_base
-        app_fee.save(
-            update_fields=["base_amount", "adjustment_amount", "amount", "updated_at"]
-        )
 
 
 class RefundRequestService:
@@ -973,3 +787,12 @@ class PendingPaymentService:
                 }
             )
         return rows
+
+
+def __getattr__(name: str):
+    """Re-exporta a porta única de modalidade sem acoplar a importação circular."""
+    if name == "ModalityChangeService":
+        from .modality import ModalityChangeService
+
+        return ModalityChangeService
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

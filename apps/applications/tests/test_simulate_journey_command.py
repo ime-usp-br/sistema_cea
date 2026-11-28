@@ -7,6 +7,8 @@ avança o fluxo e produz os eventos de auditoria esperados.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 
@@ -33,7 +35,7 @@ class SimulateJourneyCommandProjectTests(TestCase):
         app = _latest_application("project")
         self.assertEqual(
             app.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION,
+            ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING,
         )
         self.assertEqual(app.payment_state, ServiceApplication.PaymentState.PAID)
         self.assertTrue(app.events.filter(event_code="payment.manual_confirmed").exists())
@@ -51,28 +53,47 @@ class SimulateJourneyCommandProjectTests(TestCase):
         self.assertTrue(fees["application_fee"].is_paid)
         self.assertTrue(fees["project_fee"].is_paid)
         self.assertTrue(app.events.filter(event_code="pix.confirmed").exists())
-        self.assertTrue(app.events.filter(event_code="meeting.screening_decided").exists())
-        # Feedback do docente (docente) e decisão (secretaria) são operações separadas.
+        self.assertTrue(
+            app.events.filter(event_code="application.final_decision_recorded").exists()
+        )
+        # Feedback do docente e Parecer Final são operações separadas.
         self.assertTrue(
             app.events.filter(event_code="meeting.screening_feedback_recorded").exists()
         )
         self.assertEqual(app.project_screening.teacher_feedback, "screening_completed")
-        decided_by = app.events.get(event_code="meeting.screening_decided").actor_id
+        decided_by = app.events.get(
+            event_code="application.final_decision_recorded"
+        ).actor_id
         self.assertEqual(decided_by, User.objects.get(username="sim_secretariat").pk)
 
     # TST-APP-042
     def test_sim_project_auditoria_rejeitada_e_inscricao_reprovada(self) -> None:
         call_command("simulate_journey", "--modality", "project", "--submit")
         call_command("simulate_journey", "--modality", "project", "--pay", "--method", "manual")
+        call_command("simulate_journey", "--modality", "project", "--schedule-screening")
+        call_command(
+            "simulate_journey",
+            "--modality",
+            "project",
+            "--screening-feedback",
+            "screening_completed",
+        )
+        call_command("simulate_journey", "--modality", "project", "--select-audit")
         call_command("simulate_journey", "--modality", "project", "--submit-dataset")
         call_command("simulate_journey", "--modality", "project", "--review", "rejected")
-        call_command("simulate_journey", "--modality", "project", "--resolve", "reject_application")
+        call_command(
+            "simulate_journey",
+            "--modality",
+            "project",
+            "--final-decision",
+            "not_approved",
+        )
 
         app = _latest_application("project")
         self.assertEqual(app.lifecycle_status, ServiceApplication.LifecycleStatus.NOT_APPROVED)
         submission = app.audit_submissions.get()
         self.assertEqual(submission.state, "rejected")
-        self.assertEqual(submission.resolutions.get().resolution, "reject_application")
+        self.assertEqual(app.final_decision, "not_approved")
 
     # TST-APP-043
     def test_sim_project_step_1_apenas_cria_inscricao(self) -> None:
@@ -134,14 +155,15 @@ class SimulateJourneyCommandConsultationTests(TestCase):
             "approved_as_project",
         )
 
-        # A reunião converte a inscrição para Projeto e cria a Taxa de Projeto.
+        # A reunião converte para Projeto e encaminha à seleção/auditoria/parecer.
         app = ServiceApplication.all_objects.get(protocol=protocol)
         self.assertEqual(app.modality, ServiceApplication.Modality.PROJECT)
-        self.assertEqual(app.lifecycle_status, ServiceApplication.LifecycleStatus.AWAITING_PAYMENT)
-        project_fee = app.fee_requirements.filter(fee_type="project_fee").first()
-        self.assertIsNotNone(project_fee)
-        assert project_fee is not None
-        self.assertFalse(project_fee.is_paid)
+        self.assertEqual(
+            app.lifecycle_status,
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION,
+        )
+        self.assertEqual(app.modality_credit_amount, Decimal("60.00"))
+        self.assertFalse(app.fee_requirements.filter(fee_type="project_fee").exists())
 
 
 class SimulateJourneyCommandMiscTests(TestCase):

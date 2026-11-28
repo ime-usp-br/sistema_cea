@@ -294,6 +294,12 @@ CREATE TABLE service_applications (
     legacy_contact_email VARCHAR(255) NULL,
     legacy_contact_tax_id VARCHAR(20) NULL,
 
+    final_decision VARCHAR(40) NULL,
+    final_decision_note TEXT NULL,
+    final_decision_recorded_at TIMESTAMP WITH TIME ZONE NULL,
+    final_decision_recorded_by_id BIGINT NULL,
+    final_decision_divergence_alert BOOLEAN NOT NULL DEFAULT FALSE,
+
     soft_deleted_at TIMESTAMP WITH TIME ZONE NULL,
 
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -304,7 +310,17 @@ CREATE TABLE service_applications (
     CONSTRAINT fk_service_applications_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT chk_service_applications_modality CHECK (modality IN ('project', 'consultation')),
     CONSTRAINT chk_service_applications_origin CHECK (origin IN ('created_portal', 'imported')),
-    CONSTRAINT chk_service_applications_modality_credit CHECK (modality_credit_amount >= 0)
+    CONSTRAINT chk_service_applications_modality_credit CHECK (modality_credit_amount >= 0),
+    CONSTRAINT chk_service_applications_final_decision CHECK (
+        final_decision IS NULL
+        OR final_decision IN (
+            'approved_as_project',
+            'approved_as_consultation',
+            'not_approved'
+        )
+    ),
+    CONSTRAINT fk_service_applications_final_decision_by
+        FOREIGN KEY (final_decision_recorded_by_id) REFERENCES users(id) ON DELETE SET NULL
 );
 
 CREATE INDEX idx_service_applications_term ON service_applications(term_id);
@@ -484,6 +500,9 @@ CREATE TABLE fee_requirements (
     reason VARCHAR(255) NOT NULL,
     is_waived BOOLEAN NOT NULL DEFAULT FALSE,
     waiver_reason VARCHAR(255) NULL,
+    is_canceled BOOLEAN NOT NULL DEFAULT FALSE,
+    canceled_at TIMESTAMP WITH TIME ZONE NULL,
+    cancel_reason VARCHAR(255) NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
 

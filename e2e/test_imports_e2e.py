@@ -32,7 +32,7 @@ def test_E2E_IMP_001_importa_json_preserva_estado_e_detecta_duplicidade(
     project = application_state(PROTOCOLS[0])
     assert project["origin"] == "imported"
     assert project["owner"] is None
-    assert project["lifecycle_status"] == "submitted"
+    assert project["lifecycle_status"] == "awaiting_payment"
     assert project["legacy_contact_email"] == "importada.a@example.com"
     assert project["legacy_contact_tax_id"] == "11111111111"
     assert any(

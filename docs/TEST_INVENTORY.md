@@ -5,6 +5,10 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 
 | ID | Arquivo | Teste |
 |---|---|---|
+| TST-ACAD-002 | `apps/applications/tests/test_academic_flow_p0_5.py` | `test_TST_ACAD_002_selecao_exige_taxa_paga` |
+| TST-ACAD-005 | `apps/applications/tests/test_academic_flow_p0_5.py` | `test_TST_ACAD_005_parecer_imutavel_e_exclusivo_secretaria` |
+| TST-ACAD-006 | `apps/applications/tests/test_academic_flow_p0_5.py` | `test_TST_ACAD_006_aprovado_como_consulta_isento_nao_gera_complemento` |
+| TST-ACAD-009 | `apps/applications/tests/test_academic_flow_p0_5.py` | `test_TST_ACAD_009_lixeira_sem_pagamento_oculta_da_lista` |
 | TST-APP-001 | `apps/applications/tests/test_application_form.py` | `test_payload_completo_cria_projeto` |
 | TST-APP-002 | `apps/applications/tests/test_application_form.py` | `test_payload_completo_cria_consulta_com_taxa` |
 | TST-APP-003 | `apps/applications/tests/test_application_form.py` | `test_payload_cpf_invalido_rejeitado` |
@@ -69,7 +73,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-AUD-002 | `apps/audits/tests.py` | `test_TST_AUD_002_GAP_001_link_externo_nao_pode_apontar_para_localhost_ssrf` |
 | TST-AUD-003 | `apps/audits/tests.py` | `test_TST_AUD_003_GAP_001b_url_publica_continua_aceita` |
 | TST-AUD-004 | `apps/audits/tests.py` | `test_TST_AUD_004_candidato_nao_revisa_auditoria` |
-| TST-AUD-005 | `apps/audits/tests.py` | `test_view_habilitar_auditoria_de_inscricao_com_dono` |
+| TST-AUD-005 | `apps/audits/tests.py` | `test_view_selecao_em_leva_convoca_inscricao_elegivel` |
 | TST-AUTH-101 | `apps/users/test_security_hardening.py` | `test_TST_AUTH_101_login_local_de_docente_negado_em_homolog` |
 | TST-AUTH-102 | `apps/users/test_security_hardening.py` | `test_TST_AUTH_102_login_local_de_candidato_em_dev_permitido` |
 | TST-BASE-001 | `apps/base/test_rate_limit.py` | `test_login_limita_por_ip_e_username` |
@@ -172,9 +176,9 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-MEET-020 | `apps/meetings/tests.py` | `test_view_screening_schedule_cancel` |
 | TST-MEET-021 | `apps/meetings/tests.py` | `test_view_consultation_schedule_post_online` |
 | TST-MEET-022 | `apps/meetings/tests.py` | `test_view_consultation_schedule_cancel` |
-| TST-MEET-023 | `apps/meetings/tests.py` | `test_view_screening_decision_aprovado_como_projeto` |
-| TST-MEET-024 | `apps/meetings/tests.py` | `test_view_screening_decision_nao_aprovado` |
-| TST-MEET-025 | `apps/meetings/tests.py` | `test_view_screening_docente_nao_pode_registrar_decisao` |
+| TST-MEET-023 | `apps/meetings/tests.py` | `test_view_final_decision_aprovado_como_projeto` |
+| TST-MEET-024 | `apps/meetings/tests.py` | `test_view_final_decision_nao_aprovado` |
+| TST-MEET-025 | `apps/meetings/tests.py` | `test_view_final_decision_docente_nao_pode_registrar` |
 | TST-MEET-026 | `apps/meetings/tests.py` | `test_view_screening_secretaria_nao_pode_registrar_feedback` |
 | TST-MEET-027 | `apps/meetings/tests.py` | `test_view_screening_pagina_segmentationa_formularios_por_perfil` |
 | TST-MEET-028 | `apps/meetings/tests.py` | `test_view_screening_feedback_bloqueado_antes_do_evento` |

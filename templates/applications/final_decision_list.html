@@ -1,0 +1,59 @@
+{% extends "base/base.html" %}
+
+{% block title %}Parecer Final{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+    {% include "base/_breadcrumbs.html" with current_page="Parecer Final" %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Parecer Final soberano</h1>
+        <p class="page-subtitle">
+            Decisões finais de Projetos, após a seleção/auditoria de dados.
+        </p>
+    </div>
+</div>
+
+{% if queued %}
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Protocolo</th>
+                    <th>Candidato(a)</th>
+                    <th>Semestre</th>
+                    <th>Estado</th>
+                    <th>Auditoria</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for application in queued %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'applications:detail' application.protocol %}">
+                                {{ application.protocol }}
+                            </a>
+                        </td>
+                        <td>{{ application.researcher_name }}</td>
+                        <td>{{ application.term }}</td>
+                        <td>{{ application.get_lifecycle_status_display }}</td>
+                        <td>{{ application.get_dataset_audit_state_display|default:"—" }}</td>
+                        <td>
+                            <a class="btn btn-sm btn-primary"
+                               href="{% url 'applications:final_decision' application.protocol %}">
+                                Registrar parecer
+                            </a>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% else %}
+    <div class="empty-state"><p>Não há inscrições aguardando Parecer Final.</p></div>
+{% endif %}
+{% endblock %}

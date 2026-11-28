@@ -81,6 +81,21 @@ class NotificationTriggerTests(TestCase):
             application=application, template__code=template_code
         )
 
+    def _prepare_audit(self, application: ServiceApplication) -> None:
+        """Seleciona a inscrição para auditoria após o pagamento inicial."""
+        application.refresh_from_db()
+        application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        )
+        application.dataset_audit_required = True
+        application.save(
+            update_fields=["lifecycle_status", "dataset_audit_required", "updated_at"]
+        )
+        DatasetAuditService().select_for_audit(
+            applications=[application], selected_by=self.secretariat
+        )
+        application.refresh_from_db()
+
     def test_TS_NOT_001_submissao_notifica_candidato_e_centro(self) -> None:
         application = self._create("consultation")
         codes = self._codes(application)
@@ -114,14 +129,14 @@ class NotificationTriggerTests(TestCase):
         ManualPaymentService().confirm_manual_payment(
             instrument=instrument, confirmed_by=self.secretariat
         )
-        application.refresh_from_db()
-
+        self._prepare_audit(application)
         submission = DatasetAuditService().submit_dataset(
             application=application,
             submitted_by=self.candidate,
             channel="external_link",
             external_url="https://example.com/dados",
             external_link_declaration=True,
+            desidentification_declared=True,
         )
         DatasetAuditService().review_submission(
             submission=submission,
@@ -151,13 +166,14 @@ class NotificationTriggerTests(TestCase):
         ManualPaymentService().confirm_manual_payment(
             instrument=instrument, confirmed_by=self.secretariat
         )
-        application.refresh_from_db()
+        self._prepare_audit(application)
         submission = DatasetAuditService().submit_dataset(
             application=application,
             submitted_by=self.candidate,
             channel="external_link",
             external_url="https://example.com/dados",
             external_link_declaration=True,
+            desidentification_declared=True,
         )
         DatasetAuditService().review_submission(
             submission=submission,
@@ -187,13 +203,14 @@ class NotificationTriggerTests(TestCase):
         ManualPaymentService().confirm_manual_payment(
             instrument=instrument, confirmed_by=self.secretariat
         )
-        application.refresh_from_db()
+        self._prepare_audit(application)
         submission = DatasetAuditService().submit_dataset(
             application=application,
             submitted_by=self.candidate,
             channel="external_link",
             external_url="https://example.com/dados",
             external_link_declaration=True,
+            desidentification_declared=True,
         )
         DatasetAuditService().review_submission(
             submission=submission, reviewer=self.teacher, outcome="approved"
@@ -240,6 +257,8 @@ class NotificationTriggerTests(TestCase):
         self.assertIn(application.researcher_name, confirmed_email.body)
 
     def test_TS_NOT_012_triagem_agendada_e_decidida_notifica(self) -> None:
+        from applications.final_decision import FinalDecisionService
+
         application = self._create("project")
         app_fee = application.fee_requirements.get(
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
@@ -249,17 +268,6 @@ class NotificationTriggerTests(TestCase):
         )
         ManualPaymentService().confirm_manual_payment(
             instrument=instrument, confirmed_by=self.secretariat
-        )
-        application.refresh_from_db()
-        submission = DatasetAuditService().submit_dataset(
-            application=application,
-            submitted_by=self.candidate,
-            channel="external_link",
-            external_url="https://example.com/dados",
-            external_link_declaration=True,
-        )
-        DatasetAuditService().review_submission(
-            submission=submission, reviewer=self.teacher, outcome="approved"
         )
         application.refresh_from_db()
         ProjectScreeningService().schedule_screening(
@@ -276,12 +284,29 @@ class NotificationTriggerTests(TestCase):
             recorded_by=self.teacher,
             teacher_feedback="screening_completed",
         )
-        ProjectScreeningService().record_decision(
-            screening=application.project_screening,
+        application.refresh_from_db()
+        DatasetAuditService().select_for_audit(
+            applications=[application], selected_by=self.secretariat
+        )
+        application.refresh_from_db()
+        self.assertIn("audit_selection_invitation", self._codes(application))
+        submission = DatasetAuditService().submit_dataset(
+            application=application,
+            submitted_by=self.candidate,
+            channel="external_link",
+            external_url="https://example.com/dados",
+            external_link_declaration=True,
+            desidentification_declared=True,
+        )
+        DatasetAuditService().review_submission(
+            submission=submission, reviewer=self.teacher, outcome="approved"
+        )
+        FinalDecisionService().record_final_decision(
+            application=application,
             decided_by=self.secretariat,
             decision="approved_as_project",
         )
-        self.assertIn("screening_decision", self._codes(application))
+        self.assertIn("final_decision_approved_project", self._codes(application))
 
     def test_TS_NOT_013_reuniao_agendada_e_decidida_notifica(self) -> None:
         application = self._create("consultation")

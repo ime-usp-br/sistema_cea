@@ -57,6 +57,10 @@ class MeetingsScreeningConsultationTests(TestCase):
             ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING
         )
         application.save(update_fields=["lifecycle_status"])
+        fee = application.fee_requirements.first()
+        if fee is not None:
+            fee.is_waived = True
+            fee.save(update_fields=["is_waived", "updated_at"])
         return ProjectScreeningService().schedule_screening(
             application=application,
             scheduled_by=self.secretariat,
@@ -84,6 +88,10 @@ class MeetingsScreeningConsultationTests(TestCase):
             ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_SCHEDULING
         )
         application.save(update_fields=["lifecycle_status"])
+        fee = application.fee_requirements.first()
+        if fee is not None:
+            fee.is_waived = True
+            fee.save(update_fields=["is_waived", "updated_at"])
         return ConsultationMeetingService().schedule_consultation(
             application=application,
             scheduled_by=self.secretariat,

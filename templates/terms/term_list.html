@@ -60,6 +60,15 @@
                                     </button>
                                 </form>
                             {% endif %}
+                            {% if term.pending_count %}
+                                <form method="post" action="{% url 'terms:migrate_pending' term.pk %}" style="display:inline">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm btn-outline-warning"
+                                            onclick="return confirm('Migrar inscrições pendentes para {{ term|escapejs }}?');">
+                                        Migrar pendentes ({{ term.pending_count }})
+                                    </button>
+                                </form>
+                            {% endif %}
                         </td>
                     </tr>
                 {% endfor %}

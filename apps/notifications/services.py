@@ -181,6 +181,82 @@ class NotificationService:
             application.pk,
         )
 
+    def notify_audit_selection_invitation(
+        self, application: ServiceApplication
+    ) -> None:
+        """Convoca o candidato para enviar os dados de auditoria (RN-028)."""
+        context = self._base_context(application)
+        context["batch"] = application.audit_selection_batch or ""
+        self._enqueue(
+            "audit_selection_invitation",
+            application.contact_email,
+            context,
+            application.pk,
+        )
+
+    def notify_final_decision(self, application: ServiceApplication) -> None:
+        """Comunica o Parecer Final soberano (RN-030/RN-034)."""
+        decision = application.final_decision
+        from applications.models import ServiceApplication as ApplicationModel
+
+        if decision == ApplicationModel.FinalDecision.APPROVED_AS_PROJECT.value:
+            template_code = "final_decision_approved_project"
+        elif (
+            decision
+            == ApplicationModel.FinalDecision.APPROVED_AS_CONSULTATION.value
+        ):
+            template_code = "final_decision_approved_consultation"
+        else:
+            template_code = "final_decision_not_approved"
+        context = self._base_context(application)
+        fee = (
+            application.fee_requirements.filter(
+                fee_type__in=["project_fee", "supplement_fee"],
+                is_canceled=False,
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        context["amount_due"] = str(fee.amount) if fee is not None else "0.00"
+        context["decision"] = application.get_final_decision_display() or ""
+        context["decision_note"] = application.final_decision_note or ""
+        self._enqueue(
+            template_code,
+            application.contact_email,
+            context,
+            application.pk,
+        )
+
+    def notify_screening_canceled(
+        self, application: ServiceApplication, screening: ProjectScreening
+    ) -> None:
+        """Notifica o candidato sobre o cancelamento da triagem agendada."""
+        context = self._base_context(application)
+        context["screening_id"] = screening.pk
+        context["scheduled_date"] = str(screening.scheduled_date)
+        context["scheduled_time"] = str(screening.scheduled_time)
+        self._enqueue(
+            "screening_canceled",
+            application.contact_email,
+            context,
+            application.pk,
+        )
+
+    def notify_consultation_canceled(
+        self, application: ServiceApplication, meeting: Any
+    ) -> None:
+        """Notifica o candidato sobre o cancelamento da reunião de consulta."""
+        context = self._base_context(application)
+        context["meeting_id"] = meeting.pk
+        context["scheduled_date"] = str(meeting.scheduled_date)
+        context["scheduled_time"] = str(meeting.scheduled_time)
+        self._enqueue(
+            "consultation_canceled",
+            application.contact_email,
+            context,
+            application.pk,
+        )
+
     def notify_payment_created(
         self, application: ServiceApplication, instrument: PaymentInstrument
     ) -> None:

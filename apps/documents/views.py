@@ -46,7 +46,7 @@ def _pdf_response(content: bytes, filename: str) -> HttpResponse:
 @login_required
 def application_full_pdf(request: HttpRequest, protocol: str) -> HttpResponse:
     application = get_object_or_404(
-        ServiceApplication.all_objects, protocol=protocol
+        ServiceApplication.objects, protocol=protocol
     )
     user = request.user
     if not _can_full_pdf(user):
@@ -66,7 +66,7 @@ def application_full_pdf(request: HttpRequest, protocol: str) -> HttpResponse:
 @login_required
 def application_firstpage_pdf(request: HttpRequest, protocol: str) -> HttpResponse:
     application = get_object_or_404(
-        ServiceApplication.all_objects, protocol=protocol
+        ServiceApplication.objects, protocol=protocol
     )
     user = request.user
     if not _can_firstpage_pdf(user):
@@ -96,7 +96,9 @@ def application_attachment_download(
     from applications.models import ApplicationAttachment
 
     attachment = get_object_or_404(
-        ApplicationAttachment.objects.select_related("file_asset", "application"),
+        ApplicationAttachment.objects.select_related(
+            "file_asset", "application"
+        ).filter(application__soft_deleted_at__isnull=True),
         pk=attachment_id,
     )
     user = request.user
@@ -119,7 +121,12 @@ def application_attachment_download(
 
 @login_required
 def payment_receipt_pdf(request: HttpRequest, instrument_id: int) -> HttpResponse:
-    instrument = get_object_or_404(PaymentInstrument, pk=instrument_id)
+    instrument = get_object_or_404(
+        PaymentInstrument.objects.filter(
+            fee_requirement__application__soft_deleted_at__isnull=True
+        ),
+        pk=instrument_id,
+    )
     application = instrument.fee_requirement.application
     user = request.user
     # Docente não acessa comprovante financeiro, mesmo sendo dono da inscrição.
@@ -133,7 +140,12 @@ def payment_receipt_pdf(request: HttpRequest, instrument_id: int) -> HttpRespons
 
 @login_required
 def screening_summary_pdf(request: HttpRequest, screening_id: int) -> HttpResponse:
-    screening = get_object_or_404(ProjectScreening, pk=screening_id)
+    screening = get_object_or_404(
+        ProjectScreening.objects.filter(
+            application__soft_deleted_at__isnull=True
+        ),
+        pk=screening_id,
+    )
     application = screening.application
     user = request.user
     if not _can_access_owner_or_staff(application, user):

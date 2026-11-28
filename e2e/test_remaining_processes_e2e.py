@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
 from helpers import (
@@ -14,8 +14,8 @@ from helpers import (
     create_consultation_via_ui,
     create_project_via_ui,
     pay_fee,
+    prepare_project_for_audit,
     review_submission_by_protocol,
-    schedule_screening_for,
     start_payment,
     submit_dataset_external_link,
     submit_dataset_file,
@@ -144,13 +144,12 @@ def test_E2E_DOC_002_recibo_de_pagamento_e_resumo_da_triagem(
     # Resumo da triagem.
     project = create_project_via_ui(page, login, track_protocol, e2e_term["id"])
     pay_fee(page, project, "pix")
+    prepare_project_for_audit(page, login_as, project)
+    login()
     submit_dataset_file(page, project)
     login_as("teacher")
     review_submission_by_protocol(page, project, "approved", "Dados adequados.")
     login_as("secretariat")
-    schedule_screening_for(
-        page, project, (date.today() - timedelta(days=1)).isoformat()
-    )
     page.goto(f"{BASE_URL}/triagens/?term=all")
     wait_for_page(page)
     row = page.locator("tr", has_text=project).first
@@ -204,10 +203,12 @@ def test_E2E_CLAIM_001_002_003_resgate_por_codigo_do_email(
 
 # Cobre: TS-FILE-001, TS-FILE-003, TS-FILE-006
 def test_E2E_FILE_001_003_006_metadados_e_download_nao_autorizado(
-    page: Page, login, track_protocol, e2e_term, application_state
+    page: Page, login, login_as, track_protocol, e2e_term, application_state
 ) -> None:
     protocol = create_project_via_ui(page, login, track_protocol, e2e_term["id"])
     pay_fee(page, protocol, "pix")
+    prepare_project_for_audit(page, login_as, protocol)
+    login()
     submit_dataset_file(page, protocol)
     submission = application_state(protocol)["audit_submissions"][-1]
     assert submission["has_file"] is True
@@ -225,6 +226,8 @@ def test_E2E_FILE_001_003_006_metadados_e_download_nao_autorizado(
         page, login, track_protocol, e2e_term["id"]
     )
     pay_fee(page, link_protocol, "pix")
+    prepare_project_for_audit(page, login_as, link_protocol)
+    login()
     submit_dataset_external_link(page, link_protocol)
     link_submission = application_state(link_protocol)["audit_submissions"][-1]
     assert link_submission["channel"] == "external_link"
@@ -335,7 +338,7 @@ def test_E2E_REF_005_reembolso_acima_do_pago_e_rejeitado(
     with page.expect_response(
         lambda response: response.request.method == "POST"
     ) as response_info:
-        page.click("button[type='submit']")
+        page.click("main button[type='submit']")
     assert response_info.value.status == 400
-    expect(page.locator("body")).to_contain_text("não pode exceder")
+    expect(page.locator("body")).to_contain_text("deve ser integral")
     assert application_state(protocol)["refunds"] == []

@@ -1,3 +1,16 @@
+"""Agendamentos e feedbacks do fluxo acadêmico 09/11 (RN-025/026/027/031).
+
+A Triagem de Projeto e a Reunião de Consulta são agendadas pela Secretaria
+somente após a taxa inicial paga/isenta (RN-025). O docente registra apenas o
+feedback; na Triagem, ``screening_completed`` encaminha a inscrição para a
+seleção manual de auditoria. A decisão final de Projeto é soberana e vive em
+``FinalDecisionService`` — não na triagem. Na Consulta, a Secretaria decide se
+``approved_as_project`` (promoção ao fluxo de Projeto), ``approved_as_consultation``
+ou ``not_approved``.
+"""
+
+from __future__ import annotations
+
 from datetime import date, datetime
 from datetime import time as time_type
 from decimal import Decimal
@@ -7,12 +20,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from applications.models import ServiceApplication
-from payments.services import (
-    APPLICATION_FEE_CONSULTATION,
-    CONSULTATION_TO_PROJECT_CREDIT,
-    FeeCalculationService,
-    record_application_event,
-)
+from payments.models import FeeRequirement
 
 from .models import ConsultationMeeting, ProjectScreening
 
@@ -52,15 +60,29 @@ def _validate_meeting_mode_fields(
         raise MeetingDomainError(f"Modo de reunião inválido: {meeting_mode}.")
 
 
-class ProjectScreeningService:
-    """Serviço de domínio do fluxo de triagens de Projetos."""
+def _assert_initial_fee_settled(application: ServiceApplication) -> None:
+    """RN-025: a taxa inicial precisa estar paga ou isenta (legado preservado)."""
+    if application.origin == ServiceApplication.Origin.IMPORTED:
+        return
+    app_fee = application.fee_requirements.filter(
+        fee_type=FeeRequirement.FeeType.APPLICATION_FEE
+    ).first()
+    if app_fee is None or not (app_fee.is_paid or app_fee.is_waived):
+        raise MeetingDomainError(
+            "A taxa de inscrição precisa estar paga ou isenta antes do agendamento (RN-025)."
+        )
 
-    def __init__(
-        self,
-        *,
-        fee_service: FeeCalculationService | None = None,
-    ) -> None:
-        self.fee_service = fee_service or FeeCalculationService()
+
+class ProjectScreeningService:
+    """Triagem de Projeto: apenas feedback (sem decisão final)."""
+
+    def _reopen_or_reject_existing(self, application: ServiceApplication) -> ProjectScreening | None:
+        existing = ProjectScreening.objects.filter(application=application).first()
+        if existing is None:
+            return None
+        if existing.state != ProjectScreening.State.CANCELED:
+            raise MeetingDomainError("Esta inscrição já possui uma triagem agendada.")
+        return existing
 
     def schedule_screening(
         self,
@@ -73,6 +95,8 @@ class ProjectScreeningService:
         virtual_link: str | None = None,
         place: str | None = None,
     ) -> ProjectScreening:
+        if application.soft_deleted_at is not None:
+            raise MeetingDomainError("Inscrições na Lixeira não podem ser agendadas.")
         if application.modality != ServiceApplication.Modality.PROJECT:
             raise MeetingDomainError("Triagens são exclusivas de inscrições de Projeto.")
         if (
@@ -82,30 +106,60 @@ class ProjectScreeningService:
             raise MeetingDomainError(
                 "A inscrição não está aguardando o agendamento da triagem."
             )
-        if ProjectScreening.objects.filter(application=application).exists():
-            raise MeetingDomainError("Esta inscrição já possui uma triagem agendada.")
+        _assert_initial_fee_settled(application)
+        existing = self._reopen_or_reject_existing(application)
         _validate_meeting_mode_fields(
             meeting_mode=meeting_mode,
             virtual_link=virtual_link,
             place=place,
         )
         with transaction.atomic():
-            screening = ProjectScreening.objects.create(
-                application=application,
-                scheduled_date=scheduled_date,
-                scheduled_time=scheduled_time,
-                meeting_mode=meeting_mode,
-                virtual_link=virtual_link,
-                place=place,
-                state=ProjectScreening.State.SCHEDULED,
-            )
+            if existing is None:
+                screening = ProjectScreening.objects.create(
+                    application=application,
+                    scheduled_date=scheduled_date,
+                    scheduled_time=scheduled_time,
+                    meeting_mode=meeting_mode,
+                    virtual_link=virtual_link,
+                    place=place,
+                    state=ProjectScreening.State.SCHEDULED,
+                )
+                event_code = "meeting.screening_scheduled"
+            else:
+                # Reabre a triagem cancelada sem apagar histórico (RN-026).
+                screening = existing
+                screening.scheduled_date = scheduled_date
+                screening.scheduled_time = scheduled_time
+                screening.meeting_mode = meeting_mode
+                screening.virtual_link = virtual_link
+                screening.place = place
+                screening.state = ProjectScreening.State.SCHEDULED
+                screening.decision = None
+                screening.decision_note = None
+                screening.teacher_feedback = None
+                screening.save(
+                    update_fields=[
+                        "scheduled_date",
+                        "scheduled_time",
+                        "meeting_mode",
+                        "virtual_link",
+                        "place",
+                        "state",
+                        "decision",
+                        "decision_note",
+                        "teacher_feedback",
+                        "updated_at",
+                    ]
+                )
+                event_code = "meeting.screening_rescheduled"
             application.lifecycle_status = (
                 ServiceApplication.LifecycleStatus.AWAITING_SCREENING_RESULT
             )
             application.save(update_fields=["lifecycle_status", "updated_at"])
-            record_application_event(
+            record_event = _record_event()
+            record_event(
                 application=application,
-                event_code="meeting.screening_scheduled",
+                event_code=event_code,
                 actor=scheduled_by,
                 description=f"Triagem agendada para {scheduled_date} às {scheduled_time}.",
                 metadata={"screening_id": screening.pk, "mode": meeting_mode},
@@ -129,14 +183,23 @@ class ProjectScreeningService:
         application = screening.application
         if screening.state == ProjectScreening.State.CANCELED:
             raise MeetingDomainError("Triagens canceladas não podem ser reagendadas.")
+        if screening.state == ProjectScreening.State.COMPLETED:
+            raise MeetingDomainError(
+                "Triagens concluídas são imutáveis e não podem ser reagendadas."
+            )
+        if (
+            application.lifecycle_status
+            != ServiceApplication.LifecycleStatus.AWAITING_SCREENING_RESULT
+        ):
+            raise MeetingDomainError(
+                "A triagem não pode ser reagendada após o avanço da inscrição."
+            )
         mode = meeting_mode or screening.meeting_mode
         link = virtual_link if virtual_link is not None else screening.virtual_link
         local = place if place is not None else screening.place
         if mode == MEETING_MODE_ONLINE:
-            # Trocar para Online limpa qualquer local presencial anterior.
             local = None
         elif mode == MEETING_MODE_IN_PERSON:
-            # Trocar para Presencial limpa o link online anterior.
             link = None
         _validate_meeting_mode_fields(meeting_mode=mode, virtual_link=link, place=local)
         with transaction.atomic():
@@ -146,6 +209,8 @@ class ProjectScreeningService:
             screening.virtual_link = link
             screening.place = local
             screening.state = ProjectScreening.State.RESCHEDULED
+            # Reagendamento de "não realizada" inicia novo ciclo de feedback.
+            screening.teacher_feedback = None
             screening.save(
                 update_fields=[
                     "scheduled_date",
@@ -154,10 +219,11 @@ class ProjectScreeningService:
                     "virtual_link",
                     "place",
                     "state",
+                    "teacher_feedback",
                     "updated_at",
                 ]
             )
-            record_application_event(
+            _record_event()(
                 application=application,
                 event_code="meeting.screening_rescheduled",
                 actor=rescheduled_by,
@@ -179,9 +245,7 @@ class ProjectScreeningService:
         if screening.state == ProjectScreening.State.CANCELED:
             raise MeetingDomainError("Esta triagem já foi cancelada.")
         if screening.state == ProjectScreening.State.COMPLETED:
-            raise MeetingDomainError(
-                "Triagens concluídas não podem ser canceladas."
-            )
+            raise MeetingDomainError("Triagens concluídas não podem ser canceladas.")
         with transaction.atomic():
             screening.state = ProjectScreening.State.CANCELED
             screening.save(update_fields=["state", "updated_at"])
@@ -189,64 +253,16 @@ class ProjectScreeningService:
                 ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING
             )
             application.save(update_fields=["lifecycle_status", "updated_at"])
-            record_application_event(
+            _record_event()(
                 application=application,
                 event_code="meeting.screening_canceled",
                 actor=canceled_by,
                 description="Triagem cancelada.",
                 metadata={"screening_id": screening.pk},
             )
-        return screening
-
-    def record_decision(
-        self,
-        *,
-        screening: ProjectScreening,
-        decided_by: Any,
-        decision: str,
-        decision_note: str | None = None,
-    ) -> ProjectScreening:
-        application = screening.application
-        from users.permissions import assert_no_conflict_of_interest
-
-        assert_no_conflict_of_interest(decided_by, application=application)
-        if screening.state == ProjectScreening.State.CANCELED:
-            raise MeetingDomainError(
-                "Triagens canceladas não podem receber decisão."
-            )
-        if (
-            application.lifecycle_status
-            != ServiceApplication.LifecycleStatus.AWAITING_SCREENING_RESULT
-        ):
-            raise MeetingDomainError(
-                "A inscrição não está aguardando o resultado da triagem."
-            )
-        if screening.teacher_feedback is None:
-            raise MeetingDomainError(
-                "O feedback do docente deve ser registrado antes da decisão da triagem."
-            )
-        decision_enum = ProjectScreening.Decision(decision)
-        with transaction.atomic():
-            screening.decision = decision_enum.value
-            screening.decision_note = decision_note
-            screening.state = ProjectScreening.State.COMPLETED
-            screening.save(
-                update_fields=["decision", "decision_note", "state", "updated_at"]
-            )
-            self._apply_screening_decision(application, decision_enum, decided_by)
-            record_application_event(
-                application=application,
-                event_code="meeting.screening_decided",
-                actor=decided_by,
-                description=f"Decisão da triagem: {decision_enum.value}.",
-                metadata={
-                    "screening_id": screening.pk,
-                    "decision": decision_enum.value,
-                },
-            )
         from notifications.services import NotificationService
 
-        NotificationService().notify_screening_decided(application, screening)
+        NotificationService().notify_screening_canceled(application, screening)
         return screening
 
     def record_feedback(
@@ -256,9 +272,21 @@ class ProjectScreeningService:
         recorded_by: Any,
         teacher_feedback: str,
     ) -> ProjectScreening:
+        application = screening.application
         if screening.state == ProjectScreening.State.CANCELED:
             raise MeetingDomainError(
                 "Triagens canceladas não podem receber feedback."
+            )
+        if screening.state == ProjectScreening.State.COMPLETED:
+            raise MeetingDomainError(
+                "Triagens concluídas são imutáveis e não aceitam novo feedback."
+            )
+        if (
+            application.lifecycle_status
+            != ServiceApplication.LifecycleStatus.AWAITING_SCREENING_RESULT
+        ):
+            raise MeetingDomainError(
+                "O feedback não pode ser alterado após o avanço da inscrição."
             )
         now = timezone.now()
         scheduled_dt = _combine_aware(screening.scheduled_date, screening.scheduled_time)
@@ -269,9 +297,19 @@ class ProjectScreeningService:
         feedback_enum = ProjectScreening.TeacherFeedback(teacher_feedback)
         with transaction.atomic():
             screening.teacher_feedback = feedback_enum.value
-            screening.save(update_fields=["teacher_feedback", "updated_at"])
-            record_application_event(
-                application=screening.application,
+            update_fields = ["teacher_feedback", "updated_at"]
+            if feedback_enum == ProjectScreening.TeacherFeedback.SCREENING_COMPLETED:
+                screening.state = ProjectScreening.State.COMPLETED
+                update_fields.append("state")
+                application.lifecycle_status = (
+                    ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+                )
+                application.save(
+                    update_fields=["lifecycle_status", "updated_at"]
+                )
+            screening.save(update_fields=update_fields)
+            _record_event()(
+                application=application,
                 event_code="meeting.screening_feedback_recorded",
                 actor=recorded_by,
                 description=f"Feedback da triagem: {feedback_enum.value}.",
@@ -279,75 +317,48 @@ class ProjectScreeningService:
             )
         return screening
 
-    def _apply_screening_decision(
+    def close_not_completed_screening(
         self,
-        application: ServiceApplication,
-        decision: ProjectScreening.Decision,
+        *,
+        screening: ProjectScreening,
         decided_by: Any,
-    ) -> None:
-        if decision == ProjectScreening.Decision.APPROVED_AS_PROJECT:
-            self.fee_service.create_project_fee(application)
-            # Gera a Taxa de Projeto e aguarda o pagamento antes de concluir.
+    ) -> ProjectScreening:
+        """Encerra faltoso como "Não aprovado" (RN-027)."""
+        if screening.state == ProjectScreening.State.CANCELED:
+            raise MeetingDomainError("Triagens canceladas não podem ser encerradas.")
+        if screening.teacher_feedback != (
+            ProjectScreening.TeacherFeedback.SCREENING_NOT_COMPLETED.value
+        ):
+            raise MeetingDomainError(
+                "Só é possível encerrar como 'Não aprovado' após feedback de "
+                "triagem não realizada."
+            )
+        application = screening.application
+        with transaction.atomic():
             application.lifecycle_status = (
-                ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
+                ServiceApplication.LifecycleStatus.NOT_APPROVED
             )
             application.save(update_fields=["lifecycle_status", "updated_at"])
-        elif decision == ProjectScreening.Decision.APPROVED_AS_CONSULTATION:
-            self._apply_approved_as_consultation(application, decided_by)
-        elif decision == ProjectScreening.Decision.NOT_APPROVED:
-            application.lifecycle_status = ServiceApplication.LifecycleStatus.NOT_APPROVED
-            application.save(update_fields=["lifecycle_status", "updated_at"])
-
-    def _apply_approved_as_consultation(
-        self,
-        application: ServiceApplication,
-        decided_by: Any,
-    ) -> None:
-        """Converte o Projeto em Consulta criando o complemento se necessário (TS-MEET-010)."""
-        app_fee = application.fee_requirements.filter(
-            fee_type="application_fee"
-        ).first()
-        if app_fee is not None and app_fee.is_paid:
-            if app_fee.paid_amount < APPLICATION_FEE_CONSULTATION:
-                self.fee_service.create_supplement_fee(
-                    application,
-                    amount=APPLICATION_FEE_CONSULTATION - app_fee.paid_amount,
-                )
-        elif app_fee is not None:
-            app_fee.base_amount = APPLICATION_FEE_CONSULTATION
-            app_fee.adjustment_amount = Decimal("0.00")
-            app_fee.amount = APPLICATION_FEE_CONSULTATION
-            app_fee.save(
-                update_fields=["base_amount", "adjustment_amount", "amount", "updated_at"]
+            _record_event()(
+                application=application,
+                event_code="meeting.screening_not_completed_closed",
+                actor=decided_by,
+                description="Inscrição encerrada como Não aprovado (faltoso).",
+                metadata={"screening_id": screening.pk},
             )
-        else:
-            self.fee_service.create_application_fee(application)
-        application.modality = ServiceApplication.Modality.CONSULTATION
-        application.dataset_audit_required = False
-        application.dataset_audit_state = None
-        application.lifecycle_status = (
-            ServiceApplication.LifecycleStatus.APPROVED_AS_CONSULTATION
-        )
-        application.save(
-            update_fields=[
-                "modality",
-                "dataset_audit_required",
-                "dataset_audit_state",
-                "lifecycle_status",
-                "updated_at",
-            ]
-        )
+        return screening
 
 
 class ConsultationMeetingService:
-    """Serviço de domínio do fluxo de reuniões de Consulta."""
+    """Reunião de Consulta e promoção a Projeto (RN-031)."""
 
-    def __init__(
-        self,
-        *,
-        fee_service: FeeCalculationService | None = None,
-    ) -> None:
-        self.fee_service = fee_service or FeeCalculationService()
+    def _reopen_or_reject_existing(self, application: ServiceApplication) -> ConsultationMeeting | None:
+        existing = ConsultationMeeting.objects.filter(application=application).first()
+        if existing is None:
+            return None
+        if existing.state != ConsultationMeeting.State.CANCELED:
+            raise MeetingDomainError("Esta inscrição já possui uma reunião agendada.")
+        return existing
 
     def schedule_consultation(
         self,
@@ -360,6 +371,8 @@ class ConsultationMeetingService:
         virtual_link: str | None = None,
         place: str | None = None,
     ) -> ConsultationMeeting:
+        if application.soft_deleted_at is not None:
+            raise MeetingDomainError("Inscrições na Lixeira não podem ser agendadas.")
         if application.modality != ServiceApplication.Modality.CONSULTATION:
             raise MeetingDomainError(
                 "Reuniões são exclusivas de inscrições de Consulta."
@@ -371,32 +384,58 @@ class ConsultationMeetingService:
             raise MeetingDomainError(
                 "A inscrição não está aguardando o agendamento da reunião."
             )
-        if ConsultationMeeting.objects.filter(application=application).exists():
-            raise MeetingDomainError(
-                "Esta inscrição já possui uma reunião agendada."
-            )
+        _assert_initial_fee_settled(application)
+        existing = self._reopen_or_reject_existing(application)
         _validate_meeting_mode_fields(
             meeting_mode=meeting_mode,
             virtual_link=virtual_link,
             place=place,
         )
         with transaction.atomic():
-            meeting = ConsultationMeeting.objects.create(
-                application=application,
-                scheduled_date=scheduled_date,
-                scheduled_time=scheduled_time,
-                meeting_mode=meeting_mode,
-                virtual_link=virtual_link,
-                place=place,
-                state=ConsultationMeeting.State.SCHEDULED,
-            )
+            if existing is None:
+                meeting = ConsultationMeeting.objects.create(
+                    application=application,
+                    scheduled_date=scheduled_date,
+                    scheduled_time=scheduled_time,
+                    meeting_mode=meeting_mode,
+                    virtual_link=virtual_link,
+                    place=place,
+                    state=ConsultationMeeting.State.SCHEDULED,
+                )
+                event_code = "meeting.consultation_scheduled"
+            else:
+                meeting = existing
+                meeting.scheduled_date = scheduled_date
+                meeting.scheduled_time = scheduled_time
+                meeting.meeting_mode = meeting_mode
+                meeting.virtual_link = virtual_link
+                meeting.place = place
+                meeting.state = ConsultationMeeting.State.SCHEDULED
+                meeting.decision = None
+                meeting.decision_note = None
+                meeting.teacher_feedback = None
+                meeting.save(
+                    update_fields=[
+                        "scheduled_date",
+                        "scheduled_time",
+                        "meeting_mode",
+                        "virtual_link",
+                        "place",
+                        "state",
+                        "decision",
+                        "decision_note",
+                        "teacher_feedback",
+                        "updated_at",
+                    ]
+                )
+                event_code = "meeting.consultation_rescheduled"
             application.lifecycle_status = (
                 ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_RESULT
             )
             application.save(update_fields=["lifecycle_status", "updated_at"])
-            record_application_event(
+            _record_event()(
                 application=application,
-                event_code="meeting.consultation_scheduled",
+                event_code=event_code,
                 actor=scheduled_by,
                 description=f"Reunião agendada para {scheduled_date} às {scheduled_time}.",
                 metadata={"meeting_id": meeting.pk, "mode": meeting_mode},
@@ -420,6 +459,17 @@ class ConsultationMeetingService:
         application = meeting.application
         if meeting.state == ConsultationMeeting.State.CANCELED:
             raise MeetingDomainError("Reuniões canceladas não podem ser reagendadas.")
+        if meeting.state == ConsultationMeeting.State.COMPLETED:
+            raise MeetingDomainError(
+                "Reuniões concluídas são imutáveis e não podem ser reagendadas."
+            )
+        if (
+            application.lifecycle_status
+            != ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_RESULT
+        ):
+            raise MeetingDomainError(
+                "A reunião não pode ser reagendada após o avanço da inscrição."
+            )
         mode = meeting_mode or meeting.meeting_mode
         link = virtual_link if virtual_link is not None else meeting.virtual_link
         local = place if place is not None else meeting.place
@@ -435,6 +485,7 @@ class ConsultationMeetingService:
             meeting.virtual_link = link
             meeting.place = local
             meeting.state = ConsultationMeeting.State.RESCHEDULED
+            meeting.teacher_feedback = None
             meeting.save(
                 update_fields=[
                     "scheduled_date",
@@ -443,10 +494,11 @@ class ConsultationMeetingService:
                     "virtual_link",
                     "place",
                     "state",
+                    "teacher_feedback",
                     "updated_at",
                 ]
             )
-            record_application_event(
+            _record_event()(
                 application=application,
                 event_code="meeting.consultation_rescheduled",
                 actor=rescheduled_by,
@@ -468,9 +520,7 @@ class ConsultationMeetingService:
         if meeting.state == ConsultationMeeting.State.CANCELED:
             raise MeetingDomainError("Esta reunião já foi cancelada.")
         if meeting.state == ConsultationMeeting.State.COMPLETED:
-            raise MeetingDomainError(
-                "Reuniões concluídas não podem ser canceladas."
-            )
+            raise MeetingDomainError("Reuniões concluídas não podem ser canceladas.")
         with transaction.atomic():
             meeting.state = ConsultationMeeting.State.CANCELED
             meeting.save(update_fields=["state", "updated_at"])
@@ -478,11 +528,63 @@ class ConsultationMeetingService:
                 ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_SCHEDULING
             )
             application.save(update_fields=["lifecycle_status", "updated_at"])
-            record_application_event(
+            _record_event()(
                 application=application,
                 event_code="meeting.consultation_canceled",
                 actor=canceled_by,
                 description="Reunião cancelada.",
+                metadata={"meeting_id": meeting.pk},
+            )
+        from notifications.services import NotificationService
+
+        NotificationService().notify_consultation_canceled(application, meeting)
+        return meeting
+
+    def record_feedback(
+        self,
+        *,
+        meeting: ConsultationMeeting,
+        recorded_by: Any,
+        teacher_feedback: str,
+    ) -> ConsultationMeeting:
+        application = meeting.application
+        if meeting.state == ConsultationMeeting.State.CANCELED:
+            raise MeetingDomainError(
+                "Reuniões canceladas não podem receber feedback."
+            )
+        if meeting.state == ConsultationMeeting.State.COMPLETED:
+            raise MeetingDomainError(
+                "Reuniões concluídas são imutáveis e não aceitam novo feedback."
+            )
+        if (
+            application.lifecycle_status
+            != ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_RESULT
+        ):
+            raise MeetingDomainError(
+                "O feedback não pode ser alterado após o avanço da inscrição."
+            )
+        now = timezone.now()
+        scheduled_dt = _combine_aware(meeting.scheduled_date, meeting.scheduled_time)
+        if now <= scheduled_dt:
+            raise MeetingDomainError(
+                "O feedback do docente só pode ser registrado após a data e hora do evento."
+            )
+        feedback_enum = ConsultationMeeting.TeacherFeedback(teacher_feedback)
+        with transaction.atomic():
+            meeting.teacher_feedback = feedback_enum.value
+            update_fields = ["teacher_feedback", "updated_at"]
+            if (
+                feedback_enum
+                == ConsultationMeeting.TeacherFeedback.CONSULTATION_COMPLETED
+            ):
+                meeting.state = ConsultationMeeting.State.COMPLETED
+                update_fields.append("state")
+            meeting.save(update_fields=update_fields)
+            _record_event()(
+                application=application,
+                event_code="meeting.consultation_feedback_recorded",
+                actor=recorded_by,
+                description=f"Feedback da reunião: {feedback_enum.value}.",
                 metadata={"meeting_id": meeting.pk},
             )
         return meeting
@@ -503,6 +605,8 @@ class ConsultationMeetingService:
             raise MeetingDomainError(
                 "Reuniões canceladas não podem receber decisão."
             )
+        if meeting.decision is not None:
+            raise MeetingDomainError("A decisão desta reunião é imutável.")
         if (
             application.lifecycle_status
             != ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_RESULT
@@ -515,6 +619,13 @@ class ConsultationMeetingService:
                 "O feedback do docente deve ser registrado antes da decisão da reunião."
             )
         decision_enum = ConsultationMeeting.Decision(decision)
+        if meeting.teacher_feedback in {
+            ConsultationMeeting.TeacherFeedback.CONSULTATION_NOT_COMPLETED.value
+        } and decision_enum != ConsultationMeeting.Decision.NOT_APPROVED:
+            raise MeetingDomainError(
+                "Reunião não realizada só pode ser encerrada como Não aprovado "
+                "ou reagendada (RN-027)."
+            )
         with transaction.atomic():
             meeting.decision = decision_enum.value
             meeting.decision_note = decision_note
@@ -522,8 +633,31 @@ class ConsultationMeetingService:
             meeting.save(
                 update_fields=["decision", "decision_note", "state", "updated_at"]
             )
-            self._apply_meeting_decision(application, decision_enum)
-            record_application_event(
+            if decision_enum == ConsultationMeeting.Decision.APPROVED_AS_PROJECT:
+                self._promote_to_project(application, decided_by)
+            elif decision_enum == ConsultationMeeting.Decision.APPROVED_AS_CONSULTATION:
+                application.modality = ServiceApplication.Modality.CONSULTATION
+                application.dataset_audit_required = False
+                application.dataset_audit_state = (
+                    ServiceApplication.DatasetAuditState.NOT_REQUIRED
+                )
+                application.modality_credit_amount = Decimal("0.00")
+                application.lifecycle_status = (
+                    ServiceApplication.LifecycleStatus.APPROVED_AS_CONSULTATION
+                )
+                application.save(
+                    update_fields=[
+                        "modality",
+                        "dataset_audit_required",
+                        "dataset_audit_state",
+                        "modality_credit_amount",
+                        "lifecycle_status",
+                        "updated_at",
+                    ]
+                )
+            else:
+                self._apply_not_approved(application, decided_by)
+            _record_event()(
                 application=application,
                 event_code="meeting.consultation_decided",
                 actor=decided_by,
@@ -535,82 +669,61 @@ class ConsultationMeetingService:
         NotificationService().notify_consultation_decided(application, meeting)
         return meeting
 
-    def record_feedback(
-        self,
-        *,
-        meeting: ConsultationMeeting,
-        recorded_by: Any,
-        teacher_feedback: str,
-    ) -> ConsultationMeeting:
-        if meeting.state == ConsultationMeeting.State.CANCELED:
-            raise MeetingDomainError(
-                "Reuniões canceladas não podem receber feedback."
-            )
-        now = timezone.now()
-        scheduled_dt = _combine_aware(meeting.scheduled_date, meeting.scheduled_time)
-        if now <= scheduled_dt:
-            raise MeetingDomainError(
-                "O feedback do docente só pode ser registrado após a data e hora do evento."
-            )
-        feedback_enum = ConsultationMeeting.TeacherFeedback(teacher_feedback)
-        with transaction.atomic():
-            meeting.teacher_feedback = feedback_enum.value
-            meeting.save(update_fields=["teacher_feedback", "updated_at"])
-            record_application_event(
-                application=meeting.application,
-                event_code="meeting.consultation_feedback_recorded",
-                actor=recorded_by,
-                description=f"Feedback da reunião: {feedback_enum.value}.",
-                metadata={"meeting_id": meeting.pk},
-            )
-        return meeting
-
-    def _apply_meeting_decision(
-        self,
-        application: ServiceApplication,
-        decision: ConsultationMeeting.Decision,
+    def _promote_to_project(
+        self, application: ServiceApplication, decided_by: Any
     ) -> None:
-        if decision == ConsultationMeeting.Decision.APPROVED_AS_PROJECT:
-            self._apply_approved_as_project(application)
-        elif decision == ConsultationMeeting.Decision.APPROVED_AS_CONSULTATION:
-            application.lifecycle_status = (
-                ServiceApplication.LifecycleStatus.APPROVED_AS_CONSULTATION
-            )
-            application.save(update_fields=["lifecycle_status", "updated_at"])
-        elif decision == ConsultationMeeting.Decision.NOT_APPROVED:
-            application.lifecycle_status = ServiceApplication.LifecycleStatus.NOT_APPROVED
-            application.save(update_fields=["lifecycle_status", "updated_at"])
+        """Encaminha Consulta aprovada como Projeto ao fluxo unificado (RN-031)."""
+        from payments.modality import ModalityChangeService
 
-    def _apply_approved_as_project(
-        self,
-        application: ServiceApplication,
-    ) -> None:
-        """Redireciona uma Consulta para o fluxo de Projeto (TS-MEET-014).
-
-        Paridade com o ``ConsultationMeetingController`` do legado: quando o
-        docente decide ``approved_as_project``, a inscrição passa a Projeto e o
-        sistema gera a Taxa de Projeto (R$ 250,00).
-        """
-        application.modality = ServiceApplication.Modality.PROJECT
-        app_fee = application.fee_requirements.filter(
-            fee_type="application_fee"
-        ).first()
-        if app_fee is not None and app_fee.is_paid:
-            application.modality_credit_amount = CONSULTATION_TO_PROJECT_CREDIT
-        self.fee_service.create_project_fee(application)
-        # Fluxo sequencial: a Taxa de Projeto (R$ 250) foi criada, então a
-        # inscrição aguarda o pagamento antes de ser aprovada como projeto.
-        application.lifecycle_status = (
-            ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
+        ModalityChangeService().convert_to_project(
+            application=application,
+            decided_by=decided_by,
+            note="Consulta promovida a Projeto na reunião.",
         )
+        application.refresh_from_db()
+        application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        )
+        application.dataset_audit_required = application.owner_id is not None
+        application.dataset_audit_state = None
         application.save(
             update_fields=[
-                "modality",
-                "modality_credit_amount",
                 "lifecycle_status",
+                "dataset_audit_required",
+                "dataset_audit_state",
                 "updated_at",
             ]
         )
+
+    @staticmethod
+    def _apply_not_approved(
+        application: ServiceApplication, decided_by: Any
+    ) -> None:
+        from payments.charges import cancel_fee_if_unpaid, cancel_open_charges
+        from payments.models import FeeRequirement
+
+        cancel_open_charges(
+            application, actor=decided_by, reason="Reunião de consulta não aprovada."
+        )
+        for fee_type in (
+            FeeRequirement.FeeType.PROJECT_FEE,
+            FeeRequirement.FeeType.SUPPLEMENT_FEE,
+        ):
+            future = application.fee_requirements.filter(fee_type=fee_type).first()
+            if future is not None and not future.is_paid:
+                cancel_fee_if_unpaid(
+                    future,
+                    actor=decided_by,
+                    reason="Reunião de consulta não aprovada.",
+                )
+        application.lifecycle_status = ServiceApplication.LifecycleStatus.NOT_APPROVED
+        application.save(update_fields=["lifecycle_status", "updated_at"])
+
+
+def _record_event():
+    from applications.events import record_application_event
+
+    return record_application_event
 
 
 def _combine_aware(scheduled_date: date, scheduled_time: time_type) -> datetime:

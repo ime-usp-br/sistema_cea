@@ -21,7 +21,7 @@ def _open_valid_project(page: Page, login, term_id: int | str) -> None:
 
 
 def _assert_form_error(page: Page, text: str) -> None:
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(re.compile(r".*/inscricoes/nova/$"))
     expect(page.locator("body")).to_contain_text(text)
 
@@ -40,7 +40,7 @@ def test_E2E_VAL_002_whatsapp_exige_celular(page: Page, login, e2e_term) -> None
     _open_valid_project(page, login, e2e_term["id"])
     page.fill('input[name="contact_phone"]', "(11) 3333-4444")
     page.check('input[name="has_whatsapp"]')
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(re.compile(r".*/inscricoes/nova/$"))
     expect(page.locator("body")).to_contain_text(re.compile("celular|WhatsApp"))
 
@@ -54,7 +54,7 @@ def test_E2E_VAL_003_nome_com_numero_ou_incompleto_e_rejeitado(
     _assert_form_error(page, "nome")
 
     page.fill('input[name="researcher_name"]', "João")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(re.compile(r".*/inscricoes/nova/$"))
     expect(page.locator("body")).to_contain_text("completo")
 
@@ -68,7 +68,7 @@ def test_E2E_VAL_004_confirmacao_de_email_obrigatoria(
     _assert_form_error(page, "Confirme o e-mail")
 
     page.fill('input[name="contact_email_confirmation"]', "outro@example.com")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(re.compile(r".*/inscricoes/nova/$"))
     expect(page.locator("body")).to_contain_text("não conferem")
 
@@ -105,7 +105,7 @@ def test_E2E_VAL_006_recibo_e_banco_invalidos(
 
     page.fill('textarea[name="refund_receipt_details"]', "Nome e CPF")
     page.fill('input[name="refund_bank_name"]', "123")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(re.compile(r".*/inscricoes/nova/$"))
     expect(page.locator("body")).to_contain_text("banco")
 
@@ -123,7 +123,7 @@ def test_E2E_VAL_007_projeto_fora_do_periodo_mostra_erro(
     page.goto(f"{BASE_URL}/inscricoes/nova/")
     expect(page.locator("#form-inscricao")).to_be_visible()
     set_application_term(page, closed_term["id"])
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(re.compile(r".*/inscricoes/nova/$"))
     expect(page.locator("body")).to_contain_text(
         "Inscrições para Projetos indisponíveis neste período."

@@ -1,6 +1,6 @@
 from django import forms
 
-from .models import DatasetAuditResolution, DatasetAuditReview, DatasetAuditSubmission
+from .models import DatasetAuditReview, DatasetAuditSubmission
 
 
 class DatasetSubmissionForm(forms.Form):
@@ -15,11 +15,18 @@ class DatasetSubmissionForm(forms.Form):
         max_length=2048,
         required=False,
         assume_scheme="https",
-        label="Link externo (HTTP/HTTPS)",
+        label="Link externo (exclusivamente HTTPS)",
     )
     external_link_declaration = forms.BooleanField(
         required=False,
         label="Declaro que o link está acessível",
+    )
+    desidentification_declared = forms.BooleanField(
+        required=True,
+        label=(
+            "Declaro que os dados foram desidentificados (sem nomes, CPFs, RGs, "
+            "telefones ou prontuários dos participantes)"
+        ),
     )
     note = forms.CharField(widget=forms.Textarea, required=False, label="Observação")
 
@@ -59,22 +66,3 @@ class DatasetReviewForm(forms.Form):
         label="Decisão",
     )
     note = forms.CharField(widget=forms.Textarea, required=False, label="Observação")
-
-
-class DatasetResolutionForm(forms.Form):
-    """Formulário de decisão administrativa da secretaria."""
-
-    resolution = forms.ChoiceField(
-        choices=DatasetAuditResolution.Resolution.choices,
-        label="Decisão",
-    )
-    target_term = forms.IntegerField(required=False, label="ID do período alvo")
-    note = forms.CharField(widget=forms.Textarea, required=False, label="Observação")
-
-    def clean(self):
-        cleaned_data = super().clean() or {}
-        resolution = cleaned_data.get("resolution")
-        target_term = cleaned_data.get("target_term")
-        if resolution == DatasetAuditResolution.Resolution.TRANSFER_TERM.value and not target_term:
-            self.add_error("target_term", "Informe o período alvo para a transferência.")
-        return cleaned_data

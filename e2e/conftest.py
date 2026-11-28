@@ -16,6 +16,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -205,7 +206,7 @@ def login_as(
         page.goto(f"{BASE_URL}/auth/login/")
         page.fill("#id_username", username)
         page.fill("#id_password", password)
-        page.click("button[type='submit']")
+        page.click("main button[type='submit']")
         expect(page).not_to_have_url(re.compile(r".*/auth/login/?$"))
         expect(page.locator("h1.page-title")).to_be_visible()
 
@@ -242,12 +243,20 @@ def latest_email() -> Callable[..., dict[str, Any]]:
             args.extend(["--to", to])
         if subject_contains:
             args.extend(["--subject-contains", subject_contains])
-        output = run_manage(*args)
-        messages = _last_json_line(output)
-        if isinstance(messages, dict):
-            messages = [messages]
-        assert messages, "Nenhum e-mail encontrado na caixa E2E."
-        return messages[0]
+        # O envio é eager, mas a gravação em arquivo pode ocorrer alguns
+        # milissegundos depois da resposta HTTP; aguarda brevemente.
+        deadline = time.monotonic() + 5.0
+        while True:
+            output = run_manage(*args)
+            messages = _last_json_line(output)
+            if isinstance(messages, dict):
+                messages = [messages]
+            if messages:
+                return messages[0]
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.25)
+        raise AssertionError("Nenhum e-mail encontrado na caixa E2E.")
 
     return _latest
 

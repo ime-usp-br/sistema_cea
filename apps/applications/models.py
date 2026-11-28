@@ -107,6 +107,11 @@ class ServiceApplication(models.Model):
         CREATED_PORTAL = "created_portal", "Criada no portal"
         IMPORTED = "imported", "Importada"
 
+    class FinalDecision(models.TextChoices):
+        APPROVED_AS_PROJECT = "approved_as_project", "Aprovado como Projeto"
+        APPROVED_AS_CONSULTATION = "approved_as_consultation", "Aprovado como Consulta"
+        NOT_APPROVED = "not_approved", "Não aprovado"
+
     class RefundAccountType(models.TextChoices):
         CHECKING = "checking", "Conta corrente"
         SAVINGS = "savings", "Conta poupança"
@@ -201,6 +206,20 @@ class ServiceApplication(models.Model):
     audit_selection_batch = models.PositiveIntegerField(null=True, blank=True)
     selected_for_audit_at = models.DateTimeField(null=True, blank=True)
 
+    final_decision = models.CharField(
+        max_length=40, choices=FinalDecision.choices, null=True, blank=True
+    )
+    final_decision_note = models.TextField(null=True, blank=True)
+    final_decision_recorded_at = models.DateTimeField(null=True, blank=True)
+    final_decision_recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="final_decisions_recorded",
+    )
+    final_decision_divergence_alert = models.BooleanField(default=False)
+
     legacy_contact_email = models.CharField(max_length=255, null=True, blank=True)
     legacy_contact_tax_id = models.CharField(max_length=20, null=True, blank=True)
     legacy_contact_email_norm = models.CharField(
@@ -289,6 +308,17 @@ class ServiceApplication(models.Model):
                     ]
                 ),
                 name="chk_service_applications_audit_state",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(final_decision__isnull=True)
+                | models.Q(
+                    final_decision__in=[
+                        "approved_as_project",
+                        "approved_as_consultation",
+                        "not_approved",
+                    ]
+                ),
+                name="chk_service_applications_final_decision",
             ),
         ]
 

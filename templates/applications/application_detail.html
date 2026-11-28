@@ -52,16 +52,45 @@
             {% if is_teacher or is_secretariat or is_admin %}
                 <a href="{% url 'documents:application_firstpage_pdf' object.protocol %}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Primeira página (PDF)</a>
             {% endif %}
+            {% if is_candidate and object.lifecycle_status == "awaiting_payment" %}
+                <form method="post" action="{% url 'applications:cancel' object.protocol %}" class="d-inline">
+                    {% csrf_token %}
+                    <input type="text" name="reason" required placeholder="Motivo do cancelamento"
+                           aria-label="Motivo do cancelamento">
+                    <button type="submit" class="btn btn-outline-danger"
+                            onclick="return confirm('Cancelar a inscrição {{ object.protocol }}? Esta ação é irreversível.')">Cancelar inscrição</button>
+                </form>
+            {% endif %}
             {% if is_secretariat or is_admin %}
+                <a href="{% url 'applications:final_decision' object.protocol %}" class="btn btn-primary">Registrar Parecer Final</a>
+                <a href="{% url 'audits:selection' %}" class="btn btn-secondary">Seleção para auditoria</a>
+                <form method="post" action="{% url 'applications:modality_change' object.protocol %}" class="d-inline">
+                    {% csrf_token %}
+                    <input type="text" name="note" placeholder="Motivo da conversão (opcional)"
+                           aria-label="Motivo da conversão de modalidade">
+                    <button type="submit" class="btn btn-outline-primary"
+                            onclick="return confirm('Converter a modalidade da inscrição {{ object.protocol }}?')">Mudar modalidade</button>
+                </form>
                 <form method="post" action="{% url 'applications:transfer_semester' object.protocol %}" class="d-inline">
                     {% csrf_token %}
+                    <input type="text" name="note" placeholder="Observação da transferência (opcional)"
+                           aria-label="Observação da transferência">
                     <button type="submit" class="btn btn-outline-warning"
                             onclick="return confirm('Transferir a inscrição {{ object.protocol }} para o próximo semestre?')">Transferir semestre</button>
                 </form>
+                <form method="post" action="{% url 'applications:cancel' object.protocol %}" class="d-inline">
+                    {% csrf_token %}
+                    <input type="text" name="reason" required placeholder="Motivo do cancelamento"
+                           aria-label="Motivo do cancelamento">
+                    <button type="submit" class="btn btn-outline-danger"
+                            onclick="return confirm('Cancelar formalmente a inscrição {{ object.protocol }}?')">Cancelar formalmente</button>
+                </form>
                 <form method="post" action="{% url 'applications:delete' object.protocol %}" class="d-inline">
                     {% csrf_token %}
+                    <input type="text" name="reason" required placeholder="Motivo do envio à Lixeira"
+                           aria-label="Motivo do envio à Lixeira">
                     <button type="submit" class="btn btn-danger"
-                            onclick="return confirm('Excluir a inscrição {{ object.protocol }}?')">Excluir</button>
+                            onclick="return confirm('Enviar a inscrição {{ object.protocol }} para a Lixeira?')">Enviar para a Lixeira</button>
                 </form>
             {% endif %}
         </div>
@@ -408,13 +437,6 @@
                 {% csrf_token %}
                 <button type="submit" class="btn btn-primary">Gerar Boleto (Manual)</button>
             </form>
-            {% if object.modality == "project" and not object.dataset_audit_required %}
-                <form method="post" action="{% url 'audits:enable_audit' object.protocol %}">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-secondary"
-                            onclick="return confirm('Habilitar a auditoria de dados desta inscrição?')">Habilitar auditoria</button>
-                </form>
-            {% endif %}
             {% for slip in slips %}
                 <form method="post" action="{% url 'bank_slips:admin_regenerate' slip.pk %}">
                     {% csrf_token %}

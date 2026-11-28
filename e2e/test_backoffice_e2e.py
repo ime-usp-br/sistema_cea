@@ -11,6 +11,7 @@ from helpers import (
     create_project_via_ui,
     fill_valid_project,
     pay_fee,
+    prepare_project_for_audit,
     set_application_term,
     submit_dataset_file,
     wait_for_page,
@@ -40,7 +41,7 @@ def _application_in_term(
     set_application_term(page, term["id"])
     fill_valid_project(page)
     page.once("dialog", lambda dialog: dialog.accept())
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(__import__("re").compile(r".*/inscricoes/\d{9}/$"))
     protocol = page.url.rstrip("/").split("/")[-1]
     track_protocol(protocol)
@@ -82,7 +83,7 @@ def test_E2E_TRM_001_002_003_cadastro_de_semestre_e_transferencia_pendente(
     assert state["transfer_pending"] is True
     expect(page.locator("body")).to_contain_text("transfer")
 
-    # Criar o próximo semestre pelo admin conclui a migração automática.
+    # Criar o próximo semestre e migrar explicitamente pela tela de semestres.
     next_year = peek_term()
     login_as("admin")
     _admin_create_term(page, next_year, app_today)
@@ -94,12 +95,15 @@ def test_E2E_TRM_001_002_003_cadastro_de_semestre_e_transferencia_pendente(
     created_terms.append(int(next_term["id"]))
 
     login_as("secretariat")
-    page.goto(f"{BASE_URL}/inscricoes/{protocol}/")
+    page.goto(f"{BASE_URL}/semestres/")
+    wait_for_page(page)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("button:has-text('Migrar pendentes')")
     wait_for_page(page)
     state = application_state(protocol)
     assert state["term"]["year"] == next_year
     assert state["transfer_pending"] is False
-    assert state["lifecycle_status"] == "awaiting_screening_scheduling"
+    assert state["lifecycle_status"] == "awaiting_payment"
     assert "term.transferred" in {e["code"] for e in state["events"]} or "term.transfer_auto" in {
         e["code"] for e in state["events"]
     }
@@ -115,6 +119,7 @@ def test_E2E_APP_010_exclusao_logica_e_restauracao(
     wait_for_page(page)
     row = page.locator("tr", has_text=protocol).first
     expect(row).to_be_visible()
+    row.locator('input[name="reason"]').fill("Lixeira E2E.")
     page.once("dialog", lambda dialog: dialog.accept())
     row.locator("button:has-text('Excluir')").click()
     wait_for_page(page)
@@ -175,6 +180,8 @@ def test_E2E_REP_006_relatorio_de_auditoria(
 ) -> None:
     protocol = create_project_via_ui(page, login, track_protocol, e2e_term["id"])
     pay_fee(page, protocol, "pix")
+    prepare_project_for_audit(page, login_as, protocol)
+    login()
     submit_dataset_file(page, protocol)
     login_as("secretariat")
     page.goto(f"{BASE_URL}/gestao/relatorios/auditoria/?term=all")
@@ -208,7 +215,7 @@ def test_E2E_DOC_001_pdfs_e_anexos_baixam(
         "buffer": b"%PDF-1.4\n% anexo E2E\n%%EOF\n",
     })
     page.once("dialog", lambda dialog: dialog.accept())
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(__import__("re").compile(r".*/inscricoes/\d{9}/$"))
     protocol = page.url.rstrip("/").split("/")[-1]
     track_protocol(protocol)

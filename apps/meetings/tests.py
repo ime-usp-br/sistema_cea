@@ -5,6 +5,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 
+from applications.final_decision import FinalDecisionError, FinalDecisionService
 from applications.models import ServiceApplication
 from meetings.models import ConsultationMeeting, ProjectScreening
 from meetings.services import (
@@ -48,8 +49,9 @@ class MeetingScenarioTests(TestCase):
         protocol: str,
         owner: User | None = None,
         credit: Decimal | None = None,
+        with_fee: bool = True,
     ) -> ServiceApplication:
-        return ServiceApplication.objects.create(
+        application = ServiceApplication.objects.create(
             term=self.term,
             owner=owner or self.teacher,
             protocol=protocol,
@@ -59,6 +61,14 @@ class MeetingScenarioTests(TestCase):
             researcher_name="Maria Pesquisadora",
             contact_email="maria@example.com",
         )
+        if with_fee:
+            amount = (
+                Decimal("80.00")
+                if modality == "project"
+                else Decimal("140.00")
+            )
+            self.make_paid_app_fee(application, amount)
+        return application
 
     def project_awaiting_scheduling(self, **kwargs) -> ServiceApplication:
         return self._application(
@@ -77,21 +87,28 @@ class MeetingScenarioTests(TestCase):
         )
 
     def make_paid_app_fee(self, application: ServiceApplication, amount: Decimal) -> FeeRequirement:
-        fee = FeeRequirement.objects.create(
-            application=application,
-            fee_type=FeeRequirement.FeeType.APPLICATION_FEE,
-            base_amount=amount,
-            adjustment_amount=Decimal("0.00"),
-            amount=amount,
-            reason="Taxa de inscrição",
-        )
-        PaymentInstrument.objects.create(
-            fee_requirement=fee,
-            method=PaymentInstrument.Method.MANUAL,
-            state=PaymentInstrument.State.PAID,
-            amount=amount,
-            paid_at=self.term.created_at,
-        )
+        fee = application.fee_requirements.filter(
+            fee_type=FeeRequirement.FeeType.APPLICATION_FEE
+        ).first()
+        if fee is None:
+            fee = FeeRequirement.objects.create(
+                application=application,
+                fee_type=FeeRequirement.FeeType.APPLICATION_FEE,
+                base_amount=amount,
+                adjustment_amount=Decimal("0.00"),
+                amount=amount,
+                reason="Taxa de inscrição",
+            )
+        if not fee.payment_instruments.filter(
+            state=PaymentInstrument.State.PAID
+        ).exists():
+            PaymentInstrument.objects.create(
+                fee_requirement=fee,
+                method=PaymentInstrument.Method.MANUAL,
+                state=PaymentInstrument.State.PAID,
+                amount=amount,
+                paid_at=self.term.created_at,
+            )
         return fee
 
     def schedule_project(self, application: ServiceApplication, **kwargs) -> ProjectScreening:
@@ -305,11 +322,6 @@ class MeetingScenarioTests(TestCase):
             recorded_by=self.teacher,
             teacher_feedback="screening_completed",
         )
-        screening = self.screening_service.record_decision(
-            screening=screening,
-            decided_by=self.secretariat,
-            decision="approved_as_project",
-        )
         self.assertEqual(screening.state, ProjectScreening.State.COMPLETED)
 
         with self.assertRaisesMessage(
@@ -320,13 +332,12 @@ class MeetingScenarioTests(TestCase):
             )
 
         application.refresh_from_db()
-        # Fluxo sequencial: a decisão cria a Taxa de Projeto e aguarda o pagamento.
+        # Feedback "realizada" encerra a triagem e encaminha para a seleção.
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION,
         )
-        # A taxa de projeto (R$ 250) deve permanecer ativa na inscrição
-        self.assertTrue(
+        self.assertFalse(
             application.fee_requirements.filter(
                 fee_type=FeeRequirement.FeeType.PROJECT_FEE
             ).exists()
@@ -373,28 +384,28 @@ class MeetingScenarioTests(TestCase):
             recorded_by=self.teacher,
             teacher_feedback="screening_completed",
         )
-        screening = self.screening_service.record_decision(
-            screening=screening,
+        FinalDecisionService().record_final_decision(
+            application=application,
             decided_by=self.secretariat,
             decision="approved_as_project",
-            decision_note="Aprovado",
+            note="Aprovado",
         )
         screening.refresh_from_db()
-        self.assertEqual(screening.decision, "approved_as_project")
         self.assertEqual(screening.state, ProjectScreening.State.COMPLETED)
         application.refresh_from_db()
-        # Fluxo sequencial: aguarda o pagamento da Taxa de Projeto.
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
+            ServiceApplication.LifecycleStatus.APPROVED_AS_PROJECT,
         )
+        self.assertEqual(application.final_decision, "approved_as_project")
         project_fee = application.fee_requirements.get(
             fee_type=FeeRequirement.FeeType.PROJECT_FEE
         )
         self.assertEqual(project_fee.amount, Decimal("250.00"))
 
     def test_TS_MEET_009b_decisao_aprovado_como_projeto_com_credito(self) -> None:
-        application = self.project_awaiting_scheduling(credit=Decimal("60.00"))
+        application = self.project_awaiting_scheduling(with_fee=False)
+        self.make_paid_app_fee(application, Decimal("140.00"))
         screening = self.schedule_project(
             application, scheduled_date=PAST_DATE, scheduled_time=PAST_TIME
         )
@@ -403,12 +414,13 @@ class MeetingScenarioTests(TestCase):
             recorded_by=self.teacher,
             teacher_feedback="screening_completed",
         )
-        self.screening_service.record_decision(
-            screening=screening,
+        FinalDecisionService().record_final_decision(
+            application=application,
             decided_by=self.secretariat,
             decision="approved_as_project",
         )
         application.refresh_from_db()
+        self.assertEqual(application.modality_credit_amount, Decimal("60.00"))
         project_fee = application.fee_requirements.get(
             fee_type=FeeRequirement.FeeType.PROJECT_FEE
         )
@@ -418,7 +430,6 @@ class MeetingScenarioTests(TestCase):
     # TS-MEET-010
     def test_TS_MEET_010_decisao_aprovado_como_consulta(self) -> None:
         application = self.project_awaiting_scheduling()
-        self.make_paid_app_fee(application, Decimal("80.00"))
         screening = self.schedule_project(
             application, scheduled_date=PAST_DATE, scheduled_time=PAST_TIME
         )
@@ -427,8 +438,8 @@ class MeetingScenarioTests(TestCase):
             recorded_by=self.teacher,
             teacher_feedback="screening_completed",
         )
-        self.screening_service.record_decision(
-            screening=screening,
+        FinalDecisionService().record_final_decision(
+            application=application,
             decided_by=self.secretariat,
             decision="approved_as_consultation",
         )
@@ -459,19 +470,24 @@ class MeetingScenarioTests(TestCase):
             recorded_by=self.teacher,
             teacher_feedback="screening_completed",
         )
-        self.screening_service.record_decision(
-            screening=screening,
+        FinalDecisionService().record_final_decision(
+            application=application,
             decided_by=self.secretariat,
             decision="not_approved",
         )
         screening.refresh_from_db()
-        self.assertEqual(screening.decision, "not_approved")
+        self.assertIsNone(screening.decision)
         application.refresh_from_db()
         self.assertEqual(
             application.lifecycle_status,
             ServiceApplication.LifecycleStatus.NOT_APPROVED,
         )
-        self.assertEqual(application.fee_requirements.count(), 0)
+        self.assertEqual(application.final_decision, "not_approved")
+        self.assertFalse(
+            application.fee_requirements.filter(
+                fee_type=FeeRequirement.FeeType.PROJECT_FEE
+            ).exists()
+        )
 
     def test_TS_MEET_011b_reuniao_decisao_nao_aprovado(self) -> None:
         application = self.consultation_awaiting_scheduling()
@@ -494,27 +510,22 @@ class MeetingScenarioTests(TestCase):
             ServiceApplication.LifecycleStatus.NOT_APPROVED,
         )
 
-    def test_TS_MEET_011c_decisao_exige_feedback_do_docente(self) -> None:
-        """A decisão e o feedback são operações separadas e sequenciais: a
-        decisão da secretaria só pode ocorrer após o feedback do docente."""
+    def test_TS_MEET_011c_parecer_final_exige_feedback_do_docente(self) -> None:
+        """O Parecer Final de aprovação só é permitido após o feedback docente."""
         application = self.project_awaiting_scheduling()
-        screening = self.schedule_project(application)
-        with self.assertRaisesMessage(
-            MeetingDomainError,
-            "O feedback do docente deve ser registrado antes da decisão da triagem.",
-        ):
-            self.screening_service.record_decision(
-                screening=screening,
+        self.schedule_project(application)
+        with self.assertRaises(FinalDecisionError):
+            FinalDecisionService().record_final_decision(
+                application=application,
                 decided_by=self.secretariat,
                 decision="approved_as_project",
             )
-        screening.refresh_from_db()
-        self.assertIsNone(screening.decision)
         application.refresh_from_db()
         self.assertEqual(
             application.lifecycle_status,
             ServiceApplication.LifecycleStatus.AWAITING_SCREENING_RESULT,
         )
+        self.assertIsNone(application.final_decision)
 
     # TS-MEET-012
     def test_TS_MEET_012_feedback_docente_apos_evento(self) -> None:
@@ -572,9 +583,9 @@ class MeetingScenarioTests(TestCase):
         screening.refresh_from_db()
         self.assertEqual(screening.state, ProjectScreening.State.CANCELED)
 
-        with self.assertRaises(MeetingDomainError):
-            self.screening_service.record_decision(
-                screening=screening,
+        with self.assertRaises(FinalDecisionError):
+            FinalDecisionService().record_final_decision(
+                application=application,
                 decided_by=self.secretariat,
                 decision="approved_as_project",
             )
@@ -677,16 +688,18 @@ class MeetingScenarioTests(TestCase):
 
         application.refresh_from_db()
         self.assertEqual(application.modality, ServiceApplication.Modality.PROJECT)
-        # Fluxo sequencial: gera a Taxa de Projeto e aguarda o pagamento.
+        # Novo fluxo 09/11: a promoção encaminha para seleção/auditoria/parecer,
+        # sem emitir a Taxa de Projeto imediatamente.
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION,
         )
-
-        project_fee = application.fee_requirements.get(
-            fee_type=FeeRequirement.FeeType.PROJECT_FEE
+        self.assertEqual(application.modality_credit_amount, Decimal("60.00"))
+        self.assertFalse(
+            application.fee_requirements.filter(
+                fee_type=FeeRequirement.FeeType.PROJECT_FEE
+            ).exists()
         )
-        self.assertEqual(project_fee.amount, Decimal("250.00"))
         self.assertTrue(
             application.events.filter(
                 event_code="meeting.consultation_decided"
@@ -759,7 +772,7 @@ class MeetingViewTests(TestCase):
         protocol: str,
         owner: User | None = None,
     ) -> ServiceApplication:
-        return ServiceApplication.objects.create(
+        application = ServiceApplication.objects.create(
             term=self.term,
             owner=owner or self.teacher,
             protocol=protocol,
@@ -769,6 +782,23 @@ class MeetingViewTests(TestCase):
             researcher_name="Maria Pesquisadora",
             contact_email="maria@example.com",
         )
+        amount = Decimal("80.00") if modality == "project" else Decimal("140.00")
+        fee = FeeRequirement.objects.create(
+            application=application,
+            fee_type=FeeRequirement.FeeType.APPLICATION_FEE,
+            base_amount=amount,
+            adjustment_amount=Decimal("0.00"),
+            amount=amount,
+            reason="Taxa de inscrição",
+        )
+        PaymentInstrument.objects.create(
+            fee_requirement=fee,
+            method=PaymentInstrument.Method.MANUAL,
+            state=PaymentInstrument.State.PAID,
+            amount=amount,
+            paid_at=self.term.created_at,
+        )
+        return application
 
     def project_awaiting(self) -> ServiceApplication:
         return self._application(
@@ -984,9 +1014,9 @@ class MeetingViewTests(TestCase):
         meeting.refresh_from_db()
         self.assertEqual(meeting.state, ConsultationMeeting.State.CANCELED)
 
-    # Decisão de triagem (/agendamentos/triagem/<id>/decisao/)
+    # Parecer Final soberano (/parecer/<protocol>/)
     # TST-MEET-023
-    def test_view_screening_decision_aprovado_como_projeto(self) -> None:
+    def test_view_final_decision_aprovado_como_projeto(self) -> None:
         self.client.force_login(self.secretariat)
         proj = self.project_awaiting()
         screening = self.schedule_project(proj, scheduled_date=PAST_DATE)
@@ -996,21 +1026,20 @@ class MeetingViewTests(TestCase):
             teacher_feedback="screening_completed",
         )
         response = self.client.post(
-            reverse("meetings:screening_decision", args=[screening.pk]),
-            {"decision": "approved_as_project", "decision_note": "Aprovado"},
+            reverse("applications:final_decision", args=[proj.protocol]),
+            {"decision": "approved_as_project", "note": "Aprovado"},
         )
-        self.assertRedirects(response, reverse("meetings:screening_list"))
+        self.assertRedirects(response, reverse("applications:final_decision_list"))
         proj.refresh_from_db()
-        # Fluxo sequencial: aprovado como projeto cria a Taxa de Projeto e aguarda o pagamento.
         self.assertEqual(
             proj.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
+            ServiceApplication.LifecycleStatus.APPROVED_AS_PROJECT,
         )
         fee = proj.fee_requirements.get(fee_type=FeeRequirement.FeeType.PROJECT_FEE)
         self.assertEqual(fee.amount, Decimal("250.00"))
 
     # TST-MEET-024
-    def test_view_screening_decision_nao_aprovado(self) -> None:
+    def test_view_final_decision_nao_aprovado(self) -> None:
         self.client.force_login(self.secretariat)
         proj = self.project_awaiting()
         screening = self.schedule_project(proj, scheduled_date=PAST_DATE)
@@ -1020,17 +1049,17 @@ class MeetingViewTests(TestCase):
             teacher_feedback="screening_completed",
         )
         response = self.client.post(
-            reverse("meetings:screening_decision", args=[screening.pk]),
-            {"decision": "not_approved", "decision_note": "Recusado"},
+            reverse("applications:final_decision", args=[proj.protocol]),
+            {"decision": "not_approved", "note": "Recusado"},
         )
-        self.assertRedirects(response, reverse("meetings:screening_list"))
+        self.assertRedirects(response, reverse("applications:final_decision_list"))
         proj.refresh_from_db()
         self.assertEqual(
             proj.lifecycle_status, ServiceApplication.LifecycleStatus.NOT_APPROVED
         )
 
     # TST-MEET-025
-    def test_view_screening_docente_nao_pode_registrar_decisao(self) -> None:
+    def test_view_final_decision_docente_nao_pode_registrar(self) -> None:
         self.client.force_login(self.teacher)
         proj = self.project_awaiting()
         screening = self.schedule_project(proj, scheduled_date=PAST_DATE)
@@ -1040,12 +1069,14 @@ class MeetingViewTests(TestCase):
             teacher_feedback="screening_completed",
         )
         response = self.client.post(
-            reverse("meetings:screening_decision", args=[screening.pk]),
+            reverse("applications:final_decision", args=[proj.protocol]),
             {"decision": "approved_as_project"},
         )
         self.assertEqual(response.status_code, 403)
         screening.refresh_from_db()
         self.assertIsNone(screening.decision)
+        proj.refresh_from_db()
+        self.assertIsNone(proj.final_decision)
 
     # TST-MEET-026
     def test_view_screening_secretaria_nao_pode_registrar_feedback(self) -> None:
@@ -1072,14 +1103,15 @@ class MeetingViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Registrar feedback do docente")
         self.assertNotContains(response, "Registrar decisão</h3>")
-        # Secretaria vê apenas o formulário de decisão (sem o de feedback).
+        # Secretaria não registra feedback nem decisão na triagem.
         self.client.logout()
         self.client.force_login(self.secretariat)
         response = self.client.get(
             reverse("meetings:screening_decision", args=[screening.pk])
         )
-        self.assertContains(response, "Registrar decisão")
+        self.assertNotContains(response, "Registrar decisão")
         self.assertNotContains(response, "Registrar feedback do docente")
+        self.assertContains(response, "Parecer Final")
 
     # TST-MEET-028
     def test_view_screening_feedback_bloqueado_antes_do_evento(self) -> None:

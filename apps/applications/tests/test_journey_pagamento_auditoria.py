@@ -323,11 +323,43 @@ class AuditProjectJourneyTests(TestCase):
             modality=ServiceApplication.Modality.PROJECT,
         )
 
+    def _advance_to_audit_selection(self, application: ServiceApplication) -> None:
+        """Agenda/realiza a triagem e seleciona a inscrição para auditoria."""
+        from datetime import date, time, timedelta
+
+        from audits.services import DatasetAuditService
+        from meetings.services import ProjectScreeningService
+
+        service = ProjectScreeningService()
+        service.schedule_screening(
+            application=application,
+            scheduled_by=self.secretariat,
+            scheduled_date=date.today() - timedelta(days=1),
+            scheduled_time=time(10, 0),
+            meeting_mode="online",
+            virtual_link="https://meet.example.com/jornada",
+        )
+        service.record_feedback(
+            screening=application.project_screening,
+            recorded_by=self.teacher,
+            teacher_feedback="screening_completed",
+        )
+        application.refresh_from_db()
+        DatasetAuditService().select_for_audit(
+            applications=[application], selected_by=self.secretariat
+        )
+        application.refresh_from_db()
+
     def _submit_file(self, application: ServiceApplication) -> None:
+        self._advance_to_audit_selection(application)
         self.client.force_login(self.candidate)
         response = self.client.post(
             reverse("audits:submit", args=[application.protocol]),
-            {"channel": "file", "file": _csv_file()},
+            {
+                "channel": "file",
+                "file": _csv_file(),
+                "desidentification_declared": "on",
+            },
         )
         self.assertEqual(response.status_code, 302)
 
@@ -351,7 +383,7 @@ class AuditProjectJourneyTests(TestCase):
         application.refresh_from_db()
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION,
+            ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING,
         )
 
     # ------------------------------------------------------------------
@@ -400,6 +432,7 @@ class AuditProjectJourneyTests(TestCase):
     def test_TS_AUD_005_jornada_envio_por_link_externo(self) -> None:
         application = self._create_project_form()
         self._pay_application_fee(application)
+        self._advance_to_audit_selection(application)
         self.client.force_login(self.candidate)
 
         response = self.client.post(
@@ -408,6 +441,7 @@ class AuditProjectJourneyTests(TestCase):
                 "channel": "external_link",
                 "external_url": "https://drive.example.com/dados",
                 "external_link_declaration": "on",
+                "desidentification_declared": "on",
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -464,11 +498,10 @@ class AuditProjectJourneyTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
         application.refresh_from_db()
-        # Fluxo sequencial: aprovação da auditoria libera o agendamento da triagem
-        # (a taxa de inscrição já foi paga antes do envio dos dados).
+        # Aprovação da auditoria encaminha ao Parecer Final soberano.
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING,
+            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
         )
         submission.refresh_from_db()
         self.assertEqual(submission.state, "approved")
@@ -499,7 +532,7 @@ class AuditProjectJourneyTests(TestCase):
         self.assertEqual(submission.state, "rejected")
 
         self.client.force_login(self.secretariat)
-        response = self.client.get(reverse("audits:resolution_list"))
+        response = self.client.get(reverse("applications:final_decision_list"))
         self.assertEqual(response.status_code, 200)
-        submissions = response.context["submissions"]
-        self.assertIn(submission.pk, [s.pk for s in submissions])
+        queued = response.context["queued"]
+        self.assertIn(application.pk, [item.pk for item in queued])
