@@ -226,3 +226,6 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-NAV-005 | Links de retorno consistentes | `apps/applications/tests/test_navigation_flow.py::test_TS_NAV_005_links_de_retorno_consistentes` | Coberto |
 | TS-NAV-006 | Relatórios ligam às inscrições | `apps/applications/tests/test_navigation_flow.py::test_TS_NAV_006_relatorios_ligam_as_inscricoes` | Coberto |
 | TS-NAV-007 | Instrumentos ligam a boleto/Pix/recibo | `apps/applications/tests/test_navigation_flow.py::test_TS_NAV_007_instrumentos_ligam_ao_boleto_pix_e_recibo` | Coberto |
+| TS-FEE-010 | Isenção exclusiva do CEA | — | Sem teste |
+| TS-REF-010 | Reembolso integral e idempotente | — | Sem teste |
+| TS-MAN-010 | Valor efetivamente recebido | — | Sem teste |

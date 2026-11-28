@@ -81,7 +81,10 @@ Constraints físicas relevantes:
 - `academic_terms`: `is_current`/`current_unique_lock` (um vigente) e intervalos
   `teaching_*`/`submission_*`;
 - `fee_requirements`: única `(application, fee_type)`, `amount >= 0`,
-  `base_amount >= 0`;
+  `base_amount >= 0`; `amount = base_amount + adjustment_amount` salvo
+  `is_waived=True`;
+- `fee_waivers`: uma por taxa, autoridade `cea`, percentual 0–100 **ou** valor
+  absoluto, justificativa e responsável;
 - `payment_instruments`: `created`/`active` exigem
   `active_unique_fee_token = fee_requirement_id`; demais estados exigem token
   nulo; `idempotency_key` única por tentativa;

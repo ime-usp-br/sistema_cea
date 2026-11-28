@@ -38,7 +38,8 @@ class FeeRequirement(models.Model):
                 name="chk_fee_requirements_fee_type",
             ),
             models.CheckConstraint(
-                condition=Q(amount=F("base_amount") + F("adjustment_amount")),
+                condition=Q(is_waived=True)
+                | Q(amount=F("base_amount") + F("adjustment_amount")),
                 name="chk_fee_requirements_amount",
             ),
             models.CheckConstraint(
@@ -268,3 +269,69 @@ class RefundRequest(models.Model):
 
     def __str__(self) -> str:
         return f"Reembolso #{self.pk} ({self.status})"
+
+
+class FeeWaiver(models.Model):
+    """Isenção formal de taxa, exclusiva do CEA (RN-028/AUD-SPEC-076).
+
+    Registra autoridade, forma (percentual ou valor absoluto), justificativa e
+    responsável. A mesma isenção reaplicada à mesma taxa atualiza este registro
+    (idempotente), em vez de criar duplicatas.
+    """
+
+    class Authority(models.TextChoices):
+        CEA = "cea", "CEA"
+
+    fee_requirement = models.OneToOneField(
+        FeeRequirement,
+        on_delete=models.PROTECT,
+        related_name="waiver",
+    )
+    authority = models.CharField(
+        max_length=20, choices=Authority.choices, default=Authority.CEA
+    )
+    percentage = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True
+    )
+    amount = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )
+    justification = models.TextField()
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="fee_waivers_granted",
+    )
+    granted_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "fee_waivers"
+        ordering = ["-granted_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(authority="cea"),
+                name="chk_fee_waivers_authority_cea",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(percentage__isnull=True)
+                | models.Q(percentage__gte=0, percentage__lte=100),
+                name="chk_fee_waivers_percentage",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount__isnull=True) | models.Q(amount__gte=0),
+                name="chk_fee_waivers_amount",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(percentage__isnull=False, amount__isnull=True)
+                    | models.Q(percentage__isnull=True, amount__isnull=False)
+                ),
+                name="chk_fee_waivers_single_modality",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Isenção taxa {self.fee_requirement_id}"

@@ -8,11 +8,11 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import DetailView, FormView, TemplateView
 
+from payments.billing import fee_status_label
 from payments.models import PaymentInstrument
 from payments.services import (
     ModalityChangeService,
     RefundRequestService,
-    fee_status_label,
 )
 from terms.models import AcademicTerm
 from terms.utils import resolve_term, term_filter_id

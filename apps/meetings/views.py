@@ -6,8 +6,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 
 from applications.models import ServiceApplication
+from payments.billing import fee_status_label
 from payments.models import FeeRequirement
-from payments.services import fee_status_label
 from terms.models import AcademicTerm
 from terms.utils import resolve_term, term_filter_id
 from users.mixins import RoleRequiredMixin

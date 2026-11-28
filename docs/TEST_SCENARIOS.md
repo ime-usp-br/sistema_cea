@@ -2617,3 +2617,36 @@ O sistema será considerado aderente quando:
 16. arquivos forem mantidos e rastreáveis;
 17. relatórios refletirem pagamentos, créditos e reembolsos;
 18. eventos permitirem auditoria completa.
+
+---
+
+## TS-FEE-010 — Isenção exclusiva do CEA
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- autoridade diferente de CEA é rejeitada;
+- percentual (0–100) ou valor absoluto até o base é aceito;
+- incide sobre o base preservando o ajuste; reaplicação atualiza o registro.
+
+---
+
+## TS-REF-010 — Reembolso integral e idempotente
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- reembolso parcial é recusado;
+- execução usa lock, muda `payment_state` para `refunded` e registra evento;
+- reexecução não duplica efeitos.
+
+---
+
+## TS-MAN-010 — Valor efetivamente recebido
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- `received_amount` é gravado na confirmação;
+- valor menor ou maior que a taxa é recusado com orientação (reembolso integral
+  no excedente).

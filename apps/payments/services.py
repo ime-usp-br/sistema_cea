@@ -27,32 +27,6 @@ class PaymentDomainError(ValueError):
     """Erro de domínio para o módulo financeiro."""
 
 
-def fee_status_label(fee: FeeRequirement) -> str:
-    """Rótulo de situação da taxa no vocabulário do legado.
-
-    Reutilizado na lista de inscrições, nas filas de triagem/reunião e no
-    relatório financeiro: "Pago", "Emitido", "Cancelado", "Não Emitido",
-    "Dispensada".
-    """
-    instruments = list(fee.payment_instruments.all())
-    if fee.is_waived:
-        return "Dispensada"
-    if any(
-        item.state
-        in (PaymentInstrument.State.PAID, PaymentInstrument.State.MANUAL_CONFIRMED)
-        for item in instruments
-    ):
-        return "Pago"
-    if any(
-        item.state in (PaymentInstrument.State.ACTIVE, PaymentInstrument.State.CREATED)
-        for item in instruments
-    ):
-        return "Emitido"
-    if instruments:
-        return "Cancelado"
-    return "Não Emitido"
-
-
 def cancel_external_charge(instrument: PaymentInstrument) -> None:
     """Cancela (best-effort) a cobrança externa ativa no gateway.
 
@@ -288,7 +262,15 @@ class PaymentOrchestrationService:
         fee_requirement: FeeRequirement,
         method: str,
         created_by: Any = None,
+        idempotency_key: str | None = None,
     ) -> PaymentInstrument:
+        if idempotency_key:
+            existing = PaymentInstrument.objects.filter(
+                idempotency_key=idempotency_key,
+                fee_requirement=fee_requirement,
+            ).first()
+            if existing is not None:
+                return existing
         if fee_requirement.is_paid:
             raise PaymentDomainError(
                 "A taxa já foi paga e não pode ter novos instrumentos de pagamento."
@@ -312,6 +294,7 @@ class PaymentOrchestrationService:
                 amount=fee_requirement.amount,
                 created_by=created_by,
                 active_unique_fee_token=token,
+                idempotency_key=idempotency_key,
             )
             if active is not None:
                 active.state = PaymentInstrument.State.SUPERSEDED
@@ -356,6 +339,7 @@ class ManualPaymentService:
         instrument: PaymentInstrument,
         confirmed_by: Any,
         note: str | None = None,
+        received_amount: Decimal | None = None,
     ) -> ManualPaymentConfirmation:
         if instrument.state in (
             PaymentInstrument.State.PAID,
@@ -376,6 +360,21 @@ class ManualPaymentService:
         fee = instrument.fee_requirement
         application = fee.application
         now = timezone.now()
+        received = (
+            Decimal(instrument.amount)
+            if received_amount is None
+            else Decimal(received_amount)
+        )
+        if received != Decimal(instrument.amount):
+            if received < Decimal(instrument.amount):
+                raise PaymentDomainError(
+                    "O valor recebido é menor que o total da taxa; confirmação "
+                    "parcial não é permitida."
+                )
+            raise PaymentDomainError(
+                "O valor recebido excede o total da taxa. Registre o excedente e "
+                "execute o reembolso integral (RN-028)."
+            )
         # Paridade com o Laravel (ApplicationController@confirmManualPayment):
         # a secretaria só pode confirmar o depósito de um boleto já vencido
         # (hoje ou no passado). Confirmar antes do vencimento pode gerar
@@ -407,7 +406,7 @@ class ManualPaymentService:
                 payment_instrument=instrument,
                 confirmed_by=confirmed_by,
                 confirmed_at=now,
-                received_amount=instrument.amount,
+                received_amount=received,
                 note=note,
             )
             instrument.state = PaymentInstrument.State.MANUAL_CONFIRMED
@@ -735,11 +734,13 @@ class RefundRequestService:
             raise PaymentDomainError(
                 "Não há valor pago disponível para reembolso nesta inscrição."
             )
-        if amount > available:
+        amount = Decimal(amount)
+        if amount != available:
             raise PaymentDomainError(
-                "O valor do reembolso não pode exceder o valor pago disponível "
-                f"(R$ {available:.2f})."
-            )  # TS-REF-005
+                "O reembolso deve ser integral: o valor disponível é "
+                f"R$ {available:.2f} e reembolsos parciais não são permitidos "
+                "(RN-028)."
+            )
         with transaction.atomic():
             refund = RefundRequest.objects.create(
                 application=application,
@@ -787,17 +788,40 @@ class RefundRequestService:
         if refund_request.status != RefundRequest.Status.APPROVED:
             raise PaymentDomainError("Apenas reembolsos aprovados podem ser executados.")
         with transaction.atomic():
-            refund_request.status = RefundRequest.Status.EXECUTED
-            refund_request.executed_by = executed_by
-            refund_request.executed_at = timezone.now()
-            refund_request.note = note or refund_request.note
-            refund_request.save(
+            locked = (
+                RefundRequest.objects.select_for_update()
+                .select_related("application")
+                .get(pk=refund_request.pk)
+            )
+            if locked.status == RefundRequest.Status.EXECUTED:
+                return locked
+            if locked.status != RefundRequest.Status.APPROVED:
+                raise PaymentDomainError(
+                    "Apenas reembolsos aprovados podem ser executados."
+                )
+            application = locked.application
+            total_paid = self._total_paid(application)
+            if Decimal(locked.amount) != Decimal(total_paid):
+                raise PaymentDomainError(
+                    "O reembolso deve ser integral (RN-028)."
+                )
+            locked.status = RefundRequest.Status.EXECUTED
+            locked.executed_by = executed_by
+            locked.executed_at = timezone.now()
+            locked.note = note or locked.note
+            locked.save(
                 update_fields=["status", "executed_by", "executed_at", "note", "updated_at"]
             )
-            refund_request.application.payment_state = (
-                ServiceApplication.PaymentState.REFUNDED
+            application.payment_state = ServiceApplication.PaymentState.REFUNDED
+            application.save(update_fields=["payment_state", "updated_at"])
+            record_application_event(
+                application=application,
+                event_code="refund.executed",
+                actor=executed_by,
+                description=f"Reembolso integral de R$ {locked.amount:.2f} executado.",
+                metadata={"refund_request_id": locked.pk, "amount": str(locked.amount)},
             )
-            refund_request.application.save(update_fields=["payment_state", "updated_at"])
+        refund_request.refresh_from_db()
         return refund_request
 
     @staticmethod
