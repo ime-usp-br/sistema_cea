@@ -64,7 +64,7 @@ class AuditScenarioTests(TestCase):
             owner=None,
             protocol="999000111",
             modality="project",
-            lifecycle_status=ServiceApplication.LifecycleStatus.SUBMITTED,
+            lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
             origin=ServiceApplication.Origin.IMPORTED,
             dataset_audit_required=False,
             researcher_name="Importado",
@@ -128,10 +128,7 @@ class AuditScenarioTests(TestCase):
             ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
         )
         self.assertTrue(application.dataset_audit_required)
-        self.assertEqual(
-            application.dataset_audit_state,
-            ServiceApplication.DatasetAuditState.AWAITING_SUBMISSION,
-        )
+        self.assertIsNone(application.dataset_audit_state)
         self.assertEqual(DatasetAuditSubmission.objects.count(), 0)
 
     # TS-AUD-002
@@ -391,7 +388,7 @@ class AuditScenarioTests(TestCase):
         application.refresh_from_db()
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.DATASET_REJECTED_PENDING_RESOLUTION,
+            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
         )
         self.assertEqual(DatasetAuditResolution.objects.count(), 0)
 
@@ -529,7 +526,7 @@ class AuditScenarioTests(TestCase):
         application.refresh_from_db()
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.DATASET_REJECTED_PENDING_RESOLUTION,
+            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
         )
 
     # TST-AUD-001

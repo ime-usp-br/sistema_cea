@@ -418,7 +418,12 @@ class ApplicationFormFakerTest(TestCase):
 
 class ApplicationUploadSecurityTests(TestCase):
     def setUp(self) -> None:
-        self.term = AcademicTerm.objects.create(year=2028, period="first")
+        self.term = AcademicTerm.objects.create(
+            year=2028,
+            period="first",
+            submission_start_date=date(2020, 1, 1),
+            submission_end_date=date(2099, 12, 31),
+        )
         self.user = User.objects.create_user(
             username="upload-sec",
             email="upload-sec@example.com",

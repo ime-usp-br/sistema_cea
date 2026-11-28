@@ -3,7 +3,9 @@ from __future__ import annotations
 from typing import Any
 
 from django.contrib import messages
+from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
+from django.views import View
 from django.views.generic import CreateView, ListView, UpdateView
 
 from users.mixins import RoleRequiredMixin
@@ -67,3 +69,16 @@ class AcademicTermUpdateView(SecretariatTermMixin, UpdateView):
             f"Semestre {self.object} atualizado com sucesso.",
         )
         return response
+
+
+class AcademicTermSetCurrentView(SecretariatTermMixin, View):
+    """Define o semestre vigente (POST com confirmação explícita — RN-006)."""
+
+    def post(self, request, pk: int):
+        term = get_object_or_404(AcademicTerm, pk=pk)
+        AcademicTerm.set_current(term)
+        messages.success(
+            request,
+            f"Semestre {term} definido como vigente.",
+        )
+        return redirect("terms:list")

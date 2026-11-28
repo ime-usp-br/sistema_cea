@@ -39,16 +39,42 @@ class PixPaymentInstrument(models.Model):
 class PixWebhookEvent(models.Model):
     """Entrega de webhook recebida do gateway Pix (idempotente)."""
 
+    class ProcessingState(models.TextChoices):
+        RECEIVED = "received", "Recebido"
+        VERIFICATION_PENDING = "verification_pending", "Verificação pendente"
+        CONFIRMED = "confirmed", "Confirmado"
+        REVIEW = "review", "Em revisão"
+        FAILED = "failed", "Falhou"
+
     pix_reference = models.CharField(max_length=35)
     raw_payload = models.JSONField()
     token_valid = models.BooleanField(default=False)
     processed = models.BooleanField(default=False)
+    processing_state = models.CharField(
+        max_length=30,
+        choices=ProcessingState.choices,
+        default=ProcessingState.RECEIVED,
+    )
     error_message = models.TextField(null=True, blank=True)
     received_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "pix_webhook_events"
         ordering = ["-received_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    processing_state__in=[
+                        "received",
+                        "verification_pending",
+                        "confirmed",
+                        "review",
+                        "failed",
+                    ]
+                ),
+                name="chk_pix_webhook_events_processing_state",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Webhook {self.pix_reference} (token={self.token_valid})"

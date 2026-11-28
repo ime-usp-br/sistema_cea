@@ -14,7 +14,7 @@ EXAMPLE_RECORDS: list[dict[str, Any]] = [
         "legacy_contact_email": "ana@example.com",
         "legacy_contact_tax_id": "11111111111",
         "project_title": "Projeto legado A",
-        "lifecycle_status": "submitted",
+        "lifecycle_status": "awaiting_payment",
         "term": {"year": 2025, "period": "first"},
         "payments": [
             {
@@ -33,7 +33,7 @@ EXAMPLE_RECORDS: list[dict[str, Any]] = [
         "tax_id": "22222222222",
         "legacy_contact_email": "bruno@example.com",
         "legacy_contact_tax_id": "22222222222",
-        "lifecycle_status": "submitted",
+        "lifecycle_status": "awaiting_payment",
         "term": {"year": 2025, "period": "first"},
     },
 ]

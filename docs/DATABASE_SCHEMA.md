@@ -55,6 +55,41 @@ Apesar de o esquema estar documentado com comandos SQL para fins de clareza conc
 
 > **Nota para Agentes de IA:** NUNCA crie tabelas via *raw SQL*. Use exclusivamente Models do Django e migrações padrão. SEMPRE mapeie o nome exato da tabela em `class Meta: db_table = 'nome_exato'`.
 
+### 2.1 Estados canônicos (P0-3 / MariaDB 10.5)
+
+`service_applications.lifecycle_status` (CHECK físico) aceita exatamente:
+
+`awaiting_payment`, `awaiting_screening_scheduling`, `awaiting_screening_result`,
+`awaiting_consultation_scheduling`, `awaiting_consultation_result`,
+`awaiting_audit_selection`, `awaiting_dataset_submission`,
+`awaiting_dataset_review`, `awaiting_dataset_correction`,
+`awaiting_final_decision`, `approved_as_project`, `approved_as_consultation`,
+`not_approved`, `transferred`, `canceled`.
+
+> `submitted` e `dataset_rejected_pending_resolution` foram **removidos**
+> (data migration saneia legado). O default é `awaiting_payment`.
+
+`payment_state` aceita `pending`, `partially_paid`, `paid`,
+`partially_refunded`, `refunded` (ou `NULL`).
+
+`dataset_audit_state` aceita `not_required` (Consulta na criação), `NULL`
+(Projeto antes da seleção), `awaiting_submission`, `awaiting_review`,
+`needs_correction`, `rejected`, `approved`.
+
+Constraints físicas relevantes:
+
+- `academic_terms`: `is_current`/`current_unique_lock` (um vigente) e intervalos
+  `teaching_*`/`submission_*`;
+- `fee_requirements`: única `(application, fee_type)`, `amount >= 0`,
+  `base_amount >= 0`;
+- `payment_instruments`: `created`/`active` exigem
+  `active_unique_fee_token = fee_requirement_id`; demais estados exigem token
+  nulo; `idempotency_key` única por tentativa;
+- `dataset_audit_submissions`: `is_current`/`current_unique_lock` e unicidade de
+  submissão vigente por inscrição;
+- `pix_webhook_events.processing_state`, `bank_slip_payment_instruments.bank_status`
+  (`E/P/V/C`), `file_assets.purpose` (7 valores canônicos).
+
 ---
 
 ## 3. Diagrama textual
@@ -199,11 +234,19 @@ CREATE TABLE service_applications (
 
     protocol CHAR(9) NOT NULL,
     modality VARCHAR(20) NOT NULL,
-    lifecycle_status VARCHAR(60) NOT NULL DEFAULT 'submitted',
+    lifecycle_status VARCHAR(60) NOT NULL DEFAULT 'awaiting_payment',
     payment_state VARCHAR(30) NULL,
 
     dataset_audit_required BOOLEAN NOT NULL DEFAULT FALSE,
     dataset_audit_state VARCHAR(40) NULL,
+
+    data_use_authorization_accepted_at TIMESTAMP NULL,
+    data_use_authorization_version VARCHAR(20) NULL,
+    is_foreigner_without_cpf BOOLEAN NOT NULL DEFAULT FALSE,
+    audit_selection_batch INT NULL,
+    selected_for_audit_at TIMESTAMP NULL,
+    legacy_contact_email_norm VARCHAR(255) NULL,
+    legacy_tax_id_norm VARCHAR(20) NULL,
 
     origin VARCHAR(20) NOT NULL DEFAULT 'created_portal',
     modality_credit_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,

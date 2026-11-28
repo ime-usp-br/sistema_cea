@@ -64,6 +64,8 @@ class NotificationDispatch(models.Model):
         default=Status.PENDING,
     )
     error_message = models.TextField(null=True, blank=True)
+    rendered_subject = models.CharField(max_length=255, null=True, blank=True)
+    rendered_body = models.TextField(null=True, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

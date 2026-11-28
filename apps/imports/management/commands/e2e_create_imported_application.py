@@ -38,7 +38,7 @@ class Command(BaseCommand):
                 "owner": None,
                 "modality": options["modality"],
                 "origin": ServiceApplication.Origin.IMPORTED,
-                "lifecycle_status": ServiceApplication.LifecycleStatus.SUBMITTED,
+                "lifecycle_status": ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
                 "researcher_name": options["researcher_name"],
                 "contact_email": options["contact_email"],
                 "legacy_contact_email": options["contact_email"],

@@ -1,4 +1,7 @@
-from django.db import models
+from django.core.cache import cache
+from django.db import models, transaction
+
+CURRENT_TERM_CACHE_KEY = "cea:academic_term:current"
 
 
 class AcademicTerm(models.Model):
@@ -10,6 +13,8 @@ class AcademicTerm(models.Model):
 
     year = models.SmallIntegerField()
     period = models.CharField(max_length=10, choices=Period.choices)
+    is_current = models.BooleanField(default=False)
+    current_unique_lock = models.SmallIntegerField(null=True, blank=True, unique=True)
     teaching_start_date = models.DateField(null=True, blank=True)
     teaching_end_date = models.DateField(null=True, blank=True)
     submission_start_date = models.DateField(null=True, blank=True)
@@ -29,6 +34,31 @@ class AcademicTerm(models.Model):
                 condition=models.Q(period__in=["first", "second"]),
                 name="chk_academic_terms_period",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(is_current=True, current_unique_lock=1)
+                    | models.Q(is_current=False, current_unique_lock__isnull=True)
+                ),
+                name="chk_academic_terms_current_lock",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(teaching_start_date__isnull=True)
+                    | models.Q(teaching_end_date__isnull=True)
+                    | models.Q(teaching_end_date__gte=models.F("teaching_start_date"))
+                ),
+                name="chk_academic_terms_teaching_interval",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(submission_start_date__isnull=True)
+                    | models.Q(submission_end_date__isnull=True)
+                    | models.Q(
+                        submission_end_date__gte=models.F("submission_start_date")
+                    )
+                ),
+                name="chk_academic_terms_submission_interval",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -36,16 +66,34 @@ class AcademicTerm(models.Model):
 
     @classmethod
     def current(cls) -> AcademicTerm | None:
-        """Semestre em operação: maior ``year``; dentro do ano, ``second`` > ``first``.
+        """Semestre vigente explícito (``is_current``) com fallback cronológico.
 
-        O ``Meta.ordering`` do modelo é ``["-year", "period"]``, então
-        ``objects.first()`` devolveria o **primeiro** semestre do ano mais
-        recente. Ordenar por ``-period`` corrige isso (``"second" > "first"``
-        lexicograficamente).
+        O fallback (maior ``year`` e, dentro do ano, ``second`` > ``first``)
+        mantém a operação caso nenhum período tenha sido marcado como vigente.
         """
-        return cls.objects.order_by("-year", "-period").first()
+        cached = cache.get(CURRENT_TERM_CACHE_KEY)
+        if cached is not None:
+            return cached
+        term = cls.objects.filter(is_current=True).first()
+        if term is None:
+            term = cls.objects.order_by("-year", "-period").first()
+        cache.set(CURRENT_TERM_CACHE_KEY, term, timeout=300)
+        return term
 
     @classmethod
     def latest(cls) -> AcademicTerm | None:
         """Sinônimo de :meth:`current`, usado como default do formulário."""
         return cls.current()
+
+    @classmethod
+    def set_current(cls, term: AcademicTerm) -> AcademicTerm:
+        """Marca ``term`` como vigente de forma atômica e invalida o cache."""
+        with transaction.atomic():
+            cls.objects.exclude(pk=term.pk).filter(is_current=True).update(
+                is_current=False, current_unique_lock=None
+            )
+            term.is_current = True
+            term.current_unique_lock = 1
+            term.save(update_fields=["is_current", "current_unique_lock", "updated_at"])
+        cache.delete(CURRENT_TERM_CACHE_KEY)
+        return term

@@ -179,7 +179,15 @@ class BankSlipPaymentService:
         with transaction.atomic():
             instrument.state = PaymentInstrument.State.PAID
             instrument.paid_at = now
-            instrument.save(update_fields=["state", "paid_at", "updated_at"])
+            instrument.active_unique_fee_token = None
+            instrument.save(
+                update_fields=[
+                    "state",
+                    "paid_at",
+                    "active_unique_fee_token",
+                    "updated_at",
+                ]
+            )
             slip.bank_status = BankSlipPaymentInstrument.BankStatus.PAID
             slip.paid_amount = slip.document_amount or instrument.amount
             slip.payment_date = now.date()
@@ -194,7 +202,12 @@ class BankSlipPaymentService:
             refresh_payment_state(application)
             advance_lifecycle_after_application_fee(application)
             application.save(
-                update_fields=["payment_state", "lifecycle_status", "updated_at"]
+                update_fields=[
+                    "payment_state",
+                    "lifecycle_status",
+                    "dataset_audit_state",
+                    "updated_at",
+                ]
             )
             record_application_event(
                 application=application,
@@ -212,7 +225,10 @@ class BankSlipPaymentService:
         application = instrument.fee_requirement.application
         with transaction.atomic():
             instrument.state = PaymentInstrument.State.REQUIRES_REVIEW
-            instrument.save(update_fields=["state", "updated_at"])
+            instrument.active_unique_fee_token = None
+            instrument.save(
+                update_fields=["state", "active_unique_fee_token", "updated_at"]
+            )
             slip.bank_status = BankSlipPaymentInstrument.BankStatus.VERIFY
             slip.save(update_fields=["bank_status", "updated_at"])
             record_application_event(
@@ -227,7 +243,10 @@ class BankSlipPaymentService:
         with transaction.atomic():
             if instrument.state == PaymentInstrument.State.ACTIVE:
                 instrument.state = PaymentInstrument.State.CANCELED
-                instrument.save(update_fields=["state", "updated_at"])
+                instrument.active_unique_fee_token = None
+                instrument.save(
+                    update_fields=["state", "active_unique_fee_token", "updated_at"]
+                )
             slip.bank_status = BankSlipPaymentInstrument.BankStatus.CANCELED
             slip.cancellation_date = timezone.now().date()
             slip.save(update_fields=["bank_status", "cancellation_date", "updated_at"])
@@ -241,7 +260,10 @@ class BankSlipPaymentService:
         with transaction.atomic():
             if instrument.state == PaymentInstrument.State.ACTIVE:
                 instrument.state = PaymentInstrument.State.CANCELED
-                instrument.save(update_fields=["state", "updated_at"])
+                instrument.active_unique_fee_token = None
+                instrument.save(
+                    update_fields=["state", "active_unique_fee_token", "updated_at"]
+                )
             slip.bank_status = BankSlipPaymentInstrument.BankStatus.CANCELED
             slip.cancellation_date = timezone.now().date()
             slip.save(update_fields=["bank_status", "cancellation_date", "updated_at"])

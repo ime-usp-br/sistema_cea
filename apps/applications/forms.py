@@ -179,6 +179,10 @@ class ApplicationForm(forms.Form):
     )
     has_whatsapp = forms.BooleanField(required=False, label="WhatsApp")
     tax_id = forms.CharField(max_length=20, required=False, label="CPF/CNPJ")
+    is_foreigner_without_cpf = forms.BooleanField(
+        required=False,
+        label="Sou estrangeiro(a) e não possuo CPF brasileiro",
+    )
     # Paridade com o legado (StoreApplicationRequest::institution => required):
     # a origem institucional é essencial para métricas e relatórios do CEA.
     institution_name = forms.CharField(
@@ -245,8 +249,9 @@ class ApplicationForm(forms.Form):
         label="Tipo da Conta",
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.user = user
         self.label_suffix = ""
         if not self.is_bound:
             latest_term = AcademicTerm.current()
@@ -371,6 +376,19 @@ class ApplicationForm(forms.Form):
                 "A autorização de uso dos dados é obrigatória.",
             )
 
+        owner = getattr(self, "user", None)
+        if (
+            owner is not None
+            and getattr(owner, "codpes", None) is None
+            and not cleaned_data.get("tax_id")
+            and not cleaned_data.get("is_foreigner_without_cpf")
+        ):
+            self.add_error(
+                "tax_id",
+                "Informe o CPF/CNPJ ou marque 'Sou estrangeiro(a) e não possuo "
+                "CPF brasileiro'.",
+            )
+
         by_category: dict[str, list] = {}
         for option in catalog_options:
             by_category.setdefault(option.category, []).append(option)
@@ -401,21 +419,33 @@ class ApplicationForm(forms.Form):
                         field_name,
                         "Este campo é obrigatório para inscrições de Projeto.",
                     )
-            term = cleaned_data.get("term")
-            if term is not None:
-                today = timezone.localdate()
-                if term.submission_start_date and today < term.submission_start_date:
-                    self.add_error(
-                        "term",
-                        "O período de inscrição para Projetos ainda não começou "
-                        "(inscrição fora do período).",
-                    )
-                if term.submission_end_date and today > term.submission_end_date:
-                    self.add_error(
-                        "term",
-                        "O período de inscrição para Projetos já foi encerrado "
-                        "(inscrição fora do período).",
-                    )
+            term = AcademicTerm.current()
+            today = timezone.localdate()
+            if term is None:
+                self.add_error(
+                    "term",
+                    "Nenhum semestre vigente cadastrado para receber inscrições.",
+                )
+            elif (
+                term.submission_start_date is None
+                or term.submission_end_date is None
+            ):
+                self.add_error(
+                    "term",
+                    "A janela de inscrição do semestre vigente não está "
+                    "configurada (datas inicial e final são obrigatórias).",
+                )
+            elif not (
+                term.submission_start_date
+                <= today
+                <= term.submission_end_date
+            ):
+                self.add_error(
+                    "term",
+                    "A inscrição está fora do período de inscrições de Projetos "
+                    f"({term.submission_start_date:%d/%m/%Y} a "
+                    f"{term.submission_end_date:%d/%m/%Y}).",
+                )
 
         purposes = {
             option.code for option in catalog_options if option.category == CatalogOption.Category.PROJECT_PURPOSE

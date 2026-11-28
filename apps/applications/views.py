@@ -42,12 +42,10 @@ class CreateApplicationView(LoginRequiredMixin, FormView):
     def _project_submission_open(term: AcademicTerm | None) -> bool:
         if term is None:
             return False
-        today = timezone.localdate()
-        if term.submission_start_date and today < term.submission_start_date:
+        if term.submission_start_date is None or term.submission_end_date is None:
             return False
-        return not (
-            term.submission_end_date and today > term.submission_end_date
-        )
+        today = timezone.localdate()
+        return term.submission_start_date <= today <= term.submission_end_date
 
     @staticmethod
     def _project_submission_message(term: AcademicTerm | None) -> str:
@@ -74,11 +72,16 @@ class CreateApplicationView(LoginRequiredMixin, FormView):
         )
         return context
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["user"] = self.request.user
+        return kwargs
+
     def form_valid(self, form):
         service = ApplicationSubmissionService()
         owner = cast(User, self.request.user)
         application = service.create_application(
-            term=form.cleaned_data["term"],
+            term=AcademicTerm.current(),
             owner=owner,
             modality=form.cleaned_data["modality"],
             researcher_name=form.cleaned_data["researcher_name"],
@@ -100,6 +103,10 @@ class CreateApplicationView(LoginRequiredMixin, FormView):
             expected_support=form.cleaned_data.get("expected_support"),
             data_already_collected=form.cleaned_data.get("data_already_collected"),
             data_use_authorization_accepted=form.cleaned_data.get("data_use_authorization_accepted", False),
+            data_use_authorization_version="1.2",
+            is_foreigner_without_cpf=bool(
+                form.cleaned_data.get("is_foreigner_without_cpf")
+            ),
             mentor_declaration_accepted=form.cleaned_data.get("mentor_declaration_accepted", False),
             wants_refund_receipt=bool(form.cleaned_data.get("wants_refund_receipt")),
             refund_receipt_details=form.cleaned_data.get("refund_receipt_details"),

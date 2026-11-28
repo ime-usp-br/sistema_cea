@@ -6,7 +6,8 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from applications.models import ApplicationEvent, ServiceApplication
+from applications.events import record_application_event
+from applications.models import ServiceApplication
 
 from .models import (
     FeeRequirement,
@@ -50,24 +51,6 @@ def fee_status_label(fee: FeeRequirement) -> str:
     if instruments:
         return "Cancelado"
     return "Não Emitido"
-
-
-def record_application_event(
-    *,
-    application: ServiceApplication,
-    event_code: str,
-    actor: Any = None,
-    description: str | None = None,
-    metadata: dict[str, Any] | None = None,
-) -> ApplicationEvent:
-    """Registra um evento na trilha de auditoria da inscrição."""
-    return ApplicationEvent.objects.create(
-        application=application,
-        event_code=event_code,
-        actor=actor,
-        description=description,
-        metadata=metadata,
-    )
 
 
 def cancel_external_charge(instrument: PaymentInstrument) -> None:
@@ -156,6 +139,9 @@ def advance_lifecycle_after_application_fee(application: ServiceApplication) -> 
         else:
             application.lifecycle_status = (
                 ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION
+            )
+            application.dataset_audit_state = (
+                ServiceApplication.DatasetAuditState.AWAITING_SUBMISSION
             )
     else:
         pending_fees = [
@@ -351,7 +337,6 @@ class PaymentOrchestrationService:
             PaymentInstrument.State.CANCELED,
             PaymentInstrument.State.SUPERSEDED,
             PaymentInstrument.State.FAILED,
-            PaymentInstrument.State.CREATED,
             PaymentInstrument.State.REQUIRES_REVIEW,
         ]
         stale = fee_requirement.payment_instruments.filter(
@@ -422,15 +407,29 @@ class ManualPaymentService:
                 payment_instrument=instrument,
                 confirmed_by=confirmed_by,
                 confirmed_at=now,
+                received_amount=instrument.amount,
                 note=note,
             )
             instrument.state = PaymentInstrument.State.MANUAL_CONFIRMED
             instrument.paid_at = now
-            instrument.save(update_fields=["state", "paid_at", "updated_at"])
+            instrument.active_unique_fee_token = None
+            instrument.save(
+                update_fields=[
+                    "state",
+                    "paid_at",
+                    "active_unique_fee_token",
+                    "updated_at",
+                ]
+            )
             refresh_payment_state(application)
             advance_lifecycle_after_application_fee(application)
             application.save(
-                update_fields=["payment_state", "lifecycle_status", "updated_at"]
+                update_fields=[
+                    "payment_state",
+                    "lifecycle_status",
+                    "dataset_audit_state",
+                    "updated_at",
+                ]
             )
             record_application_event(
                 application=application,

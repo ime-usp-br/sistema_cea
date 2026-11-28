@@ -47,6 +47,20 @@ class FileAsset(models.Model):
                 condition=models.Q(size_bytes__gte=0) | models.Q(size_bytes__isnull=True),
                 name="chk_file_assets_size",
             ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    purpose__in=[
+                        "application_attachment",
+                        "dataset_submission",
+                        "payment_receipt",
+                        "pix_qrcode_image",
+                        "pix_pdf",
+                        "bank_slip_pdf",
+                        "document_export",
+                    ]
+                ),
+                name="chk_file_assets_purpose",
+            ),
         ]
 
     def __str__(self) -> str:

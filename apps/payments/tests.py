@@ -325,7 +325,10 @@ class PaymentScenarioTests(TestCase):
             fee_requirement=fee, method="pix", created_by=self.candidate
         )
         expired.state = PaymentInstrument.State.EXPIRED
-        expired.save(update_fields=["state", "updated_at"])
+        expired.active_unique_fee_token = None
+        expired.save(
+            update_fields=["state", "active_unique_fee_token", "updated_at"]
+        )
         new_pix = self.payment_service.create_payment_instrument(
             fee_requirement=fee, method="pix", created_by=self.candidate
         )

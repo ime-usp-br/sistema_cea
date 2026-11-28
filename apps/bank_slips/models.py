@@ -24,6 +24,7 @@ class BankSlipPaymentInstrument(models.Model):
     registration_date = models.DateField(null=True, blank=True)
     payment_date = models.DateField(null=True, blank=True)
     cancellation_date = models.DateField(null=True, blank=True)
+    external_cancel_pending = models.BooleanField(default=False)
     pdf_asset = models.ForeignKey(
         "files.FileAsset",
         on_delete=models.SET_NULL,
@@ -37,6 +38,12 @@ class BankSlipPaymentInstrument(models.Model):
     class Meta:
         db_table = "bank_slip_payment_instruments"
         ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(bank_status__in=["E", "P", "V", "C"]),
+                name="chk_bank_slips_bank_status",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"Boleto {self.bank_slip_reference}"

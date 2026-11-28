@@ -167,6 +167,7 @@ class Command(BaseCommand):
         if purge_protocols or options["purge_e2e_terms"]:
             from django.db import transaction
 
+            from applications.models import ApplicationEvent
             from audits.models import DatasetAuditResolution, DatasetAuditSubmission
             from meetings.models import ConsultationMeeting, ProjectScreening
             from payments.models import FeeRequirement, PaymentInstrument, RefundRequest
@@ -201,6 +202,9 @@ class Command(BaseCommand):
                     fee_requirement__application_id__in=application_ids
                 ).delete()
                 FeeRequirement.objects.filter(application_id__in=application_ids).delete()
+                ApplicationEvent.objects.filter(
+                    application_id__in=application_ids
+                ).delete()
                 applications.delete()
                 terms_count = 0
                 if not purge_protocols:

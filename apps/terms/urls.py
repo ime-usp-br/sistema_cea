@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     AcademicTermCreateView,
     AcademicTermListView,
+    AcademicTermSetCurrentView,
     AcademicTermUpdateView,
 )
 
@@ -15,5 +16,10 @@ urlpatterns = [
         "semestres/<int:pk>/editar/",
         AcademicTermUpdateView.as_view(),
         name="update",
+    ),
+    path(
+        "semestres/<int:pk>/vigente/",
+        AcademicTermSetCurrentView.as_view(),
+        name="set_current",
     ),
 ]

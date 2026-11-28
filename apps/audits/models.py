@@ -37,6 +37,9 @@ class DatasetAuditSubmission(models.Model):
     )
     external_url = models.CharField(max_length=2048, null=True, blank=True)
     external_link_declaration = models.BooleanField(default=False)
+    desidentification_declared = models.BooleanField(default=False)
+    is_current = models.BooleanField(default=False)
+    current_unique_lock = models.BigIntegerField(null=True, blank=True, unique=True)
     note = models.TextField(null=True, blank=True)
     state = models.CharField(max_length=30, choices=State.choices, default=State.SUBMITTED)
     submitted_at = models.DateTimeField(auto_now_add=True)
@@ -66,6 +69,35 @@ class DatasetAuditSubmission(models.Model):
                     )
                 ),
                 name="chk_audit_submissions_single_channel",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    state__in=[
+                        "submitted",
+                        "needs_correction",
+                        "approved",
+                        "rejected",
+                    ]
+                ),
+                name="chk_audit_submissions_state",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        is_current=True,
+                        current_unique_lock=models.F("application_id"),
+                    )
+                    | models.Q(
+                        is_current=False,
+                        current_unique_lock__isnull=True,
+                    )
+                ),
+                name="chk_audit_submissions_current_lock",
+            ),
+            models.UniqueConstraint(
+                fields=["application"],
+                condition=models.Q(is_current=True),
+                name="uq_audit_submissions_current_per_application",
             ),
         ]
 

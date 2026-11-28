@@ -1,5 +1,6 @@
 import hashlib
 import tempfile
+from datetime import date
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -37,7 +38,12 @@ class ApplicationScenarioTests(TestCase):
             email="candidate2@example.com",
             password="pass",
         )
-        self.term = AcademicTerm.objects.create(year=2026, period="first")
+        self.term = AcademicTerm.objects.create(
+            year=2026,
+            period="first",
+            submission_start_date=date(2020, 1, 1),
+            submission_end_date=date(2099, 12, 31),
+        )
 
     def login(self) -> None:
         self.client.force_login(self.user)
@@ -75,7 +81,7 @@ class ApplicationScenarioTests(TestCase):
             owner=None,
             protocol="123456789",
             modality="project",
-            lifecycle_status=ServiceApplication.LifecycleStatus.SUBMITTED,
+            lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
             origin=ServiceApplication.Origin.IMPORTED,
             researcher_name="Importado",
             contact_email="importado@example.com",

@@ -493,7 +493,7 @@ class AuditProjectJourneyTests(TestCase):
         application.refresh_from_db()
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.DATASET_REJECTED_PENDING_RESOLUTION,
+            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
         )
         submission.refresh_from_db()
         self.assertEqual(submission.state, "rejected")
