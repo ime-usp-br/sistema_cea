@@ -94,9 +94,9 @@ Todas as chaves existem em todos os ambientes; apenas os valores mudam.
 | `APP_URL` | não | `https://dev.<dominio>` | `https://homolog.<dominio>` | `https://<dominio>` | não | URL pública |
 | `TZ` | não | `America/Sao_Paulo` | idem | idem | não | Fuso |
 | `WEB_PORT` | não | `8000` | `8000` | `8000` | não | Porta interna |
-| `DB_CONNECTION` | não | `postgres` | `postgres` | `postgres` | não | `postgres`/`mysql` (PyMySQL) |
+| `DB_CONNECTION` | não | `mysql` | `mysql` | `mysql` | não | MariaDB (PyMySQL); PostgreSQL não suportado em homolog/prod |
 | `DB_HOST` | sim | `db-dev.<dominio>` | `db-homolog.<dominio>` | `db.<dominio>` | não | **Domínio**, não serviço |
-| `DB_PORT` | não | `5432` | `5432` | `5432` | não | `5432` (postgres) / `3306` (mysql) |
+| `DB_PORT` | não | `3306` | `3306` | `3306` | não | Porta do MariaDB 10.5.21 |
 | `DB_NAME` | sim | nome do projeto | idem | idem | não | Específico do projeto |
 | `DB_USER` | sim | usuário do projeto | idem | idem | não | Solicitar à infra |
 | `DB_PASSWORD` | sim | senha do ambiente | senha do ambiente | senha do ambiente | **sim** | Portainer |
@@ -115,14 +115,20 @@ Todas as chaves existem em todos os ambientes; apenas os valores mudam.
 | `MAIL_*` | depende | `MAIL_DRIVER=log` | SMTP real | SMTP real | **sim** | Notificações |
 | `PAYMENT_GATEWAY_FAKE` | não | `false` | `false` | `false` | não | Só teste |
 
-### MySQL/MariaDB
+### MariaDB 10.5.21
 
+- **SGBD oficial:** MariaDB 10.5.21 em dev, testes, E2E, CI, homologação e
+  produção (ver `docs/adr/ADR-001-mariadb-10-5-e-django-5-2-lts.md`).
 - `DB_CONNECTION=mysql` (ou `mariadb`) usa **PyMySQL**, driver puro-Python já
-  incluído na imagem de runtime; não é preciso instalar `mysqlclient` nem
-  cliente MySQL no sistema.
-- `postgres` continua sendo o padrão recomendado e usa `psycopg`.
-- Ajuste `DB_PORT` (ex.: `3306` ou a porta publicada do banco) e informe
-  `DB_NAME`/`DB_USER`/`DB_PASSWORD` do schema do projeto.
+  incluído na imagem de runtime; não é preciso instalar `mysqlclient`.
+- A imagem de runtime inclui `mariadb-client` para `mysqldump`/`mysql`
+  (backup e restore). PostgreSQL foi removido das stacks, do CI e das
+  dependências.
+- Ajuste `DB_PORT` (padrão `3306`) e informe `DB_NAME`/`DB_USER`/`DB_PASSWORD`
+  do schema do projeto.
+- **Risco aceito (EOL):** o MariaDB 10.5 está em fim de vida upstream; a
+  permanência é uma restrição institucional do IME-USP. O upgrade de major exige
+  novo ADR, ensaio de cutover e revalidação de todas as constraints.
 
 Segredos ficam no Portainer por enquanto. A estrutura permite migrar para um
 secret manager no futuro sem renomear variáveis.
@@ -269,9 +275,9 @@ Scripts: [`scripts/backup-db.sh`](../../scripts/backup-db.sh) e
 [`scripts/restore-db.sh`](../../scripts/restore-db.sh).
 
 - Funcionam contra o banco externo por domínio, no host ou dentro do container
-  (desde que `pg_dump`/`psql` ou `mysqldump`/`mysql` estejam disponíveis; a
-  imagem de runtime inclui `postgresql-client`).
-- Senha por `PGPASSWORD`/`MYSQL_PWD`, nunca em argumento de linha de comando.
+  (desde que `mysqldump`/`mysql` estejam disponíveis; a imagem de runtime inclui
+  `mariadb-client`).
+- Senha por `MYSQL_PWD`, nunca em argumento de linha de comando.
 - Backup: `<PROJECT_NAME>-<APP_ENV>-<DB_NAME>-YYYYmmdd-HHMMSS.sql.gz` +
   `.sha256`, em `BACKUP_DIR` (volume `backups`), com retenção por
   `BACKUP_RETENTION_DAYS`.
@@ -362,9 +368,9 @@ Stacks de teste:
 | Healthcheck `unhealthy` | app não iniciou (migração/erro) | `make logs`; verificar migrations/credenciais |
 | `CSRF verification failed` | origem HTTPS fora de `CSRF_TRUSTED_ORIGINS` | Ajustar a variável |
 | `DEBUG=true` recusado em prod | guard do settings | Definir `DEBUG=false` e `DJANGO_ENV=production` |
-| Backup falha com `pg_dump não encontrado` | rodando fora da imagem sem cliente | Rodar via `make backup-db` (container) |
+| Backup falha com `mysqldump não encontrado` | rodando fora da imagem sem cliente | Rodar via `make backup-db` (container) |
 | `prod-check` acusa bind/porta | overlay local aplicado | Usar apenas `docker-compose.yml` |
-| `Error loading MySQLdb module` | imagem sem driver MySQL | Use a imagem deste repositório (inclui PyMySQL) ou mantenha `DB_CONNECTION=postgres` |
+| `Error loading MySQLdb module` | imagem sem driver MySQL | Use a imagem deste repositório (inclui PyMySQL) |
 
 ---
 

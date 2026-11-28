@@ -99,6 +99,14 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-BSL-019 | `apps/bank_slips/tests.py` | `test_obter_detalhe_retorna_pares_chave_valor` |
 | TST-BSL-020 | `apps/bank_slips/tests.py` | `test_fake_gateway_cobre_emissao_status_pdf_cancelamento_e_detalhe` |
 | TST-BSL-021 | `apps/bank_slips/tests.py` | `test_gateway_real_e_padrao_sem_modo_simulado` |
+| TST-DB-001 | `apps/base/test_settings_db.py` | `test_TST_DB_001_prod_sem_banco_nao_cai_em_sqlite` |
+| TST-DB-002 | `apps/base/test_settings_db.py` | `test_TST_DB_002_prod_com_postgres_falha_no_boot` |
+| TST-DB-003 | `apps/base/test_settings_db.py` | `test_TST_DB_003_homolog_com_postgres_falha_no_boot` |
+| TST-DB-004 | `apps/base/test_settings_db.py` | `test_TST_DB_004_prod_com_mariadb_inicia` |
+| TST-DB-005 | `apps/base/test_settings_db.py` | `test_TST_DB_005_pytest_sem_banco_falha` |
+| TST-DB-006 | `apps/base/test_settings_db.py` | `test_TST_DB_006_dev_pode_usar_sqlite` |
+| TST-DB-007 | `apps/base/test_settings_db.py` | `test_TST_DB_007_mariadb_recebe_options_canonicas` |
+| TST-DB-008 | `apps/base/test_settings_db.py` | `test_TST_DB_008_backup_e_restore_contra_mariadb` |
 | TST-DOC-001 | `apps/documents/tests.py` | `test_render_application_full_pdf_generates_bytes` |
 | TST-DOC-002 | `apps/documents/tests.py` | `test_render_payment_receipt_pdf_generates_bytes` |
 | TST-DOC-003 | `apps/documents/tests.py` | `test_render_screening_summary_pdf_generates_bytes` |

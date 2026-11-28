@@ -178,7 +178,7 @@ _db_url = env('DATABASE_URL', default='').strip()
 if not _db_url:
     _db_host = env('DB_HOST', default='').strip()
     if _db_host:
-        _db_connection = env('DB_CONNECTION', default='postgres').strip().lower()
+        _db_connection = env('DB_CONNECTION', default='mysql').strip().lower()
         if _db_connection in {'postgres', 'postgresql'}:
             _db_scheme = 'postgresql'
             _default_port = 5432
@@ -187,7 +187,7 @@ if not _db_url:
             _default_port = 3306
         else:
             raise ImproperlyConfigured(
-                'DB_CONNECTION deve ser postgres/postgresql ou mysql/mariadb.'
+                'DB_CONNECTION deve ser mysql/mariadb (padrão) ou postgres/postgresql.'
             )
         _db_port = env('DB_PORT', default=str(_default_port)).strip()
         _db_name = env('DB_NAME', default='').strip()
@@ -204,6 +204,36 @@ if not _db_url:
     else:
         _db_url = 'sqlite:///db.sqlite3'
 
+_db_is_sqlite = _db_url.startswith('sqlite')
+# ``PYTEST_CURRENT_TEST`` só existe durante a execução de um teste; no boot
+# dos settings o pytest ainda não o definiu. Detectamos o runner também pelo
+# argv para nunca deixar a suíte cair silenciosamente em SQLite.
+_running_pytest = (
+    'pytest' in sys.argv[0]
+    or 'pytest' in sys.argv
+    or bool(os.environ.get('PYTEST_CURRENT_TEST'))
+)
+
+if APP_ENV in {'homolog', 'prod'}:
+    # MariaDB 10.5.21 é o SGBD oficial do projeto. Em homologação/produção é
+    # proibido cair em SQLite ou usar PostgreSQL: falha cedo e alto.
+    if _db_is_sqlite:
+        raise ImproperlyConfigured(
+            'APP_ENV=homolog/prod exige DB_HOST/DATABASE_URL apontando para o '
+            'MariaDB; fallback para SQLite é proibido.'
+        )
+    if not _db_url.startswith('mysql://'):
+        raise ImproperlyConfigured(
+            'APP_ENV=homolog/prod exige DB_CONNECTION=mysql (MariaDB 10.5.21); '
+            'PostgreSQL não é mais suportado.'
+        )
+
+if _running_pytest and _db_is_sqlite:
+    raise ImproperlyConfigured(
+        'A suíte de testes deve rodar sobre MariaDB 10.5.21. Defina DB_HOST/'
+        'DB_NAME/DB_USER (ou DATABASE_URL) com DB_CONNECTION=mysql.'
+    )
+
 if _db_url.startswith('mysql://'):
     # PyMySQL é o driver puro-Python para MySQL/MariaDB: a imagem de runtime
     # não traz mysqlclient. O shim expõe PyMySQL como MySQLdb, que é o módulo
@@ -215,6 +245,25 @@ if _db_url.startswith('mysql://'):
 DATABASES = {
     'default': env.db_url_config(_db_url),
 }
+
+if DATABASES['default']['ENGINE'] == 'django.db.backends.mysql':
+    # Opções canônicas do MariaDB 10.5.21: modo estrito (nunca trunca valores),
+    # charset utf8mb4 e timeouts explícitos de conexão/leitura.
+    DATABASES['default'].setdefault('OPTIONS', {})
+    DATABASES['default']['OPTIONS'].update(
+        {
+            'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
+            'charset': 'utf8mb4',
+            'connect_timeout': env.int('DB_CONNECT_TIMEOUT', default=10),
+            'read_timeout': env.int('DB_READ_TIMEOUT', default=30),
+            'write_timeout': env.int('DB_WRITE_TIMEOUT', default=30),
+        }
+    )
+
+# Reaproveita conexões saudáveis por 60s (reduz handshake em picos) e valida
+# a conexão antes de reutilizar.
+DATABASES['default']['CONN_MAX_AGE'] = env.int('DB_CONN_MAX_AGE', default=60)
+DATABASES['default']['CONN_HEALTH_CHECKS'] = True
 
 AUTH_USER_MODEL = 'users.User'
 

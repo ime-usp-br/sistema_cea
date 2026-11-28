@@ -38,7 +38,7 @@ Apesar de o esquema estar documentado com comandos SQL para fins de clareza conc
 
 | Item | Convenção (Documentação / SQL) | Tradução Padrão (Django ORM) |
 |---|---|---|
-| SGBD | PostgreSQL | Base configurada no `settings.py` |
+| SGBD | MariaDB 10.5.21 | SGBD oficial (ver `docs/adr/ADR-001-*.md`); `utf8mb4`/`utf8mb4_unicode_ci` |
 | Nomenclatura | `snake_case` com nomes exatos | Exige uso de `db_table = 'nome_da_tabela'` na classe `Meta` |
 | Chaves primárias | `BIGSERIAL` ou `UUID` | `BigAutoField(primary_key=True)` ou `UUIDField` |
 | Chaves estrangeiras | `BIGINT` ou `UUID` | `models.ForeignKey(..., on_delete=...)` |
@@ -47,7 +47,7 @@ Apesar de o esquema estar documentado com comandos SQL para fins de clareza conc
 | Dinheiro | `DECIMAL(10,2)` | `models.DecimalField(max_digits=10, decimal_places=2)` |
 | Booleanos | `BOOLEAN` | `models.BooleanField()` |
 | Textos longos | `TEXT` | `models.TextField()` |
-| Metadados estruturados| `JSONB` | `models.JSONField()` |
+| Metadados estruturados| `JSON` (`LONGTEXT`) | `models.JSONField()` |
 | Timestamp criação | `DEFAULT CURRENT_TIMESTAMP` | `auto_now_add=True` |
 | Timestamp atualização| Manipulado pelo framework | `auto_now=True` |
 | Exclusão lógica | `soft_deleted_at` | `models.DateTimeField(null=True, blank=True)` |
@@ -658,6 +658,6 @@ CREATE TABLE legacy_ownership_claims (
 
 Reitera-se que o Django é a fonte da verdade na aplicação. O Agente e o Desenvolvedor devem focar em usar os utilitários de ORM do Python:
 
-- Use `JSONField` nativo do Django para representar JSONB do Postgres.
+- Use `JSONField` nativo do Django (no MariaDB 10.5 é armazenado como `LONGTEXT` com validação JSON).
 - A consistência e equação de taxas (ex: `amount = base_amount + adjustment_amount`) deve ser garantida dentro da classe do Serviço em Python (ex: `FeeCalculationService`), ou sobrescrevendo o método `save()` do Model.
 - Exclusões de Inscrições devem atualizar o campo `soft_deleted_at` com `timezone.now()`, nunca chamando um drop físico da linha.

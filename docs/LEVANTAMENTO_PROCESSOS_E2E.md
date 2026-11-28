@@ -1,5 +1,11 @@
 # Levantamento de Processos — Legado (Laravel) × Novo (Django) — base para testes E2E
 
+> **Documento Histórico / Arquivado.** Este levantamento foi produzido antes da
+> auditoria normativa v1.2 e está **substituído** pela especificação normativa
+> pós-auditoria (`regras-normativas.md`, `registro-de-decisoes.md`,
+> `auditoria-especificacao-normativa.md` e `docs/IMPLEMENTATION_PLAN_2.md`).
+> Mantido apenas como registro de contexto; **não é fonte de verdade**.
+
 **Objetivo:** mapear todos os **processos/jornadas** (etapas pelas quais os usuários passam) para
 servir de base à criação dos testes E2E de navegador (happy paths e problemas óbvios).
 O foco é **fluxo de ponta a ponta**, diferente do `docs/LEVANTAMENTO_LEGADO_VS_NOVO.md`, que é

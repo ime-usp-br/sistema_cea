@@ -1,5 +1,11 @@
 # Levantamento — Sistema Legado (Laravel) × Sistema Novo (Django)
 
+> **Documento Histórico / Arquivado.** Este levantamento foi produzido antes da
+> auditoria normativa v1.2 e está **substituído** pela especificação normativa
+> pós-auditoria (`regras-normativas.md`, `registro-de-decisoes.md`,
+> `auditoria-especificacao-normativa.md` e `docs/IMPLEMENTATION_PLAN_2.md`).
+> Mantido apenas como registro de contexto; **não é fonte de verdade**.
+
 **Objetivo:** mapear como as informações são apresentadas no sistema legado e o que precisa ser
 alinhado no sistema novo para que a **Secretaria** opere sem trocar de "mapa mental". O foco é
 **apresentação/estrutura de informação** (telas, colunas, rótulos, ações, navegação), não CSS.
