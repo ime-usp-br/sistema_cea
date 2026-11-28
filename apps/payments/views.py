@@ -242,11 +242,16 @@ class RefundRequestCreateView(LoginRequiredMixin, View):
 
 
 class RefundActionView(RoleRequiredMixin, View):
-    """Secretaria aprova ou executa um reembolso."""
+    """Secretaria aprova ou executa um reembolso (somente POST + CSRF)."""
 
     allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
 
     def get(self, request, refund_id: int, action: str):
+        from django.http import HttpResponseNotAllowed
+
+        return HttpResponseNotAllowed(["POST"])
+
+    def post(self, request, refund_id: int, action: str):
         refund = get_object_or_404(RefundRequest, pk=refund_id)
         user = cast(User, request.user)
         if action == "approve":
@@ -318,13 +323,13 @@ class PendingPaymentsListView(RoleRequiredMixin, View):
 class SimulatePaymentView(LoginRequiredMixin, View):
     """Confirma um pagamento localmente em desenvolvimento (T6/E2E).
 
-    Só existe com ``DEBUG=True``; permite fechar o fluxo no navegador sem
+    Só existe com ``ALLOW_PAYMENT_SIMULATION=True``; permite fechar o fluxo no navegador sem
     depender do webhook de retorno da USP. A geração continua no gateway dev
     real — apenas a confirmação é simulada.
     """
 
     def post(self, request, instrument_id: int):
-        if not settings.DEBUG:
+        if not getattr(settings, "ALLOW_PAYMENT_SIMULATION", False):
             raise Http404("Simulação de pagamento indisponível.")
         instrument = get_object_or_404(
             PaymentInstrument.objects.select_related("fee_requirement__application"),

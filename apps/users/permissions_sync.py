@@ -9,8 +9,9 @@ from terms.models import AcademicTerm
 
 from .models import User
 
-# Grupo virtual que concede à Secretaria o acesso restrito ao admin (paridade
-# com o legado, onde a equipe opera semestres e modelos de e-mail).
+# Grupo restrito de admin mantido apenas para compatibilidade histórica. A
+# Secretaria NÃO pertence mais a ele nem tem ``is_staff`` (RN-002/RN-013):
+# a operação de semestres e templates acontece nas telas próprias do sistema.
 SECRETARIAT_ADMIN_GROUP = "Secretaria (admin restrito)"
 
 SECRETARIAT_MODEL_ACTIONS: dict[type[DjangoModel], tuple[str, ...]] = {
@@ -20,15 +21,16 @@ SECRETARIAT_MODEL_ACTIONS: dict[type[DjangoModel], tuple[str, ...]] = {
 
 
 def ensure_secretariat_admin_permissions() -> dict[str, list[str]]:
-    """Sincroniza (idempotente) permissões de admin para Secretaria/Admin.
+    """Sincroniza (idempotente) o acesso administrativo do sistema.
 
-    - Garante ``is_staff=True`` para toda a Secretaria e Administradores;
-    - Cria/atualiza o grupo *Secretaria (admin restrito)* com permissões
-      limitadas a ``academic_terms`` (view/add/change) e
-      ``notification_templates`` (view/change);
-    - Associa todos os usuários com papel ``secretariat`` ao grupo.
+    Política vigente (RN-002/RN-013):
 
-    Retorna um resumo para diagnóstico (listas de codenames e usuários).
+    - somente Administradores têm ``is_staff=True``;
+    - a Secretaria tem ``is_staff=False`` e é removida do grupo restrito;
+    - o grupo restrito continua existindo (vazio de Secretaria) para permitir
+      concessões pontuais futuras via administrador.
+
+    Retorna um resumo para diagnóstico.
     """
     group, _ = Group.objects.get_or_create(name=SECRETARIAT_ADMIN_GROUP)
 
@@ -47,12 +49,10 @@ def ensure_secretariat_admin_permissions() -> dict[str, list[str]]:
             applied.append(codename)
     group.permissions.set(permissions)
 
-    staff_users = User.objects.filter(
-        role__in=[User.Role.SECRETARIAT, User.Role.ADMINISTRATOR]
-    )
-    staff_users.update(is_staff=True)
+    User.objects.filter(role=User.Role.ADMINISTRATOR).update(is_staff=True)
+    User.objects.filter(role=User.Role.SECRETARIAT).update(is_staff=False)
 
     for user in User.objects.filter(role=User.Role.SECRETARIAT):
-        user.groups.add(group)
+        user.groups.remove(group)
 
     return {"codenames": applied}

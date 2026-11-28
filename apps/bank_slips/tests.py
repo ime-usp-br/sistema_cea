@@ -341,7 +341,7 @@ class BankSlipScenarioTests(TestCase):
     def test_TS_BSL_010_simulacao_apenas_em_dev(self) -> None:
         application = self.create_consultation()
         slip = self.generate_slip(application)
-        with override_settings(DEBUG=False), self.assertRaises(BankSlipDomainError):
+        with override_settings(ALLOW_PAYMENT_SIMULATION=False), self.assertRaises(BankSlipDomainError):
             self.service.simulate_payment(slip)
         with override_settings(DEBUG=True):
             self.service.simulate_payment(slip)

@@ -52,6 +52,7 @@
     </div>
 </div>
 
+{% if can_view_financial %}
 {% if application.wants_refund_receipt %}
 <h2>Recibo para Reembolso</h2>
 <div class="field"><span class="lbl">Dados que devem constar no recibo:</span> <div class="val">{{ application.refund_receipt_details|default:"—" }}</div></div>
@@ -62,6 +63,7 @@
 <div class="field"><span class="lbl">Número da Agência:</span> <span class="val">{{ application.refund_branch_number|default:"—" }}</span></div>
 <div class="field"><span class="lbl">Número da Conta:</span> <span class="val">{{ application.refund_bank_account_number|default:"—" }}</span></div>
 <div class="field"><span class="lbl">Tipo da Conta:</span> <span class="val">{{ application.get_refund_bank_account_type_display|default:"—" }}</span></div>
+{% endif %}
 {% endif %}
 </body>
 </html>

@@ -4,6 +4,8 @@ from typing import Any
 
 from django.core.management.base import BaseCommand
 
+from base.env_guards import require_dev_or_test_env
+
 
 class Command(BaseCommand):
     help = (
@@ -25,6 +27,7 @@ class Command(BaseCommand):
     E2E_ADMIN_EMAIL = "e2e_admin@example.com"
 
     def handle(self, *args: Any, **options: Any) -> None:
+        require_dev_or_test_env("seed_e2e")
         from applications.models import CatalogOption
         from terms.models import AcademicTerm
         from users.models import User

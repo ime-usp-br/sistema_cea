@@ -16,10 +16,13 @@ class DocumentRenderingService:
     PDF mock em bytes para não quebrar o fluxo (TS-NFR-004/005).
     """
 
-    def render_application_full_pdf(self, application: ServiceApplication) -> bytes:
+    def render_application_full_pdf(
+        self, application: ServiceApplication, can_view_financial: bool = True
+    ) -> bytes:
         context: dict[str, Any] = {
             "application": application,
             "protocol": application.protocol,
+            "can_view_financial": can_view_financial,
         }
         return self.render_pdf("documents/application_full_pdf.html", context)
 

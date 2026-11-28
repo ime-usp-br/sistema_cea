@@ -13,6 +13,8 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -55,6 +57,10 @@ class EmailVerificationService:
 
     def build_verification_url(self, raw_token: str, request: Any = None) -> str:
         path = reverse("users:verify_email", args=[raw_token])
+        base = (getattr(settings, "APP_URL", "") or "").strip().rstrip("/")
+        if base:
+            # Link canônico: nunca deriva do Host header (anti-poisoning).
+            return f"{base}{path}"
         if request is not None:
             return request.build_absolute_uri(path)
         return path
@@ -122,6 +128,13 @@ class RegistrationService:
         email = email.strip().lower()
         if User.objects.filter(email__iexact=email).exists():
             raise RegistrationError("Já existe uma conta com este e-mail.")
+        try:
+            validate_password(
+                password,
+                user=User(username=email, email=email, full_name=full_name.strip()),
+            )
+        except DjangoValidationError as exc:
+            raise RegistrationError(" ".join(exc.messages)) from exc
         try:
             with transaction.atomic():
                 user = User(

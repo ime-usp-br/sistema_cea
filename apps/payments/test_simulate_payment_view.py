@@ -21,7 +21,11 @@ PIX_RESULT = {
 }
 
 
-@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="cea-sim-media-"), DEBUG=True)
+@override_settings(
+    MEDIA_ROOT=tempfile.mkdtemp(prefix="cea-sim-media-"),
+    DEBUG=True,
+    ALLOW_PAYMENT_SIMULATION=True,
+)
 class SimulatePaymentViewTests(TestCase):
     def setUp(self) -> None:
         self.candidate = User.objects.create_user(
@@ -74,7 +78,7 @@ class SimulatePaymentViewTests(TestCase):
             ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_SCHEDULING,
         )
 
-    @override_settings(DEBUG=False)
+    @override_settings(ALLOW_PAYMENT_SIMULATION=False)
     def test_TS_PAY_013_rota_indisponivel_sem_debug(self) -> None:
         instrument = self._create_pix()
         self.client.force_login(self.candidate)

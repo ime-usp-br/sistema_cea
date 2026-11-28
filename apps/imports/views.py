@@ -1,11 +1,11 @@
 from typing import Any, cast
 
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
 
+from users.mixins import RoleRequiredMixin
 from users.models import User
 
 from .forms import ClaimConfirmForm, ClaimRequestForm, ManualApprovalForm
@@ -13,20 +13,6 @@ from .models import LegacyOwnershipClaim
 from .services import LegacyClaimError, LegacyClaimService
 
 _service = LegacyClaimService()
-
-
-class RoleRequiredMixin(LoginRequiredMixin):
-    """Exige que o usuário autenticado possua um dos papéis listados."""
-
-    allowed_roles: frozenset[str] = frozenset()
-
-    def dispatch(self, request, *args, **kwargs):
-        user = cast(User, request.user)
-        if not user.is_authenticated:
-            return self.handle_no_permission()
-        if user.role not in self.allowed_roles and not user.is_superuser:
-            raise PermissionDenied("Você não tem permissão para acessar esta área.")
-        return super().dispatch(request, *args, **kwargs)
 
 
 class ClaimRequestView(LoginRequiredMixin, View):

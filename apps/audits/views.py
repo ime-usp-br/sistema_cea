@@ -5,7 +5,6 @@ from typing import Any, cast
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import PermissionDenied
 from django.core.files.storage import default_storage
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,6 +12,7 @@ from django.views import View
 
 from applications.models import ServiceApplication
 from terms.models import AcademicTerm
+from users.mixins import RoleRequiredMixin
 from users.models import User
 
 from .forms import DatasetResolutionForm, DatasetReviewForm, DatasetSubmissionForm
@@ -21,20 +21,6 @@ from .services import DatasetAuditService
 
 logger = logging.getLogger(__name__)
 _service = DatasetAuditService()
-
-
-class RoleRequiredMixin(LoginRequiredMixin):
-    """Exige que o usuário autenticado possua um dos papéis listados."""
-
-    allowed_roles: frozenset[str] = frozenset()
-
-    def dispatch(self, request, *args, **kwargs):
-        user = cast(User, request.user)
-        if not user.is_authenticated:
-            return self.handle_no_permission()
-        if user.role not in self.allowed_roles and not user.is_superuser:
-            raise PermissionDenied("Você não tem permissão para acessar esta área.")
-        return super().dispatch(request, *args, **kwargs)
 
 
 class DatasetSubmitView(LoginRequiredMixin, View):

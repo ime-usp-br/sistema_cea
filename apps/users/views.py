@@ -54,7 +54,8 @@ class CandidateSignupView(View):
         except RegistrationError as exc:
             form.add_error(None, str(exc))
             return render(request, self.template_name, {"form": form}, status=400)
-        return redirect(f"{reverse('users:signup_done')}?email={user.email}")
+        request.session["signup_email"] = user.email
+        return redirect(reverse("users:signup_done"))
 
 
 class SignupDoneView(View):
@@ -63,11 +64,10 @@ class SignupDoneView(View):
     template_name = "users/signup_done.html"
 
     def get(self, request):
-        return render(
-            request,
-            self.template_name,
-            {"email": request.GET.get("email", "")},
+        email = request.session.pop("signup_email", "") or request.GET.get(
+            "email", ""
         )
+        return render(request, self.template_name, {"email": email})
 
 
 class VerifyEmailView(View):

@@ -313,7 +313,7 @@ class BankSlipPaymentService:
 
     def simulate_payment(self, slip: BankSlipPaymentInstrument) -> None:
         """Simula o pagamento de um boleto em desenvolvimento (TS-BSL-010)."""
-        if not settings.DEBUG:
+        if not getattr(settings, "ALLOW_PAYMENT_SIMULATION", False):
             raise BankSlipDomainError(
                 "Simulação de pagamento só é permitida em desenvolvimento."
             )

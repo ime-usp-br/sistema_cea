@@ -324,7 +324,7 @@ class PixScenarioTests(TestCase):
     def test_TS_PIX_010_simulacao_apenas_em_dev(self) -> None:
         application = self.create_consultation()
         pix = self.generate_pix(application)
-        with override_settings(DEBUG=False), self.assertRaises(PixPaymentDomainError):
+        with override_settings(ALLOW_PAYMENT_SIMULATION=False), self.assertRaises(PixPaymentDomainError):
             self.service.simulate_payment(pix)
         with override_settings(DEBUG=True):
             self.service.simulate_payment(pix)

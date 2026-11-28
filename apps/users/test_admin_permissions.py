@@ -41,20 +41,24 @@ class SecretariatAdminPermissionsTests(TestCase):
     def _login(self, user: User) -> None:
         self.client.force_login(user)
 
-    # TS-SEC-008 — Secretaria acessa apenas Semestres e E-mails no admin
+    # TS-SEC-008 — Secretaria não tem mais acesso ao Django Admin
     def test_TS_SEC_008_secretaria_acessa_semestres_e_emails(self) -> None:
         self._login(self.secretariat)
         self.secretariat.refresh_from_db()
-        self.assertTrue(self.secretariat.is_staff)
-        self.assertTrue(self.secretariat.has_perm("terms.view_academicterm"))
+        self.assertFalse(self.secretariat.is_staff)
+        self.assertFalse(
+            self.secretariat.groups.filter(
+                name="Secretaria (admin restrito)"
+            ).exists()
+        )
         terms_response = self.client.get(
             reverse("admin:terms_academicterm_changelist")
         )
-        self.assertEqual(terms_response.status_code, 200, terms_response.headers)
+        self.assertNotEqual(terms_response.status_code, 200)
         templates_response = self.client.get(
             reverse("admin:notifications_notificationtemplate_changelist")
         )
-        self.assertEqual(templates_response.status_code, 200)
+        self.assertNotEqual(templates_response.status_code, 200)
 
     # TS-SEC-008 — Secretaria não gerencia usuários (sem add/change)
     def test_TS_SEC_008_secretaria_nao_acessa_usuarios(self) -> None:

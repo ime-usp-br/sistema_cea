@@ -101,11 +101,18 @@ class DatabaseSettingsBootTests(SimpleTestCase):
             {
                 "APP_ENV": "prod",
                 "DJANGO_ENV": "production",
+                "DEBUG": "False",
+                "SECRET_KEY": "chave-de-producao-suficientemente-longa-1234567890",
+                "ALLOWED_HOSTS": "cea.example.org",
                 "DB_HOST": "db.example.org",
                 "DB_CONNECTION": "mysql",
                 "DB_NAME": "cea",
                 "DB_USER": "cea",
                 "DB_PASSWORD": "cea",
+                "PIX_WEBHOOK_TOKEN": "token-webhook-producao-1234567890",
+                "PIX_BASE_URL": "https://uspdigital.usp.br/wspix/api",
+                "BANK_SLIP_WSDL_URL": "https://uspdigital.usp.br/wsboleto/wsdl/boleto.wsdl",
+                "MAIL_DRIVER": "smtp",
             }
         )
         self.assertEqual(result.returncode, 0, result.stderr)

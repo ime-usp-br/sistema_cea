@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from base.admin import ImmutableBusinessAdmin
+
 from .models import (
     DatasetAuditResolution,
     DatasetAuditReview,
@@ -20,7 +22,7 @@ class DatasetAuditResolutionInline(admin.StackedInline):
 
 
 @admin.register(DatasetAuditSubmission)
-class DatasetAuditSubmissionAdmin(admin.ModelAdmin):
+class DatasetAuditSubmissionAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
     list_display = (
         "id",
         "application",
@@ -31,19 +33,19 @@ class DatasetAuditSubmissionAdmin(admin.ModelAdmin):
     )
     list_filter = ("submission_channel", "state", "submitted_at")
     search_fields = ("application__protocol", "external_url", "note")
-    readonly_fields = ("submitted_at", "created_at", "updated_at")
+    readonly_fields = ("state", "submitted_at", "created_at", "updated_at")
     inlines = [DatasetAuditReviewInline, DatasetAuditResolutionInline]
 
 
 @admin.register(DatasetAuditReview)
-class DatasetAuditReviewAdmin(admin.ModelAdmin):
+class DatasetAuditReviewAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
     list_display = ("id", "submission", "reviewer", "outcome", "reviewed_at")
     list_filter = ("outcome", "reviewed_at")
-    readonly_fields = ("created_at",)
+    readonly_fields = ("outcome", "created_at")
 
 
 @admin.register(DatasetAuditResolution)
-class DatasetAuditResolutionAdmin(admin.ModelAdmin):
+class DatasetAuditResolutionAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
     list_display = (
         "id",
         "submission",
@@ -54,4 +56,4 @@ class DatasetAuditResolutionAdmin(admin.ModelAdmin):
         "decided_at",
     )
     list_filter = ("resolution", "decided_at")
-    readonly_fields = ("created_at",)
+    readonly_fields = ("resolution", "created_at")

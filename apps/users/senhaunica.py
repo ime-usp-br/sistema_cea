@@ -44,6 +44,9 @@ def get_senhaunica_client(request: HttpRequest) -> SenhaUnicaClient | None:
 
 def senhaunica_login(request: HttpRequest) -> HttpResponse:
     """Inicia o handshake OAuth1 e redireciona para a autorização externa."""
+    nxt = request.GET.get("next", "")
+    if nxt.startswith("/"):
+        request.session["post_login_redirect"] = nxt
     client = get_senhaunica_client(request)
     if client is None:
         return HttpResponse("Senha Única não configurada.", status=503)
@@ -83,4 +86,7 @@ def senhaunica_callback(request: HttpRequest) -> HttpResponse:
     if user is None:
         return HttpResponse("Falha na autenticação pela Senha Única.", status=403)
     login(request, user)
-    return redirect(settings.SENHAUNICA_LOGIN_REDIRECT_URL or "/")
+    target = request.session.pop(
+        "post_login_redirect", ""
+    ) or settings.SENHAUNICA_LOGIN_REDIRECT_URL or "/"
+    return redirect(target)

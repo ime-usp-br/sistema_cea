@@ -43,9 +43,15 @@
                         <td>{{ refund.requested_by|default:"—" }}</td>
                         <td class="actions">
                             {% if refund.status == 'requested' %}
-                                <a href="{% url 'payments:refund_action' refund.pk 'approve' %}" class="btn btn-sm btn-primary">Aprovar</a>
+                                <form method="post" action="{% url 'payments:refund_action' refund.pk 'approve' %}" style="display:inline">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm btn-primary">Aprovar</button>
+                                </form>
                             {% elif refund.status == 'approved' %}
-                                <a href="{% url 'payments:refund_action' refund.pk 'execute' %}" class="btn btn-sm btn-secondary">Executar</a>
+                                <form method="post" action="{% url 'payments:refund_action' refund.pk 'execute' %}" style="display:inline">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm btn-secondary">Executar</button>
+                                </form>
                             {% endif %}
                         </td>
                     </tr>

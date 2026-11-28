@@ -63,7 +63,10 @@
                 <div class="auth-info">
                     {% if user.is_authenticated %}
                         <span class="user-name">{{ user.first_name|default:user.username }}</span>
-                        <a href="{% url 'logout' %}">Sair</a>
+                        <form method="post" action="{% url 'logout' %}" class="logout-form" style="display:inline">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-ghost btn-sm">Sair</button>
+                        </form>
                     {% else %}
                         {% block header_actions %}
                             <a href="{% url 'login' %}">Entrar</a>

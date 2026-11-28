@@ -11,8 +11,12 @@ def enable_local_login(request) -> dict[str, bool]:
 
 
 def payment_simulation(request) -> dict[str, bool]:
-    """Expose a flag for the DEBUG-only payment simulation button (T6)."""
-    return {'allow_payment_simulation': bool(settings.DEBUG)}
+    """Expose the payment simulation flag for homolog/dev (never prod)."""
+    return {
+        'allow_payment_simulation': bool(
+            getattr(settings, 'ALLOW_PAYMENT_SIMULATION', False)
+        )
+    }
 
 
 def nav_context(request) -> dict:

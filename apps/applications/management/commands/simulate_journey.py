@@ -28,6 +28,8 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.test import override_settings
 
+from base.env_guards import require_dev_or_test_env
+
 SIM_USERNAME = "sim_candidate"
 SIM_TEACHER_USERNAME = "sim_teacher"
 SIM_SECRETARIAT_USERNAME = "sim_secretariat"
@@ -207,6 +209,7 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------
 
     def handle(self, *args: Any, **options: Any) -> None:
+        require_dev_or_test_env("simulate_journey")
         # O bind mount /app pertence ao usuário do host, e o container roda como
         # uid 1000: isola os arquivos de mídia da simulação em um diretório
         # temporário (mesmo padrão dos testes) para não depender de permissões.
