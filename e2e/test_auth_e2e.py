@@ -27,7 +27,7 @@ def _signup(page: Page, email: str, full_name: str = "Conta E2E") -> None:
     page.fill('input[name="email"]', email)
     page.fill('input[name="password1"]', PASSWORD)
     page.fill('input[name="password2"]', PASSWORD)
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page.locator("body")).to_contain_text("Confirme seu e-mail")
 
 
@@ -35,7 +35,7 @@ def _login(page: Page, email: str, password: str = PASSWORD) -> None:
     page.goto(f"{BASE_URL}/auth/login/")
     page.fill("#id_username", email)
     page.fill("#id_password", password)
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
 
 
 # Cobre: TS-AUTH-001
@@ -82,7 +82,7 @@ def test_E2E_AUTH_003b_reenvio_de_confirmacao_envia_novo_link(
 
     page.goto(f"{BASE_URL}/verificar-email/reenviar/")
     page.fill('input[name="email"]', email)
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page.locator("body")).to_contain_text("Se existir uma conta pendente")
 
     second_link = extract_link(latest_email(to=email)["body"], "/verificar-email/")
@@ -107,14 +107,14 @@ def test_E2E_AUTH_006_recuperacao_de_senha_por_email(
 
     page.goto(f"{BASE_URL}/auth/password_reset/")
     page.fill('input[name="email"]', email)
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page.locator("body")).to_contain_text("enviamos")
 
     reset_link = extract_link(latest_email(to=email)["body"], "/auth/reset/")
     page.goto(reset_link)
     page.fill('input[name="new_password1"]', "outra-senha-456")
     page.fill('input[name="new_password2"]', "outra-senha-456")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page.locator("body")).to_contain_text("Senha redefinida")
 
     _login(page, email, "outra-senha-456")
@@ -162,6 +162,6 @@ def test_E2E_AUTH_007_usuario_inativo_nao_entra(
     page.goto(f"{BASE_URL}/auth/login/")
     page.fill("#id_username", data["username"])
     page.fill("#id_password", data["password"])
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page.locator("body")).to_contain_text("Esta conta está inativa")
     expect(page).to_have_url(re.compile(r".*/auth/login/?$"))

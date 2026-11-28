@@ -96,12 +96,42 @@ class AuditScenarioTests(TestCase):
         )
         application.refresh_from_db()
 
+    def prepare_for_audit(self, application: ServiceApplication) -> None:
+        """Paga e seleciona a inscrição para auditoria (fluxo 09/11)."""
+        if (
+            application.lifecycle_status
+            == ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
+        ):
+            self.pay_application_fee(application)
+        application.refresh_from_db()
+        if (
+            application.lifecycle_status
+            != ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        ):
+            application.lifecycle_status = (
+                ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+            )
+            application.dataset_audit_required = True
+            application.save(
+                update_fields=[
+                    "lifecycle_status",
+                    "dataset_audit_required",
+                    "updated_at",
+                ]
+            )
+        self.service.select_for_audit(
+            applications=[application], selected_by=self.secretariat
+        )
+        application.refresh_from_db()
+
     def submit_file(self, application: ServiceApplication, **kwargs) -> DatasetAuditSubmission:
+        self.prepare_for_audit(application)
         return self.service.submit_dataset(
             application=application,
             submitted_by=self.candidate,
             channel="file",
             uploaded_file=kwargs.get("file", _file()),
+            desidentification_declared=True,
             note=kwargs.get("note"),
         )
 
@@ -111,12 +141,14 @@ class AuditScenarioTests(TestCase):
         url: str = "https://example.com/dados",
         **kwargs,
     ) -> DatasetAuditSubmission:
+        self.prepare_for_audit(application)
         return self.service.submit_dataset(
             application=application,
             submitted_by=self.candidate,
             channel="external_link",
             external_url=url,
             external_link_declaration=True,
+            desidentification_declared=True,
             note=kwargs.get("note"),
         )
 
@@ -160,7 +192,7 @@ class AuditScenarioTests(TestCase):
     # TS-AUD-004
     def test_TS_AUD_004_envio_de_arquivo_acima_de_10mb(self) -> None:
         application = self.create_project()
-        self.pay_application_fee(application)
+        self.prepare_for_audit(application)
         big = SimpleUploadedFile(
             "grande.csv",
             b"x" * (10 * 1024 * 1024 + 1),
@@ -172,6 +204,7 @@ class AuditScenarioTests(TestCase):
                 submitted_by=self.candidate,
                 channel="file",
                 uploaded_file=big,
+                desidentification_declared=True,
             )
         self.assertEqual(DatasetAuditSubmission.objects.count(), 0)
         self.assertEqual(FileAsset.objects.count(), 0)
@@ -208,7 +241,7 @@ class AuditScenarioTests(TestCase):
         from audits.forms import DatasetSubmissionForm
 
         application = self.create_project()
-        self.pay_application_fee(application)
+        self.prepare_for_audit(application)
         with self.assertRaises(DatasetAuditError):
             self.service.submit_dataset(
                 application=application,
@@ -216,12 +249,14 @@ class AuditScenarioTests(TestCase):
                 channel="external_link",
                 external_url="https://example.com/dados",
                 external_link_declaration=False,
+                desidentification_declared=True,
             )
         form = DatasetSubmissionForm(
             data={
                 "channel": "external_link",
                 "external_url": "https://example.com/dados",
                 "external_link_declaration": False,
+                "desidentification_declared": True,
             }
         )
         self.assertFalse(form.is_valid())
@@ -231,7 +266,7 @@ class AuditScenarioTests(TestCase):
     # TS-AUD-008
     def test_TS_AUD_008_submissao_nao_aceita_arquivo_e_link_simultaneos(self) -> None:
         application = self.create_project()
-        self.pay_application_fee(application)
+        self.prepare_for_audit(application)
         with self.assertRaises(DatasetAuditError):
             self.service.submit_dataset(
                 application=application,
@@ -239,6 +274,7 @@ class AuditScenarioTests(TestCase):
                 channel="file",
                 uploaded_file=_file(),
                 external_url="https://example.com/dados",
+                desidentification_declared=True,
             )
         with self.assertRaises(DatasetAuditError):
             self.service.submit_dataset(
@@ -248,6 +284,7 @@ class AuditScenarioTests(TestCase):
                 external_url="https://example.com/dados",
                 external_link_declaration=True,
                 uploaded_file=_file(),
+                desidentification_declared=True,
             )
         self.assertEqual(DatasetAuditSubmission.objects.count(), 0)
 
@@ -261,20 +298,35 @@ class AuditScenarioTests(TestCase):
             )
 
     # TST-AUD-005
-    def test_view_habilitar_auditoria_de_inscricao_com_dono(self) -> None:
+    def test_view_selecao_em_leva_convoca_inscricao_elegivel(self) -> None:
         application = self.create_project()
+        self.pay_application_fee(application)
+        application.refresh_from_db()
+        application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        )
+        application.dataset_audit_required = True
+        application.save(
+            update_fields=["lifecycle_status", "dataset_audit_required", "updated_at"]
+        )
         self.client.force_login(self.secretariat)
+        response = self.client.get(reverse("audits:selection"))
+        self.assertEqual(response.status_code, 200)
         response = self.client.post(
-            reverse("audits:enable_audit", args=[application.protocol])
+            reverse("audits:selection_action"),
+            {"application_ids": [application.pk]},
         )
-        self.assertRedirects(
-            response, reverse("applications:detail", args=[application.protocol])
-        )
+        self.assertRedirects(response, reverse("audits:selection"))
         application.refresh_from_db()
         self.assertTrue(application.dataset_audit_required)
+        self.assertEqual(application.audit_selection_batch, 1)
         self.assertEqual(
             application.dataset_audit_state,
             ServiceApplication.DatasetAuditState.AWAITING_SUBMISSION,
+        )
+        self.assertEqual(
+            application.lifecycle_status,
+            ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION,
         )
 
     # TST-AUD-004
@@ -332,7 +384,13 @@ class AuditScenarioTests(TestCase):
             submitted_by=self.candidate,
             channel="file",
             uploaded_file=_file(name="corrigido.csv", content=b"ok\n"),
+            desidentification_declared=True,
         )
+        first.refresh_from_db()
+        self.assertFalse(first.is_current)
+        self.assertIsNone(first.current_unique_lock)
+        self.assertTrue(second.is_current)
+        self.assertEqual(second.current_unique_lock, application.pk)
         self.assertEqual(DatasetAuditSubmission.objects.count(), 2)
         first.refresh_from_db()
         self.assertEqual(first.state, DatasetAuditSubmission.State.NEEDS_CORRECTION)
@@ -357,11 +415,10 @@ class AuditScenarioTests(TestCase):
         submission.refresh_from_db()
         self.assertEqual(submission.state, DatasetAuditSubmission.State.APPROVED)
         application.refresh_from_db()
-        # Fluxo sequencial: aprovação libera o agendamento da triagem (o Projeto
-        # já pagou a taxa de inscrição antes de enviar os dados).
+        # Auditoria aprovada encaminha ao Parecer Final soberano (RN-029/RN-030).
         self.assertEqual(
             application.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING,
+            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
         )
         self.assertEqual(
             application.dataset_audit_state,
@@ -394,21 +451,14 @@ class AuditScenarioTests(TestCase):
 
     # TS-AUD-013
     def test_TS_AUD_013_secretaria_converte_em_consulta(self) -> None:
+        from payments.modality import ModalityChangeService
+
         application = self.create_project()
         self.pay_application_fee(application)
-        submission = self.submit_file(application)
-        self.service.review_submission(
-            submission=submission,
-            reviewer=self.teacher,
-            outcome="rejected",
+        application.refresh_from_db()
+        ModalityChangeService().convert_to_consultation(
+            application=application, decided_by=self.secretariat
         )
-        resolution = self.service.resolve_rejection(
-            submission=submission,
-            decided_by=self.secretariat,
-            resolution="convert_to_consultation",
-            note="Converter",
-        )
-        self.assertEqual(resolution.resolution, "convert_to_consultation")
         application.refresh_from_db()
         self.assertEqual(application.modality, ServiceApplication.Modality.CONSULTATION)
         self.assertEqual(
@@ -429,6 +479,8 @@ class AuditScenarioTests(TestCase):
 
     # TS-AUD-014
     def test_TS_AUD_014_secretaria_rejeita_inscricao(self) -> None:
+        from applications.final_decision import FinalDecisionService
+
         application = self.create_project()
         self.pay_application_fee(application)
         submission = self.submit_file(application)
@@ -437,21 +489,24 @@ class AuditScenarioTests(TestCase):
             reviewer=self.teacher,
             outcome="rejected",
         )
-        resolution = self.service.resolve_rejection(
-            submission=submission,
+        FinalDecisionService().record_final_decision(
+            application=application,
             decided_by=self.secretariat,
-            resolution="reject_application",
+            decision="not_approved",
+            note="Rejeitada pela Secretaria.",
         )
-        self.assertEqual(resolution.resolution, "reject_application")
         application.refresh_from_db()
         self.assertEqual(
             application.lifecycle_status,
             ServiceApplication.LifecycleStatus.NOT_APPROVED,
         )
-        self.assertEqual(DatasetAuditResolution.objects.count(), 1)
+        self.assertEqual(application.final_decision, "not_approved")
+        self.assertFalse(DatasetAuditResolution.objects.exists())
 
     # TS-AUD-015
     def test_TS_AUD_015_secretaria_transfere_de_periodo(self) -> None:
+        from applications.services import TermTransferService
+
         application = self.create_project()
         self.pay_application_fee(application)
         submission = self.submit_file(application)
@@ -460,28 +515,41 @@ class AuditScenarioTests(TestCase):
             reviewer=self.teacher,
             outcome="rejected",
         )
-        self.service.resolve_rejection(
-            submission=submission,
-            decided_by=self.secretariat,
-            resolution="transfer_term",
-            target_term=self.future_term,
+        TermTransferService().transfer_to_next_semester(
+            application, decided_by=self.secretariat,
             note="Transferir para próximo período",
         )
         application.refresh_from_db()
         self.assertEqual(application.term_id, self.future_term.pk)
-        self.assertEqual(DatasetAuditSubmission.objects.filter(application=application).count(), 1)
-        resolution = DatasetAuditResolution.objects.get()
-        self.assertEqual(resolution.resolution, "transfer_term")
-        self.assertEqual(resolution.target_term_id, self.future_term.pk)
+        self.assertEqual(
+            application.lifecycle_status,
+            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
+        )
+        self.assertEqual(
+            application.dataset_audit_state,
+            ServiceApplication.DatasetAuditState.REJECTED,
+        )
+        self.assertEqual(
+            DatasetAuditSubmission.objects.filter(application=application).count(), 1
+        )
 
     # TS-AUD-016
-    def test_TS_AUD_016_auditoria_habilitada_apos_resgate(self) -> None:
+    def test_TS_AUD_016_auditoria_selecionada_apos_resgate(self) -> None:
         application = self.create_imported_project()
         application.owner = self.candidate
-        application.save(update_fields=["owner", "updated_at"])
-        self.service.enable_audit(application=application)
+        application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        )
+        application.dataset_audit_required = True
+        application.save(
+            update_fields=["owner", "lifecycle_status", "dataset_audit_required", "updated_at"]
+        )
+        self.service.select_for_audit(
+            applications=[application], selected_by=self.secretariat
+        )
         application.refresh_from_db()
         self.assertTrue(application.dataset_audit_required)
+        self.assertEqual(application.audit_selection_batch, 1)
         self.assertEqual(
             application.lifecycle_status,
             ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION,
@@ -535,10 +603,8 @@ class AuditScenarioTests(TestCase):
             validate_external_url("https://example.com/p"),
             "https://example.com/p",
         )
-        self.assertEqual(
-            validate_external_url("http://example.com/p"),
-            "http://example.com/p",
-        )
+        with self.assertRaises(DatasetAuditError):
+            validate_external_url("http://example.com/p")
         with self.assertRaises(DatasetAuditError):
             validate_external_url("")
 
@@ -633,6 +699,7 @@ class AuditScenarioTests(TestCase):
         self.assertEqual(response.status_code, 404)
 
 
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="cea-audit-file-media-"))
 class AuditFileMaintenanceTests(TestCase):
     def setUp(self) -> None:
         self.candidate = User.objects.create_user(
@@ -684,11 +751,24 @@ class AuditFileMaintenanceTests(TestCase):
         return application
 
     def _submit(self, application: ServiceApplication) -> DatasetAuditSubmission:
+        application.refresh_from_db()
+        application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        )
+        application.dataset_audit_required = True
+        application.save(
+            update_fields=["lifecycle_status", "dataset_audit_required", "updated_at"]
+        )
+        self.service.select_for_audit(
+            applications=[application], selected_by=self.secretariat
+        )
+        application.refresh_from_db()
         return self.service.submit_dataset(
             application=application,
             submitted_by=self.candidate,
             channel="file",
             uploaded_file=_file(),
+            desidentification_declared=True,
         )
 
     def test_TS_FILE_004_arquivo_ausente_retorna_404(self) -> None:

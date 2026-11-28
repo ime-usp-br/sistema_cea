@@ -26,6 +26,9 @@ class FeeRequirement(models.Model):
     reason = models.CharField(max_length=255)
     is_waived = models.BooleanField(default=False)
     waiver_reason = models.CharField(max_length=255, null=True, blank=True)
+    is_canceled = models.BooleanField(default=False)
+    canceled_at = models.DateTimeField(null=True, blank=True)
+    cancel_reason = models.CharField(max_length=255, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -58,6 +61,8 @@ class FeeRequirement(models.Model):
 
     @property
     def is_paid(self) -> bool:
+        if self.is_canceled:
+            return False
         return self.payment_instruments.filter(
             state__in=[PaymentInstrument.State.PAID, PaymentInstrument.State.MANUAL_CONFIRMED]
         ).exists()

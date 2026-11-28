@@ -106,8 +106,11 @@
                                 </form>
                                 <form method="post" action="{% url 'applications:delete' row.application.protocol %}" class="d-inline">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-sm btn-danger" title="Excluir inscrição"
-                                            onclick="return confirm('Excluir inscrição {{ row.application.protocol }}?')">Excluir</button>
+                                    <input type="text" name="reason" required
+                                           placeholder="Motivo"
+                                           aria-label="Motivo do envio à Lixeira">
+                                    <button type="submit" class="btn btn-sm btn-danger" title="Enviar para a Lixeira"
+                                            onclick="return confirm('Enviar inscrição {{ row.application.protocol }} para a Lixeira?')">Excluir</button>
                                 </form>
                             {% endif %}
                         </td>

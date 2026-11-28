@@ -35,11 +35,17 @@ class TermTransferPendingTests(TestCase):
             researcher_name="Pesquisador Transferência",
             contact_email=self.candidate.email,
         )
-        FeeRequirement.objects.create(
+        fee = FeeRequirement.objects.create(
             application=application,
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE,
             base_amount=Decimal("80.00"),
             amount=Decimal("80.00"),
+        )
+        PaymentInstrument.objects.create(
+            fee_requirement=fee,
+            method=PaymentInstrument.Method.PIX,
+            state=PaymentInstrument.State.PAID,
+            amount=fee.amount,
         )
         return application
 

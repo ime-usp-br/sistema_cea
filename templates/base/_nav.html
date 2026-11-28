@@ -17,8 +17,8 @@
                 <a href="{% url 'audits:teacher_queue' %}"
                    class="nav-dropdown-item {% if nav_active == 'audit_queue' %}nav-active{% endif %}">Fila de análise</a>
                 {% if is_secretariat or is_admin %}
-                    <a href="{% url 'audits:resolution_list' %}"
-                       class="nav-dropdown-item {% if nav_active == 'audit_rejected' %}nav-active{% endif %}">Rejeitadas</a>
+                    <a href="{% url 'audits:selection' %}"
+                       class="nav-dropdown-item {% if nav_active == 'audit_selection' %}nav-active{% endif %}">Seleção em levas</a>
                 {% endif %}
             </div>
         </div>

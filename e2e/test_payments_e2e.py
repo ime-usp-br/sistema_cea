@@ -135,7 +135,7 @@ def test_E2E_BSL_001_boleto_pela_ui_pdf_e_confirmacao(
 
     simulate_payment(page)
     state = application_state(protocol)
-    assert state["lifecycle_status"] == "awaiting_dataset_submission"
+    assert state["lifecycle_status"] == "awaiting_screening_scheduling"
     paid = next(
         instrument
         for fee in state["fees"]
@@ -214,9 +214,9 @@ def test_E2E_REF_001_002_003_reembolso_completo_pela_ui(
     pay_fee(page, protocol, "pix")
     page.goto(f"{BASE_URL}/reembolsos/inscricao/{protocol}/solicitar/")
     wait_for_page(page)
-    page.fill('input[name="amount"]', "100.00")
+    page.fill('input[name="amount"]', "140.00")
     page.fill('textarea[name="reason"]', "Desistência E2E completa.")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
     state = application_state(protocol)
@@ -227,10 +227,10 @@ def test_E2E_REF_001_002_003_reembolso_completo_pela_ui(
     wait_for_page(page)
     row = page.locator("tr", has_text=protocol).first
     expect(row).to_be_visible()
-    row.locator("a:has-text('Aprovar')").click()
+    row.locator("button:has-text('Aprovar')").click()
     wait_for_page(page)
     row = page.locator("tr", has_text=protocol).first
-    row.locator("a:has-text('Executar')").click()
+    row.locator("button:has-text('Executar')").click()
     wait_for_page(page)
 
     state = application_state(protocol)
@@ -333,7 +333,7 @@ def test_E2E_PAY_011_candidato_nao_paga_taxa_de_outra_inscricao(
     page.goto(f"{BASE_URL}/auth/login/")
     page.fill("#id_username", data["username"])
     page.fill("#id_password", data["password"])
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
     response = page.goto(

@@ -388,7 +388,20 @@ class LegacyClaimScenarioTests(TestCase):
             user=self.candidate, claim_id=claim.pk, code=token
         )
         self.application.refresh_from_db()
-        DatasetAuditService().enable_audit(application=self.application)
+        self.application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        )
+        self.application.dataset_audit_required = True
+        self.application.save(
+            update_fields=[
+                "lifecycle_status",
+                "dataset_audit_required",
+                "updated_at",
+            ]
+        )
+        DatasetAuditService().select_for_audit(
+            applications=[self.application], selected_by=self.secretariat
+        )
         self.application.refresh_from_db()
         self.assertTrue(self.application.dataset_audit_required)
         self.assertEqual(

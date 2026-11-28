@@ -261,6 +261,45 @@ class PixPaymentService:
         fee = instrument.fee_requirement
         application = fee.application
         now = timezone.now()
+        late_statuses = {
+            ServiceApplication.LifecycleStatus.CANCELED,
+            ServiceApplication.LifecycleStatus.NOT_APPROVED,
+        }
+        if (
+            application.soft_deleted_at is not None
+            or application.lifecycle_status in late_statuses
+        ):
+            with transaction.atomic():
+                instrument.state = PaymentInstrument.State.REQUIRES_REVIEW
+                instrument.active_unique_fee_token = None
+                instrument.paid_at = now
+                instrument.save(
+                    update_fields=[
+                        "state",
+                        "active_unique_fee_token",
+                        "paid_at",
+                        "updated_at",
+                    ]
+                )
+                pix.paid_at = now
+                pix.external_status = "pago"
+                pix.save(update_fields=["paid_at", "external_status", "updated_at"])
+                event.processed = True
+                event.error_message = (
+                    "Pagamento tardio em inscrição cancelada/excluída — avaliar devolução."
+                )
+                event.save(update_fields=["processed", "error_message"])
+                record_application_event(
+                    application=application,
+                    event_code="payment.late_in_canceled_or_deleted",
+                    description=event.error_message,
+                    metadata={
+                        "pix_reference": pix.pix_reference,
+                        "amount": str(amount),
+                        "paid_at": now.isoformat(),
+                    },
+                )
+            return
         with transaction.atomic():
             instrument.state = PaymentInstrument.State.PAID
             instrument.paid_at = now

@@ -97,11 +97,24 @@ class PaymentScenarioTests(TestCase):
         ).first()
         if fee is not None and not fee.is_paid:
             self.create_and_pay_application_fee(application)
+        application.refresh_from_db()
+        application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        )
+        application.dataset_audit_required = True
+        application.save(
+            update_fields=["lifecycle_status", "dataset_audit_required", "updated_at"]
+        )
+        self.audit_service.select_for_audit(
+            applications=[application], selected_by=self.secretariat
+        )
+        application.refresh_from_db()
         submission = self.audit_service.submit_dataset(
             application=application,
             submitted_by=self.candidate,
             channel="file",
             uploaded_file=_file(),
+            desidentification_declared=True,
         )
         self.audit_service.review_submission(
             submission=submission,
@@ -347,12 +360,12 @@ class PaymentScenarioTests(TestCase):
         project.refresh_from_db()
         self.assertEqual(
             project.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION,
+            ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING,
         )
         self.approve_project_audit(project)
         self.assertEqual(
             project.lifecycle_status,
-            ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING,
+            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
         )
         consultation = self.create_consultation()
         self.create_and_pay_application_fee(consultation)
@@ -652,10 +665,7 @@ class PaymentScenarioTests(TestCase):
         application.refresh_from_db()
         self.assertEqual(application.modality, ServiceApplication.Modality.PROJECT)
         self.assertTrue(application.dataset_audit_required)
-        self.assertEqual(
-            application.dataset_audit_state,
-            ServiceApplication.DatasetAuditState.AWAITING_SUBMISSION,
-        )
+        self.assertIsNone(application.dataset_audit_state)
         self.assertEqual(
             application.lifecycle_status,
             ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
@@ -1000,5 +1010,8 @@ class PaymentScenarioTests(TestCase):
         )
         self.assertIsNone(application.owner)
         self.assertFalse(application.dataset_audit_required)
-        self.assertIsNone(application.dataset_audit_state)
+        self.assertEqual(
+            application.dataset_audit_state,
+            ServiceApplication.DatasetAuditState.NOT_REQUIRED,
+        )
         self.assertEqual(application.audit_submissions.count(), 0)

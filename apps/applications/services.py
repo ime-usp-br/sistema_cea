@@ -26,13 +26,30 @@ class TermTransferError(RuntimeError):
     """Erro de domínio da transferência de semestre."""
 
 
-class TermTransferService:
-    """Transfere inscrições entre semestres letivos.
+CLOSED_TRANSFER_STATUSES = {
+    ServiceApplication.LifecycleStatus.APPROVED_AS_PROJECT,
+    ServiceApplication.LifecycleStatus.APPROVED_AS_CONSULTATION,
+    ServiceApplication.LifecycleStatus.NOT_APPROVED,
+    ServiceApplication.LifecycleStatus.CANCELED,
+}
 
-    Porta do ``ApplicationController@transferToNextSemester`` (manual) e do
-    ``SemesterController::migratePendingApplications`` (automático) do legado.
-    A Secretaria transfere inscrições de candidatos cujas triagens atrasaram
-    para o próximo período (``transfer_pending``).
+PRESERVED_TRANSFER_STATUSES = {
+    ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION,
+    ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION,
+    ServiceApplication.LifecycleStatus.AWAITING_DATASET_REVIEW,
+    ServiceApplication.LifecycleStatus.AWAITING_DATASET_CORRECTION,
+    ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
+}
+
+
+class TermTransferService:
+    """Porta única da transferência de semestre (RN-033/Tabela 7.1.2).
+
+    Bloqueia inscrições encerradas, aposenta ``transferred`` como destino e
+    preserva o estágio acadêmico já alcançado (auditoria aprovada/rejeitada,
+    triagem/reunião realizadas). Sem sucessor imediato, marca
+    ``transfer_pending``; a migração dos pendentes é explícita na tela de
+    semestres.
     """
 
     @staticmethod
@@ -58,98 +75,187 @@ class TermTransferService:
         decided_by: Any = None,
         note: str | None = None,
     ) -> ServiceApplication:
-        """Transfere a inscrição para o próximo semestre (TS-TRM-001/002).
-
-        Sem próximo semestre disponível, a transferência fica **pendente**
-        (``transfer_pending``) em vez de lançar erro; ao criar um novo período,
-        :meth:`migrate_pending_applications` conclui a migração (TS-TRM-002/003).
-        """
+        if application.soft_deleted_at is not None:
+            raise TermTransferError(
+                "Inscrições na Lixeira não podem ser transferidas."
+            )
+        if application.lifecycle_status in CLOSED_TRANSFER_STATUSES:
+            raise TermTransferError(
+                "Inscrições encerradas não podem ser transferidas de semestre."
+            )
         with transaction.atomic():
-            next_term = self.find_next_term(application.term)
+            locked = ServiceApplication.objects.select_for_update().get(
+                pk=application.pk
+            )
+            next_term = self.find_next_term(locked.term)
             if next_term is None:
-                application.transfer_pending = True
-                application.transfer_reason = (
+                locked.transfer_pending = True
+                locked.transfer_reason = (
                     note
                     or "Não há próximo semestre disponível; transferência pendente."
                 )
-                application.save(
+                locked.save(
                     update_fields=["transfer_pending", "transfer_reason", "updated_at"]
                 )
                 record_application_event(
-                    application=application,
+                    application=locked,
                     event_code="term.transfer_pending",
                     actor=decided_by,
-                    description=application.transfer_reason,
+                    description=locked.transfer_reason,
                 )
-                return application
-            application.term = next_term
-            application.transfer_pending = False
-            application.transfer_reason = None
-            application.lifecycle_status = (
-                ServiceApplication.LifecycleStatus.TRANSFERRED
-            )
-            application.save(
-                update_fields=[
-                    "term",
-                    "transfer_pending",
-                    "transfer_reason",
-                    "lifecycle_status",
-                    "updated_at",
-                ]
-            )
-            record_application_event(
-                application=application,
-                event_code="term.transferred",
-                actor=decided_by,
-                description=note or f"Inscrição transferida para o semestre {next_term}.",
-                metadata={"next_term_id": next_term.pk},
-            )
-        return application
+                return locked
+            self._apply_transfer(locked, next_term, decided_by, note)
+        return locked
 
     def migrate_pending_applications(self, new_term: Any, actor: Any = None) -> int:
-        """Move inscrições pendentes para ``new_term`` (TS-TRM-003).
-
-        Disparado ao criar um ``AcademicTerm``: as inscrições com
-        ``transfer_pending=True`` são movidas, têm o fluxo reiniciado no
-        agendamento (triagem para Projeto; reunião para Consulta) e ganham o
-        evento ``term.transfer_auto``. Auditoria, taxas, instrumentos e dono
-        permanecem vinculados à inscrição.
-        """
+        """Migra explicitamente as pendências cujo sucessor imediato é ``new_term``."""
         pending = ServiceApplication.objects.filter(transfer_pending=True)
         migrated = 0
         for application in pending:
             with transaction.atomic():
-                application.term = new_term
-                application.transfer_pending = False
-                application.transfer_reason = None
-                if application.modality == ServiceApplication.Modality.PROJECT:
-                    application.lifecycle_status = (
-                        ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING
-                    )
-                else:
-                    application.lifecycle_status = (
-                        ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_SCHEDULING
-                    )
-                application.save(
-                    update_fields=[
-                        "term",
-                        "transfer_pending",
-                        "transfer_reason",
-                        "lifecycle_status",
-                        "updated_at",
-                    ]
+                locked = ServiceApplication.objects.select_for_update().get(
+                    pk=application.pk
                 )
-                record_application_event(
-                    application=application,
+                if self.find_next_term(locked.term) != new_term:
+                    continue
+                self._apply_transfer(
+                    locked,
+                    new_term,
+                    actor,
+                    f"Migração explícita para o semestre {new_term}.",
                     event_code="term.transfer_auto",
-                    actor=actor,
-                    description=(
-                        f"Transferência automática para o semestre {new_term}."
-                    ),
-                    metadata={"new_term_id": new_term.pk},
                 )
-            migrated += 1
+                migrated += 1
         return migrated
+
+    def _apply_transfer(
+        self,
+        application: ServiceApplication,
+        next_term: Any,
+        actor: Any,
+        note: str | None,
+        event_code: str = "term.transferred",
+    ) -> None:
+        previous_term_id = application.term_id
+        target_status = self._target_status(application, actor)
+        application.term = next_term
+        application.transfer_pending = False
+        application.transfer_reason = None
+        application.lifecycle_status = target_status
+        application.save(
+            update_fields=[
+                "term",
+                "transfer_pending",
+                "transfer_reason",
+                "lifecycle_status",
+                "updated_at",
+            ]
+        )
+        record_application_event(
+            application=application,
+            event_code=event_code,
+            actor=actor,
+            description=note or f"Inscrição transferida para o semestre {next_term}.",
+            metadata={
+                "previous_term_id": previous_term_id,
+                "next_term_id": next_term.pk,
+                "target_status": target_status,
+            },
+        )
+
+    def _target_status(
+        self, application: ServiceApplication, actor: Any
+    ) -> str:
+        app_fee = application.fee_requirements.filter(
+            fee_type="application_fee"
+        ).first()
+        settled = app_fee is not None and (app_fee.is_paid or app_fee.is_waived)
+        if not settled and application.origin != ServiceApplication.Origin.IMPORTED:
+            return ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
+        if (
+            application.lifecycle_status
+            == ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
+        ):
+            return (
+                ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING
+                if application.modality == ServiceApplication.Modality.PROJECT
+                else ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_SCHEDULING
+            )
+
+        if application.modality == ServiceApplication.Modality.CONSULTATION:
+            if application.lifecycle_status in {
+                ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_SCHEDULING,
+                ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_RESULT,
+            }:
+                meeting = getattr(application, "consultation_meeting", None)
+                if (
+                    meeting is not None
+                    and meeting.teacher_feedback
+                    == "consultation_completed"
+                ):
+                    return ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_RESULT
+                self._cancel_open_consultation(application, actor)
+                return (
+                    ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_SCHEDULING
+                )
+            return application.lifecycle_status
+
+        if application.lifecycle_status in PRESERVED_TRANSFER_STATUSES:
+            return application.lifecycle_status
+        if (
+            application.lifecycle_status
+            == ServiceApplication.LifecycleStatus.AWAITING_SCREENING_RESULT
+        ):
+            screening = getattr(application, "project_screening", None)
+            if (
+                screening is not None
+                and screening.teacher_feedback == "screening_completed"
+            ):
+                return ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+            self._cancel_open_screening(application, actor)
+            return ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING
+        if (
+            application.lifecycle_status
+            == ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING
+        ):
+            self._cancel_open_screening(application, actor)
+            return ServiceApplication.LifecycleStatus.AWAITING_SCREENING_SCHEDULING
+        if (
+            application.lifecycle_status
+            == ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
+        ):
+            return ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
+        return application.lifecycle_status
+
+    @staticmethod
+    def _cancel_open_screening(application: ServiceApplication, actor: Any) -> None:
+        from meetings.models import ProjectScreening
+        from meetings.services import ProjectScreeningService
+
+        screening = ProjectScreening.objects.filter(application=application).first()
+        if screening is not None and screening.state not in {
+            ProjectScreening.State.CANCELED,
+            ProjectScreening.State.COMPLETED,
+        }:
+            ProjectScreeningService().cancel_screening(
+                screening=screening, canceled_by=actor
+            )
+
+    @staticmethod
+    def _cancel_open_consultation(
+        application: ServiceApplication, actor: Any
+    ) -> None:
+        from meetings.models import ConsultationMeeting
+        from meetings.services import ConsultationMeetingService
+
+        meeting = ConsultationMeeting.objects.filter(application=application).first()
+        if meeting is not None and meeting.state not in {
+            ConsultationMeeting.State.CANCELED,
+            ConsultationMeeting.State.COMPLETED,
+        }:
+            ConsultationMeetingService().cancel_consultation(
+                meeting=meeting, canceled_by=actor
+            )
 
 
 class ProtocolGenerationError(RuntimeError):

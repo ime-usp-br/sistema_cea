@@ -395,13 +395,9 @@ class ScreeningDecisionView(RoleRequiredMixin, View):
         context = {
             "screening": screening,
             "can_register_feedback": _can(user, _FEEDBACK_ROLES),
-            "can_register_decision": _can(user, _SECRETARIAT_ROLES),
-            "decision_form": MeetingDecisionForm(
-                decision_choices=_ordered_choices(
-                    ProjectScreening.Decision.choices,
-                    ProjectScreening.Decision.APPROVED_AS_PROJECT.value,
-                )
-            ),
+            "can_register_decision": False,
+            "can_close_not_completed": _can(user, _SECRETARIAT_ROLES)
+            and screening.teacher_feedback == "screening_not_completed",
             "feedback_form": TeacherFeedbackForm(
                 teacher_feedback_choices=ProjectScreening.TeacherFeedback.choices
             ),
@@ -425,46 +421,17 @@ class ScreeningDecisionView(RoleRequiredMixin, View):
         return self._handle_decision(request, screening)
 
     def _handle_decision(self, request, screening: ProjectScreening):
-        user = cast(User, request.user)
-        if not _can(user, _SECRETARIAT_ROLES):
-            raise PermissionDenied(
-                "Somente a secretaria pode registrar a decisão da triagem."
-            )
-        form = MeetingDecisionForm(
-            request.POST,
-            decision_choices=_ordered_choices(
-                ProjectScreening.Decision.choices,
-                ProjectScreening.Decision.APPROVED_AS_PROJECT.value,
-            ),
-        )
-        if not form.is_valid():
-            return render(
-                request,
-                self.template_name,
-                self.get_context(request, screening, decision_form=form),
-                status=400,
-            )
-        try:
-            _screening_service.record_decision(
-                screening=screening,
-                decided_by=user,
-                decision=form.cleaned_data["decision"],
-                decision_note=form.cleaned_data.get("decision_note") or None,
-            )
-        except Exception as exc:
-            form.add_error(None, str(exc))
-            return render(
-                request,
-                self.template_name,
-                self.get_context(request, screening, decision_form=form),
-                status=400,
-            )
-        messages.success(
+        """A triagem não emite decisão final (RN-026/RN-030).
+
+        Encerramentos de faltoso e o Parecer Final são registrados na tela de
+        Parecer Final da inscrição.
+        """
+        messages.error(
             request,
-            f"Decisão da triagem registrada: "
-            f"{ProjectScreening.Decision(form.cleaned_data['decision']).label}.",
+            "A triagem registra apenas feedback. A decisão final é registrada "
+            "no Parecer Final da inscrição.",
         )
-        return redirect("meetings:screening_list")
+        return redirect("applications:final_decision", protocol=screening.application.protocol)
 
     def _handle_feedback(self, request, screening: ProjectScreening):
         user = cast(User, request.user)

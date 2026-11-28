@@ -12,6 +12,7 @@ from helpers import (
     create_project_via_ui,
     extract_link,
     pay_fee,
+    prepare_project_for_audit,
     submit_dataset_file,
     wait_for_page,
 )
@@ -31,7 +32,7 @@ def _create_second_candidate(page: Page, latest_email, created_user_emails: list
     page.fill('input[name="email"]', email)
     page.fill('input[name="password1"]', PASSWORD)
     page.fill('input[name="password2"]', PASSWORD)
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page.locator("body")).to_contain_text("Confirme seu e-mail")
     page.goto(extract_link(latest_email(to=email)["body"], "/verificar-email/"))
     expect(page.locator("body")).to_contain_text("E-mail confirmado com sucesso")
@@ -55,7 +56,7 @@ def test_E2E_SEC_001_candidato_nao_acessa_inscricao_de_terceiro(
     page.goto(f"{BASE_URL}/auth/login/")
     page.fill("#id_username", email)
     page.fill("#id_password", PASSWORD)
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
     detail = page.goto(f"{BASE_URL}/inscricoes/{protocol}/")
@@ -70,6 +71,8 @@ def test_E2E_SEC_002_docente_nao_ve_cpf_nem_financeiro(
 ) -> None:
     protocol = create_project_via_ui(page, login, track_protocol, e2e_term["id"])
     pay_fee(page, protocol, "pix")
+    prepare_project_for_audit(page, login_as, protocol)
+    login()
     submit_dataset_file(page, protocol)
     login_as("teacher")
     page.goto(f"{BASE_URL}/inscricoes/{protocol}/")
@@ -85,6 +88,8 @@ def test_E2E_SEC_003_secretaria_ve_financeiro_e_cpf(
 ) -> None:
     protocol = create_project_via_ui(page, login, track_protocol, e2e_term["id"])
     pay_fee(page, protocol, "pix")
+    prepare_project_for_audit(page, login_as, protocol)
+    login()
     submit_dataset_file(page, protocol)
     login_as("secretariat")
     page.goto(f"{BASE_URL}/inscricoes/{protocol}/")
@@ -100,12 +105,12 @@ def test_E2E_SEC_006_login_rate_limit(page: Page) -> None:
     for _ in range(5):
         page.fill("#id_username", username)
         page.fill("#id_password", "senha-errada")
-        page.click("button[type='submit']")
+        page.click("main button[type='submit']")
         expect(page.locator("#id_username")).to_be_visible()
 
     page.fill("#id_username", username)
     page.fill("#id_password", "senha-errada")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page.locator("body")).to_contain_text("Muitas tentativas")
 
 

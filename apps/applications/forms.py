@@ -470,3 +470,31 @@ class ApplicationForm(forms.Form):
                         "Este campo é obrigatório quando há recibo de reembolso.",
                     )
         return cleaned_data
+
+
+class FinalDecisionForm(forms.Form):
+    """Formulário do Parecer Final soberano (RN-030)."""
+
+    decision = forms.ChoiceField(
+        choices=ServiceApplication.FinalDecision.choices,
+        label="Resultado do Parecer Final",
+    )
+    note = forms.CharField(
+        widget=forms.Textarea,
+        required=False,
+        label="Fundamentação / observação",
+    )
+    acknowledge_divergence = forms.BooleanField(
+        required=False,
+        label="Estou ciente do alerta de divergência em relação à auditoria",
+    )
+
+
+class CancellationForm(forms.Form):
+    """Motivo obrigatório para Cancelamento/Lixeira."""
+
+    reason = forms.CharField(
+        widget=forms.Textarea,
+        label="Motivo",
+        required=True,
+    )

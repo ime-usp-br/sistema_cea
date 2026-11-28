@@ -10,14 +10,15 @@ from helpers import (
     create_consultation_via_ui,
     create_project_via_ui,
     open_first_consultation_decision,
-    open_first_screening_decision,
     open_teacher_feedback,
     pay_fee,
     register_decision,
     register_feedback,
+    register_final_decision,
     review_submission_by_protocol,
     schedule_consultation_for,
     schedule_screening_for,
+    select_application_for_audit,
     submit_dataset_file,
     wait_for_page,
 )
@@ -31,9 +32,6 @@ def _awaiting_screening(
 ) -> str:
     protocol = create_project_via_ui(page, login, track_protocol, e2e_term["id"])
     pay_fee(page, protocol, "pix")
-    submit_dataset_file(page, protocol)
-    login_as("teacher")
-    review_submission_by_protocol(page, protocol, "approved", "Dados adequados.")
     return protocol
 
 
@@ -62,7 +60,7 @@ def test_E2E_MEET_007_008_reagendar_e_cancelar_triagem(
     page.fill('input[name="scheduled_time"]', "14:30")
     page.select_option('select[name="meeting_mode"]', "online")
     page.fill('input[name="virtual_link"]', "https://meet.example.com/reagendada")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
     state = application_state(protocol)
     assert state["screening"]["state"] == "rescheduled"
@@ -112,8 +110,7 @@ def test_E2E_MEET_010_triagem_aprovada_como_consulta_gera_complemento(
     register_feedback(page, "screening_completed")
 
     login_as("secretariat")
-    open_first_screening_decision(page, protocol)
-    register_decision(page, "approved_as_consultation")
+    register_final_decision(page, protocol, "approved_as_consultation")
 
     state = application_state(protocol)
     assert state["modality"] == "consultation"
@@ -142,11 +139,10 @@ def test_E2E_MEET_011_triagem_nao_aprovada(
     open_teacher_feedback(page, "/triagens/", protocol)
     register_feedback(page, "screening_not_completed")
     login_as("secretariat")
-    open_first_screening_decision(page, protocol)
-    register_decision(page, "not_approved")
+    register_final_decision(page, protocol, "not_approved")
     state = application_state(protocol)
     assert state["lifecycle_status"] == "not_approved"
-    assert state["screening"]["decision"] == "not_approved"
+    assert state["final_decision"] == "not_approved"
 
 
 # Cobre: TS-MEET-003, TS-MEET-007, TS-MEET-008
@@ -165,7 +161,7 @@ def test_E2E_MEET_003_007_008_reuniao_reagendar_cancelar(
     page.fill('input[name="scheduled_time"]', "15:00")
     page.select_option('select[name="meeting_mode"]', "in_person")
     page.fill('input[name="place"]', "Sala 2")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
     state = application_state(protocol)
     assert state["consultation"]["state"] == "rescheduled"
@@ -200,7 +196,18 @@ def test_E2E_MEET_014_consulta_aprovada_como_projeto_gera_taxa_com_credito(
 
     state = application_state(protocol)
     assert state["modality"] == "project"
-    assert state["lifecycle_status"] == "awaiting_payment"
+    assert state["lifecycle_status"] == "awaiting_audit_selection"
+
+    # Promoção segue o fluxo unificado: seleção, auditoria e Parecer Final.
+    login_as("secretariat")
+    select_application_for_audit(page, protocol)
+    login()
+    submit_dataset_file(page, protocol)
+    login_as("teacher")
+    review_submission_by_protocol(page, protocol, "approved", "Dados adequados.")
+    login_as("secretariat")
+    register_final_decision(page, protocol, "approved_as_project")
+    state = application_state(protocol)
     project_fee = next(fee for fee in state["fees"] if fee["type"] == "project_fee")
     assert project_fee["amount"] == "190.00"
 
@@ -230,7 +237,7 @@ def test_E2E_MEET_002_triagem_bloqueada_para_consulta(
     with page.expect_response(
         lambda response: response.request.method == "POST"
     ) as response_info:
-        page.click("button[type='submit']")
+        page.click("main button[type='submit']")
     assert response_info.value.status == 400
     state = application_state(protocol)
     assert state["screening"] is None
@@ -249,7 +256,7 @@ def test_E2E_MEET_004_reuniao_bloqueada_para_projeto(
     with page.expect_response(
         lambda response: response.request.method == "POST"
     ) as response_info:
-        page.click("button[type='submit']")
+        page.click("main button[type='submit']")
     assert response_info.value.status == 400
     state = application_state(protocol)
     assert state["consultation"] is None

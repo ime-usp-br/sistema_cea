@@ -67,16 +67,19 @@ class Command(BaseCommand):
             )
             self.stdout.write(json.dumps({"year": year}))
             return
+        year_for_window = options["year"] or date.today().year
         defaults = {
             "submission_start_date": (
                 date.fromisoformat(options["submission_start"])
                 if options["submission_start"]
                 else date.today()
             ),
+            # O formulário só abre Projetos quando início e fim existem. O E2E
+            # usa anos de namespace (9000+) e precisa de janela aberta.
             "submission_end_date": (
                 date.fromisoformat(options["submission_end"])
                 if options["submission_end"]
-                else None
+                else date(year_for_window, 12, 31)
             ),
         }
         if options["year"] is None:
@@ -103,6 +106,22 @@ class Command(BaseCommand):
                 period=options["period"],
                 defaults=defaults,
             )
+            if not created and (
+                term.submission_start_date is None
+                or term.submission_end_date is None
+            ):
+                term.submission_start_date = defaults["submission_start_date"]
+                term.submission_end_date = defaults["submission_end_date"]
+                term.save(
+                    update_fields=[
+                        "submission_start_date",
+                        "submission_end_date",
+                        "updated_at",
+                    ]
+                )
+        # O formulário usa o período vigente para decidir se Projetos estão
+        # abertos; no E2E o período do teste precisa ser o vigente.
+        AcademicTerm.set_current(term)
         self.stdout.write(
             json.dumps(
                 {

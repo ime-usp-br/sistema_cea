@@ -15,14 +15,14 @@ from helpers import (
     create_consultation_via_ui,
     create_project_via_ui,
     open_first_consultation_decision,
-    open_first_screening_decision,
     open_teacher_feedback,
     pay_fee,
+    prepare_project_for_audit,
     register_decision,
     register_feedback,
+    register_final_decision,
     review_submission_by_protocol,
     schedule_consultation_for,
-    schedule_screening_for,
     submit_dataset_external_link,
 )
 from playwright.sync_api import Page, expect
@@ -44,57 +44,50 @@ def test_E2E_PROJECT_001_jornada_completa_ate_aprovado_como_projeto(
     # 1. Taxa de inscrição via Pix (gateway simulado) + confirmação local.
     pay_fee(page, protocol, method="pix")
     state = application_state(protocol)
-    assert state["lifecycle_status"] == "awaiting_dataset_submission"
+    assert state["lifecycle_status"] == "awaiting_screening_scheduling"
     assert state["payment_state"] == "paid"
 
-    # 2. Envio de dados por link externo.
+    # 2. Triagem realizada + seleção manual em leva (Secretaria/Docente).
+    prepare_project_for_audit(page, login_as, protocol)
+    state = application_state(protocol)
+    assert state["lifecycle_status"] == "awaiting_dataset_submission"
+
+    # 3. Envio de dados por link externo.
+    login()
     submit_dataset_external_link(page, protocol, "https://example.com/dados-e2e")
     expect(page.locator("body")).to_contain_text("Aguardando análise de dados")
 
-    # 3. Docente aprova a auditoria.
+    # 4. Docente aprova a auditoria; inscrição segue ao Parecer Final.
     login_as("teacher")
     review_submission_by_protocol(page, protocol, "approved", "Dados adequados.")
     state = application_state(protocol)
-    assert state["lifecycle_status"] == "awaiting_screening_scheduling"
+    assert state["lifecycle_status"] == "awaiting_final_decision"
 
-    # 4. Secretaria agenda a triagem para ontem (feedback exige evento passado).
+    # 5. Secretaria registra o Parecer Final, gerando a Taxa de Projeto.
     login_as("secretariat")
-    schedule_screening_for(
-        page, protocol, (date.today() - timedelta(days=1)).isoformat()
-    )
+    register_final_decision(page, protocol, "approved_as_project")
     state = application_state(protocol)
-    assert state["lifecycle_status"] == "awaiting_screening_result"
-
-    # 5. Docente registra o feedback.
-    login_as("teacher")
-    open_teacher_feedback(page, "/triagens/", protocol)
-    register_feedback(page, "screening_completed")
-
-    # 6. Secretaria decide aprovado como projeto, gerando a Taxa de Projeto.
-    login_as("secretariat")
-    open_first_screening_decision(page, protocol)
-    register_decision(page, "approved_as_project")
-    state = application_state(protocol)
-    assert state["lifecycle_status"] == "awaiting_payment"
+    assert state["lifecycle_status"] == "approved_as_project"
+    assert state["final_decision"] == "approved_as_project"
     assert any(fee["type"] == "project_fee" for fee in state["fees"])
 
-    # 7. Candidato paga a Taxa de Projeto pela UI e a inscrição é concluída.
+    # 6. Candidato paga a Taxa de Projeto pela UI.
     login()
     pay_fee(page, protocol, method="pix")
     assert_status_page(page, protocol, "Aprovado como Projeto")
     state = application_state(protocol)
     assert state["lifecycle_status"] == "approved_as_project"
     assert state["payment_state"] == "paid"
-    assert state["screening"]["decision"] == "approved_as_project"
     assert state["screening"]["teacher_feedback"] == "screening_completed"
     assert {event["code"] for event in state["events"]} >= {
         "application.created",
         "pix.confirmed",
         "audit.submitted",
         "audit.reviewed",
+        "audit.selected_for_audit",
         "meeting.screening_scheduled",
         "meeting.screening_feedback_recorded",
-        "meeting.screening_decided",
+        "application.final_decision_recorded",
     }
 
 

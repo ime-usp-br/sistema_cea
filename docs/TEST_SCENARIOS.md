@@ -679,7 +679,7 @@ Os testes devem considerar as seguintes regras operacionais:
 - submissão vira `approved`;
 - a taxa de inscrição de R$ 80,00 já foi criada na submissão e paga antes do
   envio dos dados (fluxo sequencial), não sendo duplicada na aprovação;
-- inscrição vira `awaiting_screening_scheduling`;
+- inscrição vira `awaiting_final_decision` (parecer soberano);
 - evento registrado.
 
 ---
@@ -690,64 +690,66 @@ Os testes devem considerar as seguintes regras operacionais:
 
 **Resultado esperado:**
 - submissão vira `rejected`;
-- inscrição vira `dataset_rejected_pending_resolution`;
-- secretaria precisa decidir.
+- inscrição vira `awaiting_final_decision`;
+- Secretaria registra o Parecer Final.
 
 ---
 
-## TS-AUD-013 — Secretaria converte em Consulta
+## TS-AUD-013 — Parecer Final aprova como Consulta
 
 **Prioridade:** P0
 
 **Pré-condição:**
-- auditoria rejeitada;
-- Projeto com taxa de inscrição de R$ 80,00 paga (fluxo sequencial exige
-  pagamento antes do envio dos dados).
+- inscrição em `awaiting_final_decision` com avaliação realizada;
+- taxa de inscrição de Projeto (R$ 80,00) paga.
 
 **Resultado esperado:**
 - modalidade vira `consultation`;
-- a taxa de inscrição de Projeto (R$ 80,00) é mantida como paga;
-- gerado complemento de R$ 60,00 para atingir a taxa de Consulta (R$ 140,00);
-- inscrição entra em `awaiting_payment`;
-- resolução registrada.
+- gerado complemento de R$ 60,00 (não gerado se a taxa inicial for isenta);
+- inscrição vira `approved_as_consultation`;
+- `final_decision = approved_as_consultation` e evento registrado.
 
 ---
 
-## TS-AUD-014 — Secretaria rejeita inscrição
+## TS-AUD-014 — Parecer Final não aprova
 
 **Prioridade:** P0
 
 **Resultado esperado:**
 - inscrição vira `not_approved`;
-- nenhuma taxa criada se não houve pagamento;
-- resolução registrada.
+- agendamentos e cobranças abertas são cancelados;
+- nenhuma devolução automática;
+- `final_decision = not_approved` e evento registrado.
 
 ---
 
-## TS-AUD-015 — Secretaria transfere de período
+## TS-AUD-015 — Transferência de período preserva estágio
 
 **Prioridade:** P1
 
 **Resultado esperado:**
-- inscrição associada ao período alvo;
-- auditoria e submissões preservadas;
-- resolução registra `transfer_term`.
+- inscrição associada ao próximo período;
+- auditoria, submissões, revisões e feedback preservados;
+- lifecycle preservado (nunca `transferred`);
+- sem sucessor, `transfer_pending = true` para migração explícita.
 
 ---
 
-## TS-AUD-016 — Auditoria habilitada após resgate
+## TS-AUD-016 — Seleção manual para auditoria após resgate
 
 **Prioridade:** P1
 
 **Pré-condição:**
 - inscrição importada sem dono;
-- candidato resgata a inscrição.
+- candidato resgata a inscrição;
+- taxa paga/isenta (importados dispensados).
 
 **Passos:**
-1. secretaria habilita auditoria manualmente.
+1. Secretaria seleciona a inscrição em uma leva.
 
 **Resultado esperado:**
 - `dataset_audit_required = true`;
+- `audit_selection_batch` sequencial por semestre;
 - inscrição entra em `awaiting_dataset_submission`.
 
 ---
@@ -772,6 +774,85 @@ Os testes devem considerar as seguintes regras operacionais:
 - docente e Secretaria baixam o arquivo da submissão;
 - candidato não acessa arquivo de terceiros;
 - submissão sem arquivo retorna 404.
+
+---
+
+# 7.1 Fluxo acadêmico 09/11 — Parecer Final, Lixeira e cancelamento
+
+## TS-ACAD-001 — Seleção em levas
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- apenas inscrições em `awaiting_audit_selection` com taxa paga/isenta são elegíveis;
+- `audit_selection_batch` é sequencial por semestre (1, 2, 3…);
+- inscrição vira `awaiting_dataset_submission` e candidato é convocado.
+
+## TS-ACAD-002 — Parecer Final divergente da auditoria
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- Secretaria aprova como Projeto sem auditoria aprovada;
+- `final_decision_divergence_alert = true`;
+- evento `application.final_decision_divergence_alert`;
+- Taxa de Projeto é emitida uma única vez.
+
+## TS-ACAD-003 — Parecer Final imutável e exclusivo
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- docente não registra parecer;
+- segundo parecer é recusado;
+- submissão vigente é encerrada em qualquer resultado.
+
+## TS-ACAD-004 — Cancelamento formal
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- candidato só cancela em `awaiting_payment` sem pagamento confirmado;
+- Secretaria cancela inscrições em andamento/aprovadas;
+- cobranças abertas e agendamentos são cancelados;
+- inscrição permanece visível com `canceled` e evento.
+
+## TS-ACAD-005 — Lixeira
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- bloqueada com pagamento confirmado, `requires_review`, devolução ativa ou Pix válido;
+- `soft_deleted_at` preenchido; listas/PDFs deixam de exibir;
+- restauração preserva histórico.
+
+## TS-ACAD-006 — Conversão de modalidade simétrica
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- agendamentos abertos cancelados;
+- taxa oposta não paga marcada `is_canceled=true`;
+- total pago em todas as taxas é considerado;
+- complemento/crédito idempotentes e e-mail de mudança com boleto quando houver.
+
+## TS-ACAD-007 — Taxa cancelada não bloqueia fluxo
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- `FeeRequirement.is_canceled=true` não entra em `payment_state`;
+- não é oferecida para pagamento;
+- mantém valores e trilha contábil.
+
+## TS-ACAD-008 — Transferência preserva auditoria
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- inscrição muda para o próximo semestre sem virar `transferred`;
+- lifecycle e `dataset_audit_state` preservados;
+- submissões e revisões históricas permanecem.
 
 ---
 

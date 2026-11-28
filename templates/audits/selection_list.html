@@ -1,0 +1,99 @@
+{% extends "base/base.html" %}
+
+{% block title %}Seleção para auditoria{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+    {% include "base/_breadcrumbs.html" with current_page="Seleção para auditoria" %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Seleção manual para auditoria</h1>
+        <p class="page-subtitle">
+            Selecione as inscrições que serão convocadas a enviar dados. A numeração
+            das levas é sequencial por semestre.
+        </p>
+    </div>
+</div>
+
+{% if eligible %}
+    <form method="post" action="{% url 'audits:selection_action' %}">
+        {% csrf_token %}
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th><span class="visually-hidden">Selecionar</span></th>
+                        <th>Protocolo</th>
+                        <th>Candidato(a)</th>
+                        <th>Semestre</th>
+                        <th>Criada em</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for application in eligible %}
+                        <tr>
+                            <td>
+                                <input type="checkbox" name="application_ids"
+                                       value="{{ application.pk }}"
+                                       aria-label="Selecionar inscrição {{ application.protocol }}">
+                            </td>
+                            <td>
+                                <a href="{% url 'applications:detail' application.protocol %}">
+                                    {{ application.protocol }}
+                                </a>
+                            </td>
+                            <td>{{ application.researcher_name }}</td>
+                            <td>{{ application.term }}</td>
+                            <td>{{ application.created_at|date:"d/m/Y H:i" }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Convocar selecionadas</button>
+        </div>
+    </form>
+{% else %}
+    <div class="empty-state">
+        <p>Não há inscrições aguardando seleção para auditoria.</p>
+    </div>
+{% endif %}
+
+{% if already_selected %}
+    <h2 class="section-title">Convocações recentes</h2>
+    <div class="table-responsive">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Protocolo</th>
+                    <th>Leva</th>
+                    <th>Estado da auditoria</th>
+                    <th>Convocada em</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for application in already_selected %}
+                    <tr>
+                        <td>
+                            <a href="{% url 'applications:detail' application.protocol %}">
+                                {{ application.protocol }}
+                            </a>
+                        </td>
+                        <td>{{ application.audit_selection_batch|default:"—" }}</td>
+                        <td>{{ application.get_dataset_audit_state_display|default:"—" }}</td>
+                        <td>
+                            {% if application.selected_for_audit_at %}
+                                {{ application.selected_for_audit_at|date:"d/m/Y H:i" }}
+                            {% else %}—{% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endif %}
+{% endblock %}

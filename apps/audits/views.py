@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
+from typing import cast
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -11,13 +11,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 
 from applications.models import ServiceApplication
-from terms.models import AcademicTerm
 from users.mixins import RoleRequiredMixin
 from users.models import User
 
-from .forms import DatasetResolutionForm, DatasetReviewForm, DatasetSubmissionForm
+from .forms import DatasetReviewForm, DatasetSubmissionForm
 from .models import DatasetAuditSubmission
-from .services import DatasetAuditService
+from .services import DatasetAuditError, DatasetAuditService
 
 logger = logging.getLogger(__name__)
 _service = DatasetAuditService()
@@ -30,7 +29,9 @@ class DatasetSubmitView(LoginRequiredMixin, View):
 
     def get_application(self, request, protocol: str) -> ServiceApplication:
         user = cast(User, request.user)
-        return get_object_or_404(ServiceApplication, protocol=protocol, owner=user)
+        return get_object_or_404(
+            ServiceApplication, protocol=protocol, owner=user
+        )
 
     def get(self, request, protocol: str):
         application = self.get_application(request, protocol)
@@ -58,10 +59,15 @@ class DatasetSubmitView(LoginRequiredMixin, View):
                 channel=form.cleaned_data["channel"],
                 uploaded_file=form.cleaned_data.get("file"),
                 external_url=form.cleaned_data.get("external_url") or None,
-                external_link_declaration=form.cleaned_data.get("external_link_declaration", False),
+                external_link_declaration=form.cleaned_data.get(
+                    "external_link_declaration", False
+                ),
+                desidentification_declared=form.cleaned_data.get(
+                    "desidentification_declared", False
+                ),
                 note=form.cleaned_data.get("note") or None,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
             form.add_error(None, str(exc))
             return render(
                 request,
@@ -72,31 +78,85 @@ class DatasetSubmitView(LoginRequiredMixin, View):
         return redirect("applications:detail", protocol=application.protocol)
 
 
-class EnableAuditView(RoleRequiredMixin, View):
-    """Secretaria habilita manualmente a auditoria de dados (D10 / TS-AUD-016)."""
+class AuditSelectionListView(RoleRequiredMixin, View):
+    """Secretaria seleciona, em levas, inscrições elegíveis para auditoria."""
+
+    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+    template_name = "audits/selection_list.html"
+
+    def get(self, request):
+        eligible = (
+            ServiceApplication.objects.select_related("term", "owner")
+            .filter(
+                lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION,
+                modality=ServiceApplication.Modality.PROJECT,
+            )
+            .order_by("term__year", "term__period", "created_at")
+        )
+        already_selected = (
+            ServiceApplication.objects.select_related("term", "owner")
+            .filter(dataset_audit_state__isnull=False)
+            .exclude(
+                lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+            )
+            .order_by("-audit_selection_batch", "-selected_for_audit_at")[:50]
+        )
+        return render(
+            request,
+            self.template_name,
+            {"eligible": eligible, "already_selected": already_selected},
+        )
+
+
+class AuditSelectionActionView(RoleRequiredMixin, View):
+    """Seleciona a leva submetida pela Secretaria (POST + CSRF)."""
 
     allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
 
-    def post(self, request, protocol: str):
-        application = get_object_or_404(ServiceApplication, protocol=protocol)
+    def post(self, request):
+        raw_ids = request.POST.getlist("application_ids")
         try:
-            _service.enable_audit(application=application)
-            messages.success(request, "Auditoria de dados habilitada.")
+            ids = [int(value) for value in raw_ids if str(value).isdigit()]
+        except (TypeError, ValueError):
+            ids = []
+        if not ids:
+            messages.error(request, "Selecione ao menos uma inscrição para auditoria.")
+            return redirect("audits:selection")
+        applications = ServiceApplication.objects.filter(pk__in=ids)
+        try:
+            selected = _service.select_for_audit(
+                applications=applications, selected_by=cast(User, request.user)
+            )
+        except DatasetAuditError as exc:
+            messages.error(request, str(exc))
         except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
             messages.error(request, str(exc))
-        return redirect("applications:detail", protocol=protocol)
+        else:
+            messages.success(
+                request,
+                f"{len(selected)} inscrição(ões) selecionada(s) para auditoria.",
+            )
+        return redirect("audits:selection")
 
 
 class TeacherReviewQueueView(RoleRequiredMixin, View):
     """Fila de submissões pendentes de análise docente."""
 
-    allowed_roles = frozenset({User.Role.TEACHER, User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+    allowed_roles = frozenset(
+        {User.Role.TEACHER, User.Role.SECRETARIAT, User.Role.ADMINISTRATOR}
+    )
     template_name = "audits/teacher_queue.html"
 
     def get(self, request):
         submissions = (
             DatasetAuditSubmission.objects.select_related("application", "submitted_by")
-            .filter(application__lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_DATASET_REVIEW)
+            .filter(
+                is_current=True,
+                application__soft_deleted_at__isnull=True,
+                application__lifecycle_status=(
+                    ServiceApplication.LifecycleStatus.AWAITING_DATASET_REVIEW
+                ),
+            )
             .order_by("-submitted_at")
         )
         return render(request, self.template_name, {"submissions": submissions})
@@ -105,11 +165,15 @@ class TeacherReviewQueueView(RoleRequiredMixin, View):
 class SubmissionFileDownloadView(RoleRequiredMixin, View):
     """Docente/secretaria baixa o arquivo enviado na submissão."""
 
-    allowed_roles = frozenset({User.Role.TEACHER, User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+    allowed_roles = frozenset(
+        {User.Role.TEACHER, User.Role.SECRETARIAT, User.Role.ADMINISTRATOR}
+    )
 
     def get(self, request, submission_id: int):
         submission = get_object_or_404(
-            DatasetAuditSubmission.objects.select_related("file_asset"),
+            DatasetAuditSubmission.objects.select_related(
+                "file_asset", "application"
+            ).filter(application__soft_deleted_at__isnull=True),
             pk=submission_id,
         )
         asset = submission.file_asset
@@ -136,16 +200,20 @@ class SubmissionFileDownloadView(RoleRequiredMixin, View):
 class SubmissionReviewView(RoleRequiredMixin, View):
     """Docente revisa uma submissão específica."""
 
-    allowed_roles = frozenset({User.Role.TEACHER, User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+    allowed_roles = frozenset(
+        {User.Role.TEACHER, User.Role.SECRETARIAT, User.Role.ADMINISTRATOR}
+    )
     template_name = "audits/review_form.html"
 
     def get_submission(self, submission_id: int) -> DatasetAuditSubmission:
         submission = get_object_or_404(
-            DatasetAuditSubmission.objects.select_related("application", "submitted_by").select_related(
-                "file_asset"
-            ),
+            DatasetAuditSubmission.objects.select_related(
+                "application", "submitted_by", "file_asset"
+            ).filter(application__soft_deleted_at__isnull=True),
             pk=submission_id,
         )
+        if not submission.is_current:
+            raise Http404("Submissão não é a vigente.")
         if submission.application.lifecycle_status != (
             ServiceApplication.LifecycleStatus.AWAITING_DATASET_REVIEW
         ):
@@ -155,7 +223,9 @@ class SubmissionReviewView(RoleRequiredMixin, View):
     def get(self, request, submission_id: int):
         submission = self.get_submission(submission_id)
         form = DatasetReviewForm()
-        return render(request, self.template_name, {"submission": submission, "form": form})
+        return render(
+            request, self.template_name, {"submission": submission, "form": form}
+        )
 
     def post(self, request, submission_id: int):
         submission = self.get_submission(submission_id)
@@ -174,7 +244,7 @@ class SubmissionReviewView(RoleRequiredMixin, View):
                 outcome=form.cleaned_data["outcome"],
                 note=form.cleaned_data.get("note") or None,
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
             form.add_error(None, str(exc))
             return render(
                 request,
@@ -183,69 +253,3 @@ class SubmissionReviewView(RoleRequiredMixin, View):
                 status=400,
             )
         return redirect("audits:teacher_queue")
-
-
-class RejectedResolutionListView(RoleRequiredMixin, View):
-    """Secretaria lista auditorias rejeitadas pendentes de decisão."""
-
-    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
-    template_name = "audits/resolution_list.html"
-
-    def get(self, request):
-        submissions = (
-            DatasetAuditSubmission.objects.select_related("application")
-            .filter(
-                state=DatasetAuditSubmission.State.REJECTED,
-                application__lifecycle_status=(
-                    ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION
-                ),
-            )
-            .order_by("-submitted_at")
-        )
-        return render(request, self.template_name, {"submissions": submissions})
-
-
-class SubmissionResolutionView(RoleRequiredMixin, View):
-    """Secretaria decide o destino de uma auditoria rejeitada."""
-
-    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
-    template_name = "audits/resolution_form.html"
-
-    def get_submission(self, submission_id: int) -> DatasetAuditSubmission:
-        submission = get_object_or_404(
-            DatasetAuditSubmission.objects.select_related("application"),
-            pk=submission_id,
-        )
-        if submission.application.lifecycle_status != (
-            ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION
-        ):
-            raise Http404("Submissão não está pendente de decisão administrativa.")
-        return submission
-
-    def get_context(self, submission: DatasetAuditSubmission) -> dict[str, Any]:
-        terms = AcademicTerm.objects.all().order_by("-year", "period")
-        return {"submission": submission, "form": DatasetResolutionForm(), "terms": terms}
-
-    def get(self, request, submission_id: int):
-        submission = self.get_submission(submission_id)
-        return render(request, self.template_name, self.get_context(submission))
-
-    def post(self, request, submission_id: int):
-        submission = self.get_submission(submission_id)
-        form = DatasetResolutionForm(request.POST)
-        target_term_id = request.POST.get("target_term")
-        if form.is_valid():
-            try:
-                _service.resolve_rejection(
-                    submission=submission,
-                    decided_by=cast(User, request.user),
-                    resolution=form.cleaned_data["resolution"],
-                    note=form.cleaned_data.get("note") or None,
-                    target_term=AcademicTerm.objects.filter(pk=target_term_id).first() if target_term_id else None,
-                )
-                return redirect("audits:resolution_list")
-            except Exception as exc:
-                form.add_error(None, str(exc))
-        context = self.get_context(submission)
-        context["form"] = form
-        return render(request, self.template_name, context, status=400)

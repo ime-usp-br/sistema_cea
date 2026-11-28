@@ -9,20 +9,16 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import date, timedelta
 
 from helpers import (
     BASE_URL,
     assert_status_page,
     create_consultation_via_ui,
     create_project_via_ui,
-    open_first_screening_decision,
-    open_teacher_feedback,
     pay_fee,
-    register_decision,
-    register_feedback,
+    prepare_project_for_audit,
+    register_final_decision,
     review_submission_by_protocol,
-    schedule_screening_for,
     submit_dataset_file,
 )
 from playwright.sync_api import Page, expect
@@ -40,7 +36,7 @@ def test_E2E_N3_01_pagar_taxa_de_inscricao_por_pix(
     pay_fee(page, protocol, method="pix")
     page.goto(f"{BASE_URL}/inscricoes/{protocol}/")
     _detail(page)
-    expect(page.locator("body")).to_contain_text("Aguardando envio de dados")
+    expect(page.locator("body")).to_contain_text("Aguardando agendamento da triagem")
 
 
 # Cobre: TS-FEE-001, TS-PAY-009, TS-PAY-012
@@ -49,30 +45,25 @@ def test_E2E_N3_04_projeto_paga_taxa_de_projeto_pela_ui(
 ) -> None:
     protocol = create_project_via_ui(page, login, track_protocol, e2e_term["id"])
     pay_fee(page, protocol, method="pix")
-    assert_status_page(page, protocol, "Aguardando envio de dados")
+    assert_status_page(page, protocol, "Aguardando agendamento da triagem")
 
+    prepare_project_for_audit(page, login_as, protocol)
+    login()
     submit_dataset_file(page, protocol)
     login_as("teacher")
     review_submission_by_protocol(page, protocol, "approved", "Dados adequados.")
     login_as("secretariat")
-    schedule_screening_for(
-        page, protocol, (date.today() - timedelta(days=1)).isoformat()
-    )
-    login_as("teacher")
-    open_teacher_feedback(page, "/triagens/", protocol)
-    register_feedback(page, "screening_completed")
-    login_as("secretariat")
-    open_first_screening_decision(page, protocol)
-    register_decision(page, "approved_as_project")
+    register_final_decision(page, protocol, "approved_as_project")
 
     state = application_state(protocol)
-    assert state["lifecycle_status"] == "awaiting_payment"
+    assert state["lifecycle_status"] == "approved_as_project"
     assert any(fee["type"] == "project_fee" for fee in state["fees"])
 
     login()
     page.goto(f"{BASE_URL}/inscricoes/{protocol}/")
     _detail(page)
-    expect(page.locator("body")).to_contain_text("Aguardando pagamento")
+    expect(page.locator("body")).to_contain_text("Parcialmente pago")
+    expect(page.locator("body")).to_contain_text("Pagar Taxa de Projeto")
     pay_fee(page, protocol, method="pix")
     assert_status_page(page, protocol, "Aprovado como Projeto")
 
@@ -85,9 +76,9 @@ def test_E2E_N7_01_candidato_solicita_reembolso_sem_403(
     pay_fee(page, protocol, method="pix")
     page.goto(f"{BASE_URL}/reembolsos/inscricao/{protocol}/solicitar/")
     _detail(page)
-    page.fill('input[name="amount"]', "100.00")
+    page.fill('input[name="amount"]', "140.00")
     page.fill('textarea[name="reason"]', "Desistência E2E.")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     _detail(page)
     expect(page).to_have_url(re.compile(rf".*/inscricoes/{protocol}/$"))
     expect(page.locator("body")).to_contain_text("Desistência E2E.")
@@ -149,14 +140,14 @@ def test_E2E_N1_02_cadastro_bloqueia_login_ate_confirmar(
     page.fill('input[name="email"]', email)
     page.fill('input[name="password1"]', "senha-forte-123")
     page.fill('input[name="password2"]', "senha-forte-123")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     _detail(page)
     expect(page.locator("body")).to_contain_text("Confirme seu e-mail")
 
     page.goto(f"{BASE_URL}/auth/login/")
     page.fill("#id_username", email)
     page.fill("#id_password", "senha-forte-123")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     # A página de login usa <h2>; espera pela mensagem de bloqueio, não pelo título.
     expect(page.locator("body")).to_contain_text("Confirme seu e-mail")
 

@@ -110,7 +110,7 @@ def create_project_via_ui(
         page.fill('input[name="contact_email"]', contact_email)
         page.fill('input[name="contact_email_confirmation"]', contact_email)
     page.once("dialog", lambda dialog: dialog.accept())
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(_re.compile(r".*/inscricoes/\d{9}/$"))
     protocol = page.url.rstrip("/").split("/")[-1]
     track_protocol(protocol)
@@ -134,7 +134,7 @@ def create_consultation_via_ui(
         page.fill('input[name="contact_email"]', contact_email)
         page.fill('input[name="contact_email_confirmation"]', contact_email)
     page.once("dialog", lambda dialog: dialog.accept())
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page).to_have_url(_re.compile(r".*/inscricoes/\d{9}/$"))
     protocol = page.url.rstrip("/").split("/")[-1]
     track_protocol(protocol)
@@ -156,7 +156,7 @@ def pay_fee(page: Page, protocol: str, method: str = "pix") -> None:
     page.goto(f"{BASE_URL}/pagamento/inscricao/{protocol}/")
     wait_for_page(page, "Pagamento")
     page.select_option('select[name="method"]', _payment_method_value(method))
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     expect(page.locator("button:has-text('Simular pagamento (dev)')")).to_be_visible()
     simulate_payment(page)
 
@@ -176,7 +176,8 @@ def submit_dataset_external_link(
     page.select_option('select[name="channel"]', "external_link")
     page.fill('input[name="external_url"]', url)
     page.check('input[name="external_link_declaration"]')
-    page.click("button[type='submit']")
+    page.check('input[name="desidentification_declared"]')
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
 
@@ -185,7 +186,7 @@ def review_submission(page: Page, outcome: str, note: str = "Revisão E2E") -> N
     expect(page.locator('select[name="outcome"]')).to_be_visible()
     page.select_option('select[name="outcome"]', outcome)
     page.fill('textarea[name="note"]', note)
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
 
@@ -197,7 +198,7 @@ def schedule_screening(page: Page, protocol: str, date_str: str) -> None:
     page.fill('input[name="scheduled_time"]', "10:00")
     page.select_option('select[name="meeting_mode"]', "online")
     page.fill('input[name="virtual_link"]', "https://meet.example.com/e2e")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
 
@@ -209,7 +210,7 @@ def schedule_consultation(page: Page, protocol: str, date_str: str) -> None:
     page.fill('input[name="scheduled_time"]', "10:00")
     page.select_option('select[name="meeting_mode"]', "online")
     page.fill('input[name="virtual_link"]', "https://meet.example.com/e2e")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
 
@@ -289,8 +290,9 @@ def submit_dataset_file(page: Page, protocol: str, filename: str = "dados-e2e.cs
         "mimeType": "text/csv",
         "buffer": b"coluna_a,coluna_b\n1,2\n",
     })
+    page.check('input[name="desidentification_declared"]')
     page.fill('textarea[name="note"]', "Dados enviados pelo E2E.")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
 
@@ -315,7 +317,7 @@ def schedule_screening_for(page: Page, protocol: str, date_str: str, mode: str =
         page.fill('input[name="virtual_link"]', "https://meet.example.com/e2e")
     else:
         page.fill('input[name="place"]', "Sala E2E")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
 
@@ -329,7 +331,7 @@ def schedule_consultation_for(page: Page, protocol: str, date_str: str, mode: st
         page.fill('input[name="virtual_link"]', "https://meet.example.com/e2e")
     else:
         page.fill('input[name="place"]', "Sala E2E")
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     wait_for_page(page)
 
 
@@ -375,7 +377,7 @@ def start_payment(page: Page, protocol: str, method: str = "pix", fee_id: int | 
     page.goto(url)
     wait_for_page(page, "Pagamento")
     page.select_option('select[name="method"]', _payment_method_value(method))
-    page.click("button[type='submit']")
+    page.click("main button[type='submit']")
     if method == "pix":
         wait_for_page(page, "Pagamento via Pix")
     else:
@@ -395,3 +397,40 @@ def set_application_term(page: Page, term_id: int | str) -> None:
     field = page.locator('input[name="term"]')
     field.wait_for(state="attached")
     field.evaluate("(element, value) => { element.value = value; }", str(term_id))
+
+
+def select_application_for_audit(page: Page, protocol: str) -> None:
+    """Secretaria convoca a inscrição em uma leva de auditoria pela UI."""
+    page.goto(f"{BASE_URL}/auditoria/selecao/")
+    wait_for_page(page)
+    row = page.locator("tr", has_text=protocol).first
+    expect(row).to_be_visible()
+    row.locator('input[name="application_ids"]').check()
+    page.click("button:has-text('Convocar selecionadas')")
+    wait_for_page(page)
+
+
+def register_final_decision(
+    page: Page, protocol: str, decision: str, note: str = "Parecer E2E."
+) -> None:
+    """Secretaria registra o Parecer Final soberano pela UI."""
+    page.goto(f"{BASE_URL}/parecer/{protocol}/")
+    wait_for_page(page)
+    page.select_option('select[name="decision"]', decision)
+    page.fill('textarea[name="note"]', note)
+    page.click("button:has-text('Registrar Parecer Final')")
+    wait_for_page(page)
+
+
+def prepare_project_for_audit(page: Page, login_as, protocol: str) -> None:
+    """Realiza triagem, feedback e seleção manual antes do envio de dados."""
+    from datetime import date, timedelta
+
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    login_as("secretariat")
+    schedule_screening_for(page, protocol, yesterday)
+    login_as("teacher")
+    open_teacher_feedback(page, "/triagens/", protocol)
+    register_feedback(page, "screening_completed")
+    login_as("secretariat")
+    select_application_for_audit(page, protocol)

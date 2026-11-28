@@ -9,14 +9,14 @@ from helpers import (
     create_consultation_via_ui,
     create_project_via_ui,
     open_first_consultation_decision,
-    open_first_screening_decision,
     open_teacher_feedback,
     pay_fee,
+    prepare_project_for_audit,
     register_decision,
     register_feedback,
+    register_final_decision,
     review_submission_by_protocol,
     schedule_consultation_for,
-    schedule_screening_for,
     start_payment,
     submit_dataset_file,
     wait_for_page,
@@ -51,6 +51,8 @@ def test_E2E_NOT_002_003_correcao_e_aprovacao_notificam_candidato(
         contact_email=candidate_account["email"],
     )
     pay_fee(page, protocol, "pix")
+    prepare_project_for_audit(page, login_as, protocol)
+    login()
     submit_dataset_file(page, protocol)
 
     login_as("teacher")
@@ -77,7 +79,8 @@ def test_E2E_NOT_002_003_correcao_e_aprovacao_notificam_candidato(
     email = latest_email(
         to=candidate_account["email"], subject_contains="Dados aprovados"
     )
-    assert "pagamento" in email["body"].lower()
+    assert "nenhuma taxa" in email["body"].lower()
+    assert "parecer final" in email["body"].lower()
 
 
 # Cobre: TS-NOT-004
@@ -99,6 +102,8 @@ def test_E2E_NOT_004_rejeicao_notifica_candidato_e_secretaria(
         contact_email=candidate_account["email"],
     )
     pay_fee(page, protocol, "pix")
+    prepare_project_for_audit(page, login_as, protocol)
+    login()
     submit_dataset_file(page, protocol)
 
     login_as("teacher")
@@ -355,12 +360,12 @@ def test_E2E_NOT_012_triagem_agendada_e_decidida_notifica_candidato(
         contact_email=candidate_account["email"],
     )
     pay_fee(page, protocol, "pix")
+    prepare_project_for_audit(page, login_as, protocol)
+    login()
     submit_dataset_file(page, protocol)
     login_as("teacher")
     review_submission_by_protocol(page, protocol, "approved", "Dados adequados.")
 
-    login_as("secretariat")
-    schedule_screening_for(page, protocol, YESTERDAY)
     scheduled = _dispatch(application_state(protocol), "screening_scheduled")
     assert scheduled["status"] == "sent"
     assert scheduled["recipient"] == candidate_account["email"]
@@ -368,20 +373,23 @@ def test_E2E_NOT_012_triagem_agendada_e_decidida_notifica_candidato(
         to=candidate_account["email"],
         subject_contains=f"Triagem agendada — inscrição {protocol}",
     )
+    invited = _dispatch(
+        application_state(protocol), "audit_selection_invitation"
+    )
+    assert invited["status"] == "sent"
+    assert invited["recipient"] == candidate_account["email"]
 
-    login_as("teacher")
-    open_teacher_feedback(page, "/triagens/", protocol)
-    register_feedback(page, "screening_completed")
     login_as("secretariat")
-    open_first_screening_decision(page, protocol)
-    register_decision(page, "approved_as_project")
+    register_final_decision(page, protocol, "approved_as_project")
 
-    decided = _dispatch(application_state(protocol), "screening_decision")
+    decided = _dispatch(
+        application_state(protocol), "final_decision_approved_project"
+    )
     assert decided["status"] == "sent"
     assert decided["recipient"] == candidate_account["email"]
     latest_email(
         to=candidate_account["email"],
-        subject_contains=f"Resultado da triagem — inscrição {protocol}",
+        subject_contains="Parecer final — aprovado como Projeto",
     )
 
 

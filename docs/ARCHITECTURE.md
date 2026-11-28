@@ -383,7 +383,8 @@ Responsável por:
 | Solicitação de reembolso | `RefundRequest` |
 | Auditoria de dados | `DatasetAuditSubmission` |
 | Revisão docente | `DatasetAuditReview` |
-| Decisão administrativa | `DatasetAuditResolution` |
+| Decisão administrativa (histórica, aposentada) | `DatasetAuditResolution` |
+| Parecer Final | `FinalDecisionService` (campos `final_decision*` em `ServiceApplication`) |
 | Triagem de Projeto | `ProjectScreening` |
 | Reunião de Consulta | `ConsultationMeeting` |
 | Evento/auditoria | `ApplicationEvent` |
@@ -950,358 +951,189 @@ Regras:
 
 ---
 
-## 14. Fluxo do candidato
+## 14. Fluxo do candidato (processo acadêmico 09/11)
 
-## 14.1 Projeto
-
-O fluxo do Projeto é **estritamente sequencial**: a auditoria de dados é
-inserida entre o pagamento da taxa de inscrição e o agendamento da triagem.
-A taxa de inscrição (R$ 80,00) é criada já na submissão, mas a inscrição inicia
-aguardando o pagamento.
-
-```text
-Submissão (inscrição criada; taxa de inscrição R$ 80,00; awaiting_payment)
-  ↓
-Pagamento da taxa de inscrição
-  ↓
-Envio de dados para auditoria (awaiting_dataset_submission)
-  ↓
-Análise docente (awaiting_dataset_review)
-  ↓
-Se aprovado → awaiting_screening_scheduling
-```
-
-Se houver pedido de correção:
+O fluxo do Projeto é **sequencial**: a taxa de inscrição (R$ 80,00) é criada na
+submissão; após o pagamento/isentação a Secretaria agenda a triagem; o docente
+registra apenas o feedback; a Secretaria seleciona manualmente a inscrição para
+auditoria (em levas); o docente revisa os dados; e a Secretaria registra o
+**Parecer Final soberano**. A Taxa de Projeto (R$ 250,00 ou R$ 190,00 com
+crédito) só é emitida no Parecer Final `approved_as_project`.
 
 ```text
-Análise docente
-  ↓
-Pedido de correção (awaiting_dataset_correction)
-  ↓
-Candidato corrige e reenvia
-  ↓
-Nova análise (awaiting_dataset_review)
+Submissão (taxa de inscrição R$ 80,00; awaiting_payment)
+  ↓ pagamento/isentação
+awaiting_screening_scheduling
+  ↓ Secretaria agenda
+awaiting_screening_result
+  ↓ Docente: screening_completed
+awaiting_audit_selection
+  ↓ Secretaria seleciona em leva (batch 1..N)
+awaiting_dataset_submission
+  ↓ candidato envia dados desidentificados
+awaiting_dataset_review
+  ↓ docente aprova/rejeita/corrige
+awaiting_final_decision
+  ↓ Secretaria (Parecer Final)
+approved_as_project | approved_as_consultation | not_approved
 ```
 
-Se houver rejeição:
+Correção e rejeição:
 
 ```text
-Rejeição docente (dataset_rejected_pending_resolution)
-  ↓
-Decisão administrativa:
-    - converter em consulta
-    - rejeitar
-    - transferir período
+awaiting_dataset_review
+  ↓ needs_correction → awaiting_dataset_correction → awaiting_dataset_review
+  ↓ rejected         → awaiting_final_decision (Parecer Final decide)
 ```
 
-Continuação na triagem:
+A auditoria **não bloqueia** o Parecer Final: a Secretaria pode aprovar como
+Projeto mesmo sem auditoria aprovada. Nesse caso grava
+`final_decision_divergence_alert=True` e o evento
+`application.final_decision_divergence_alert`.
 
-```text
-Agendamento de triagem (awaiting_screening_scheduling → awaiting_screening_result)
-  ↓
-Decisão da triagem:
-  - aprovado como projeto → cria Taxa de Projeto (R$ 250,00) → awaiting_payment
-       ↓
-       Pagamento da Taxa de Projeto → approved_as_project
-  - aprovado como consulta → approved_as_consultation
-  - não aprovado → not_approved
-```
+### 14.1 Triagem e reunião
 
----
+- Triagem (Projeto): feedback `screening_completed` encerra a triagem e leva a
+  inscrição a `awaiting_audit_selection`. Não existe decisão final na triagem.
+- Feedback `screening_not_completed` mantém a inscrição em
+  `awaiting_screening_result`; a Secretaria pode **Reagendar** (novo ciclo de
+  feedback, histórico preservado) ou **Encerrar como Não aprovado** (RN-027).
+- Consulta: após `consultation_completed`, a Secretaria decide
+  `approved_as_project` (promoção ao fluxo de Projeto, sem emitir a Taxa de
+  Projeto na hora), `approved_as_consultation` ou `not_approved`.
+- Agendamento exige taxa inicial paga ou isenta (RN-025), exceto importados.
+- Reagendamento/cancelamento: bloqueados após `completed`; evento cancelado
+  pode ser reagendado/reaberto sem duplicar histórico.
 
-## 14.2 Consulta
+### 14.2 Cancelamento, Lixeira e transferência
 
-```text
-Login ou cadastro
-  ↓
-Nova inscrição Consulta
-  ↓
-Submissão
-  ↓
-Pagamento
-  ↓
-Agendamento de reunião de consulta
-```
+- **Cancelamento formal** (`ApplicationCancellationService`): permitido ao
+  candidato apenas em `awaiting_payment` sem pagamento confirmado; pela
+  Secretaria/Admin em inscrições em andamento (e aprovadas, para viabilizar
+  devolução). Fecha cobranças abertas, agendamentos e submissão vigente, grava
+  `application.canceled` e mantém a inscrição visível.
+- **Lixeira** (`ApplicationSoftDeleteService`): só para inscrições **sem**
+  pagamento confirmado, sem `requires_review`, sem devolução ativa e sem Pix
+  dentro da validade; preenche `soft_deleted_at`, fecha cobranças/agendamentos e
+  grava `application.deleted`. A restauração preserva todo o histórico.
+- **Transferência de semestre** (`TermTransferService`, porta única): bloqueada
+  em `approved_*`, `not_approved`, `canceled`; nunca usa `transferred` como novo
+  destino. Preserva o estágio alcançado (auditoria aprovada/rejeitada,
+  submissões, triagem/reunião realizadas). Sem sucessor imediato, marca
+  `transfer_pending=True` para migração explícita na tela de semestres.
+
+### 14.3 Conversão de modalidade
+
+`apps/payments/modality.py` é a **porta única** de conversão Projeto ↔ Consulta.
+A conversão aplica limpeza simétrica: cancela agendamentos abertos, taxa oposta
+não paga (`is_canceled=True`), instrumentos em aberto, encerra submissões
+vigentes e recalcula complemento/crédito. O total pago de todas as taxas é
+considerado (excesso registrado, sem cobrança indevida).
 
 ---
 
 ## 15. Máquina de estados da inscrição
 
-## 15.1 Status principais
+## 15.1 Status
 
 | Código | Rótulo sugerido |
 |---|---|
-| `awaiting_dataset_submission` | Aguardando envio de dados |
-| `awaiting_dataset_review` | Aguardando análise de dados |
-| `awaiting_dataset_correction` | Aguardando correção de dados |
-| `dataset_rejected_pending_resolution` | Dados rejeitados — aguardando decisão |
 | `awaiting_payment` | Aguardando pagamento |
 | `awaiting_screening_scheduling` | Aguardando agendamento da triagem |
 | `awaiting_screening_result` | Aguardando resultado da triagem |
-| `awaiting_consultation_scheduling` | Aguardando agendamento da reunião de consulta |
-| `awaiting_consultation_result` | Aguardando resultado da reunião de consulta |
+| `awaiting_consultation_scheduling` | Aguardando agendamento da reunião |
+| `awaiting_consultation_result` | Aguardando resultado da reunião |
+| `awaiting_audit_selection` | Aguardando seleção para auditoria |
+| `awaiting_dataset_submission` | Aguardando envio de dados |
+| `awaiting_dataset_review` | Aguardando análise de dados |
+| `awaiting_dataset_correction` | Aguardando correção de dados |
+| `awaiting_final_decision` | Aguardando Parecer Final |
 | `approved_as_project` | Aprovado como projeto |
 | `approved_as_consultation` | Aprovado como consulta |
 | `not_approved` | Não aprovado |
-| `transferred` | Transferida |
 | `canceled` | Cancelada |
+| `transferred` | Legado (aposentado como destino) |
 
----
+`transferred` permanece apenas para leitura de registros históricos; novas
+transferências preservam o estado acadêmico e atualizam `term`.
 
-## 15.2 Fluxo de Projeto
+## 15.2 Transições
 
-```text
-awaiting_payment            (taxa de inscrição R$ 80,00 criada na submissão)
-  ↓
-awaiting_dataset_submission (após pagar a taxa de inscrição)
-  ↓
-awaiting_dataset_review
-  ↓
-Se correção solicitada:
-    awaiting_dataset_correction
-        ↓
-    awaiting_dataset_review
-  ↓
-Se aprovado:
-    awaiting_screening_scheduling
-        ↓
-    awaiting_screening_result
-        ↓
-    (aprovado como projeto) cria Taxa de Projeto R$ 250,00
-        ↓
-    awaiting_payment
-        ↓
-    approved_as_project
-  ou, na triagem:
-    approved_as_consultation
-  ou:
-    not_approved
-```
+As transições canônicas vivem em `apps/applications/state_machine.py`. Destaques:
 
-Se rejeitado:
-
-```text
-awaiting_dataset_review
-  ↓
-dataset_rejected_pending_resolution
-  ↓
-convert_to_consultation
-reject_application
-transfer_term
-```
-
----
-
-## 15.3 Fluxo de Consulta
-
-```text
-submitted
-  ↓
-awaiting_payment
-  ↓
-awaiting_consultation_scheduling
-  ↓
-awaiting_consultation_result
-  ↓
-approved_as_project
-approved_as_consultation
-not_approved
-```
+- pagamento/isentação da taxa inicial: `awaiting_payment → awaiting_screening_scheduling`
+  (Projeto) ou `→ awaiting_consultation_scheduling` (Consulta);
+- `screening_completed`: `awaiting_screening_result → awaiting_audit_selection`;
+- seleção manual: `awaiting_audit_selection → awaiting_dataset_submission`;
+- revisão aprovada/rejeitada: `awaiting_dataset_review → awaiting_final_decision`;
+- Parecer Final: `awaiting_final_decision → approved_as_project |
+  approved_as_consultation | not_approved` (também aceito diretamente de
+  `awaiting_audit_selection` e dos estados de auditoria);
+- cancelamento: permitido a partir dos estados em andamento e de `approved_*`;
+- `not_approved`, `canceled` e `transferred` são terminais.
 
 ---
 
 ## 16. Auditoria de dados
 
-A auditoria é obrigatória para Projetos criados por usuários autenticados.
+A auditoria é manual e em **levas** (RN-028). A antiga decisão administrativa
+pós-rejeição (`DatasetAuditResolution`) foi **aposentada dos fluxos ativos**;
+o modelo permanece somente para leitura histórica. O destino da revisão é sempre
+o Parecer Final.
 
-Ela ocorre de forma **sequencial** após o pagamento da taxa de inscrição: o
-Projeto inicia aguardando o pagamento da taxa de inscrição; ao pagar, o
-candidato envia os dados para auditoria; e a triagem só é agendada após a
-aprovação da auditoria.
+## 16.1 Seleção para auditoria
 
----
+`DatasetAuditService.select_for_audit()`:
 
-## 16.1 Elegibilidade
-
-Regras:
-
-- somente Projetos podem passar por auditoria;
-- somente inscrições com usuário dono podem ser obrigadas a passar pela auditoria;
-- inscrições importadas sem dono não entram automaticamente na auditoria;
-- após resgate da inscrição por conta autenticada, a secretaria pode habilitar auditoria caso a caso.
-
-Campo:
-
-```text
-dataset_audit_required
-```
-
----
+- exige modalidade Projeto, inscrição viva, `awaiting_audit_selection` e taxa de
+  inscrição paga/isenta (importados dispensados);
+- usa `transaction.atomic()` + `select_for_update()` (sem `skip_locked`, MariaDB
+  10.5) e trava o semestre para numerar a leva;
+- grava `audit_selection_batch` (1..N por semestre), `selected_for_audit_at`,
+  `dataset_audit_required=True`, estado `awaiting_submission` e evento
+  `audit.selected_for_audit`;
+- envia `audit_selection_invitation` ao candidato.
 
 ## 16.2 Submissão de dados
 
-Entidade:
+- exige declaração de **desidentificação**;
+- canal por arquivo: extensões permitidas (CSV/XLS(X)/ODS/PDF/TXT/JSON/ZIP/SAV/DTA),
+  até 10 MB, MIME perigoso bloqueado;
+- canal por link: **exclusivamente HTTPS**, com bloqueio de SSRF (loopback,
+  IP privado/link-local, `.local`, `metadata.google.internal`);
+- fecha a submissão anterior (`is_current=False`, `current_unique_lock=NULL`) e
+  grava a nova como vigente;
+- move a inscrição para `awaiting_dataset_review`.
 
-```text
-DatasetAuditSubmission
-```
+## 16.3 Revisão docente
 
-Campos:
+Resultados: `approved`, `rejected`, `needs_correction`.
 
-| Campo | Descrição |
-|---|---|
-| `application` | inscrição |
-| `submitted_by` | candidato |
-| `submission_channel` | `file` ou `external_link` |
-| `file_asset` | arquivo, se houver |
-| `external_url` | URL externa, se houver |
-| `external_link_declaration` | candidato declarou acesso |
-| `note` | observação |
-| `state` | estado |
-| `submitted_at` | data |
+- `needs_correction` → `awaiting_dataset_correction`;
+- `approved`/`rejected` → `awaiting_final_decision`, preservando
+  `dataset_audit_state`;
+- cada revisão grava evento `audit.reviewed`.
 
----
+## 16.4 Parecer Final soberano
 
-## 16.3 Canal por arquivo
+`FinalDecisionService.record_final_decision()`:
 
-Regras:
-
-- tamanho máximo: 10 MB;
-- armazenado como `FileAsset`;
-- propósito `dataset_submission`;
-- download restrito;
-- checksum registrado.
-
----
-
-## 16.4 Canal por link externo
-
-O sistema aceita qualquer URL externa válida.
-
-Regras:
-
-- candidato informa a URL;
-- candidato declara que o link está acessível;
-- o sistema não baixa automaticamente o conteúdo;
-- docente analisa manualmente;
-- se o link estiver inacessível, docente pode solicitar correção;
-- a URL é exibida com atributos seguros:
-  - `target="_blank"`
-  - `rel="noopener noreferrer"`
-
-Validações mínimas:
-
-- URL bem formada;
-- protocolo HTTP ou HTTPS;
-- comprimento máximo razoável.
-
----
-
-## 16.5 Revisão docente
-
-Entidade:
-
-```text
-DatasetAuditReview
-```
-
-Campos:
-
-| Campo | Descrição |
-|---|---|
-| `submission` | submissão |
-| `reviewer` | docente |
-| `outcome` | resultado |
-| `note` | observação |
-| `reviewed_at` | data |
-
-Resultados possíveis:
-
-| Código | Descrição |
-|---|---|
-| `approved` | aprovado |
-| `rejected` | rejeitado |
-| `needs_correction` | correção solicitada |
-
----
-
-## 16.6 Pedido de correção
-
-Quando o docente solicita correção:
-
-1. submissão atual recebe estado `needs_correction`;
-2. inscrição entra em `awaiting_dataset_correction`;
-3. candidato é notificado;
-4. candidato envia nova submissão;
-5. nova submissão é criada;
-6. inscrição volta para `awaiting_dataset_review`.
-
-Histórico completo é preservado.
-
----
-
-## 16.7 Decisão administrativa
-
-Se o docente rejeitar os dados, a secretaria decide.
-
-Entidade:
-
-```text
-DatasetAuditResolution
-```
-
-Campos:
-
-| Campo | Descrição |
-|---|---|
-| `submission` | submissão rejeitada |
-| `decided_by` | secretaria/admin |
-| `resolution` | decisão |
-| `note` | observação |
-| `decided_at` | data |
-
-Decisões possíveis:
-
-| Código | Descrição |
-|---|---|
-| `convert_to_consultation` | converter em consulta |
-| `reject_application` | rejeitar inscrição |
-| `transfer_term` | transferir de período |
-
----
-
-## 16.8 Efeitos das decisões
-
-### Converter em consulta
-
-Efeitos:
-
-- modalidade vira `consultation`;
-- inscrição segue fluxo de consulta;
-- taxa de consulta é gerada se não houver pagamento aplicável;
-- eventos registrados;
-- candidato notificado.
-
-### Rejeitar inscrição
-
-Efeitos:
-
-- status vira `not_approved`;
-- inscrição encerrada;
-- eventos registrados;
-- candidato notificado.
-
-Se houver pagamento anterior, a secretaria pode criar solicitação de reembolso ou avaliar conversão, conforme o caso.
-
-### Transferir período
-
-Efeitos:
-
-- inscrição move para próximo período;
-- mantém dados;
-- mantém auditoria/submissões;
-- se ainda aplicável, mantém necessidade de auditoria;
-- evento registrado.
+- exclusivo de Secretaria/Administrador, com conflito de interesse e
+  `select_for_update()`;
+- imutável após o registro;
+- exige avaliação válida (feedback de encontro realizado) para aprovar;
+  `not_approved` aceita encerramento de faltoso com feedback
+  `screening_not_completed`;
+- divergência em relação à auditoria gera
+  `application.final_decision_divergence_alert` e o campo booleano homônimo;
+- encerra a submissão vigente (`is_current=False`) em todos os resultados;
+- `approved_as_project`: emite Taxa de Projeto idempotente (R$ 250,00 ou
+  R$ 190,00 com crédito válido de R$ 60,00);
+- `approved_as_consultation`: modalidade Consulta, sem auditoria; cria
+  complemento idempotente de R$ 60,00 se a taxa inicial paga foi R$ 80,00,
+  exceto quando `application_fee.is_waived`;
+- `not_approved`: cancela agendamentos e cobranças em aberto, sem devolução
+  automática.
 
 ---
 

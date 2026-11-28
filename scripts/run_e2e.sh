@@ -32,14 +32,20 @@ echo "==> Subindo a stack E2E isolada (${PROJECT_NAME})"
 "${COMPOSE[@]}" up -d --build --wait web db redis senhaunica-faker
 
 echo "==> Executando a suíte E2E (Playwright + Chromium)"
+E2E_LOG="$(mktemp -t cea-e2e.XXXXXX.log)"
 set +e
 "${COMPOSE[@]}" run --rm --build \
     -e E2E_BASE_URL="http://web:8000" \
     -e E2E_HOST_ROOT="${ROOT}" \
     -e COMPOSE_PROJECT_NAME="${PROJECT_NAME}" \
     e2e \
-    pytest -q -p no:cacheprovider e2e -c e2e/pytest.ini ${E2E_ARGS:-} "$@"
-RESULT=$?
+    pytest -q -p no:cacheprovider e2e -c e2e/pytest.ini ${E2E_ARGS:-} "$@" \
+    2>&1 | tee "${E2E_LOG}"
+RESULT=${PIPESTATUS[0]}
+# O docker compose pode mascarar o código do pytest; o sumário é a fonte.
+if grep -qE "[0-9]+ (failed|error)" "${E2E_LOG}"; then
+    RESULT=1
+fi
 set -e
 
 if [[ ${RESULT} -ne 0 ]]; then

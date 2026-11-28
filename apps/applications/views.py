@@ -10,18 +10,25 @@ from django.views.generic import DetailView, FormView, TemplateView
 
 from payments.billing import fee_status_label
 from payments.models import PaymentInstrument
-from payments.services import (
-    ModalityChangeService,
-    RefundRequestService,
-)
+from payments.services import RefundRequestService
 from terms.models import AcademicTerm
 from terms.utils import resolve_term, term_filter_id
 from users.mixins import RoleRequiredMixin
 from users.models import User
 
-from .forms import ApplicationForm
+from .cancellation import (
+    ApplicationCancellationService,
+    ApplicationSoftDeleteService,
+    CancellationError,
+)
+from .final_decision import FinalDecisionError, FinalDecisionService
+from .forms import ApplicationForm, FinalDecisionForm
 from .models import ApplicationEvent, ServiceApplication
-from .services import ApplicationSubmissionService, TermTransferService
+from .services import (
+    ApplicationSubmissionService,
+    TermTransferError,
+    TermTransferService,
+)
 
 
 class CandidateDashboardView(LoginRequiredMixin, TemplateView):
@@ -367,24 +374,74 @@ class ApplicationModalityChangeView(RoleRequiredMixin, View):
     allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
 
     def post(self, request, protocol: str):
+        from payments.modality import ModalityChangeError, ModalityChangeService
+
         application = get_object_or_404(ServiceApplication, protocol=protocol)
         user = cast(User, request.user)
         service = ModalityChangeService()
-        if application.modality == ServiceApplication.Modality.PROJECT:
-            service.convert_to_consultation(application=application, decided_by=user)
+        note = (request.POST.get("note") or "").strip() or None
+        try:
+            if application.modality == ServiceApplication.Modality.PROJECT:
+                service.convert_to_consultation(
+                    application=application, decided_by=user, note=note
+                )
+            else:
+                service.convert_to_project(
+                    application=application, decided_by=user, note=note
+                )
+        except (ModalityChangeError, ValueError) as exc:
+            messages.error(request, str(exc))
+            return redirect(reverse("applications:detail", args=[protocol]))
+        messages.success(request, "Modalidade convertida com sucesso.")
+        return redirect(reverse("applications:detail", args=[protocol]))
+
+
+class ApplicationCancelView(LoginRequiredMixin, View):
+    """Cancelamento formal pelo Candidato ou pela Secretaria (RN-012)."""
+
+    def post(self, request, protocol: str):
+        user = cast(User, request.user)
+        if user.role in {User.Role.SECRETARIAT, User.Role.ADMINISTRATOR} or user.is_superuser:
+            application = get_object_or_404(ServiceApplication, protocol=protocol)
+            by_candidate = False
         else:
-            service.convert_to_project(application=application, decided_by=user)
-        return redirect(reverse("applications:list"))
+            application = get_object_or_404(
+                ServiceApplication, protocol=protocol, owner=user
+            )
+            by_candidate = True
+        reason = (request.POST.get("reason") or "").strip()
+        try:
+            ApplicationCancellationService().cancel(
+                application=application,
+                actor=user,
+                reason=reason,
+                by_candidate=by_candidate,
+            )
+        except (CancellationError, ValueError) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Inscrição cancelada.")
+        return redirect(reverse("applications:detail", args=[protocol]))
 
 
 class ApplicationDeleteView(RoleRequiredMixin, View):
-    """Secretaria exclui logicamente (soft delete) uma inscrição (TS-XXX)."""
+    """Envia a inscrição para a Lixeira (soft delete) com motivo (RN-013)."""
 
     allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
 
     def post(self, request, protocol: str):
         application = get_object_or_404(ServiceApplication, protocol=protocol)
-        application.soft_delete()
+        reason = (request.POST.get("reason") or "").strip()
+        try:
+            ApplicationSoftDeleteService().send_to_trash(
+                application=application,
+                actor=cast(User, request.user),
+                reason=reason,
+            )
+        except (CancellationError, ValueError) as exc:
+            messages.error(request, str(exc))
+            return redirect(reverse("applications:detail", args=[protocol]))
+        messages.success(request, "Inscrição enviada para a Lixeira.")
         return redirect(reverse("applications:list"))
 
 
@@ -443,13 +500,115 @@ class ApplicationRestoreView(RoleRequiredMixin, View):
 
 
 class TransferSemesterView(RoleRequiredMixin, View):
-    """Secretaria transfere uma inscrição para o próximo semestre (TS-TRM-006)."""
+    """Secretaria transfere uma inscrição para o próximo semestre (RN-033)."""
+
     allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
 
     def post(self, request, protocol: str):
         application = get_object_or_404(ServiceApplication, protocol=protocol)
         user = cast(User, request.user)
-        TermTransferService().transfer_to_next_semester(
-            application, decided_by=user
-        )
+        note = (request.POST.get("note") or "").strip() or None
+        try:
+            TermTransferService().transfer_to_next_semester(
+                application, decided_by=user, note=note
+            )
+        except (TermTransferError, ValueError) as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Transferência de semestre processada.")
         return redirect(reverse("applications:detail", args=[protocol]))
+
+
+class FinalDecisionListView(RoleRequiredMixin, View):
+    """Fila de Parecer Final (Secretaria/Administrador)."""
+
+    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+    template_name = "applications/final_decision_list.html"
+
+    def get(self, request):
+        queued = (
+            ServiceApplication.objects.select_related("term", "owner")
+            .filter(
+                lifecycle_status__in=[
+                    ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION,
+                    ServiceApplication.LifecycleStatus.AWAITING_DATASET_SUBMISSION,
+                    ServiceApplication.LifecycleStatus.AWAITING_DATASET_REVIEW,
+                    ServiceApplication.LifecycleStatus.AWAITING_DATASET_CORRECTION,
+                    ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
+                ]
+            )
+            .order_by("-updated_at")
+        )
+        return render(request, self.template_name, {"queued": queued})
+
+
+class FinalDecisionView(RoleRequiredMixin, View):
+    """Registra o Parecer Final soberano com alerta de divergência (RN-030)."""
+
+    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+    template_name = "applications/final_decision_form.html"
+
+    def get_application(self, protocol: str) -> ServiceApplication:
+        return get_object_or_404(
+            ServiceApplication.objects.select_related(
+                "term", "project_screening", "consultation_meeting"
+            ),
+            protocol=protocol,
+        )
+
+    def get(self, request, protocol: str):
+        application = self.get_application(protocol)
+        return render(
+            request,
+            self.template_name,
+            {
+                "application": application,
+                "form": FinalDecisionForm(),
+                "audit_state": application.dataset_audit_state,
+                "would_diverge": self._would_diverge(application),
+            },
+        )
+
+    def post(self, request, protocol: str):
+        application = self.get_application(protocol)
+        form = FinalDecisionForm(request.POST)
+        if not form.is_valid():
+            return render(
+                request,
+                self.template_name,
+                {
+                    "application": application,
+                    "form": form,
+                    "audit_state": application.dataset_audit_state,
+                    "would_diverge": self._would_diverge(application),
+                },
+                status=400,
+            )
+        try:
+            FinalDecisionService().record_final_decision(
+                application=application,
+                decided_by=cast(User, request.user),
+                decision=form.cleaned_data["decision"],
+                note=form.cleaned_data.get("note") or None,
+            )
+        except (FinalDecisionError, ValueError) as exc:
+            form.add_error(None, str(exc))
+            return render(
+                request,
+                self.template_name,
+                {
+                    "application": application,
+                    "form": form,
+                    "audit_state": application.dataset_audit_state,
+                    "would_diverge": self._would_diverge(application),
+                },
+                status=400,
+            )
+        messages.success(request, "Parecer Final registrado.")
+        return redirect(reverse("applications:final_decision_list"))
+
+    @staticmethod
+    def _would_diverge(application: ServiceApplication) -> bool:
+        return application.dataset_audit_state in {None, "rejected", "pending"} or (
+            application.dataset_audit_state != "approved"
+        )

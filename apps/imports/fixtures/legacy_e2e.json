@@ -10,7 +10,7 @@
       "legacy_contact_email": "importada.a@example.com",
       "legacy_contact_tax_id": "11111111111",
       "project_title": "Projeto legado importado",
-      "lifecycle_status": "submitted",
+      "lifecycle_status": "awaiting_payment",
       "term": {"year": 9000, "period": "first"},
       "payments": [
         {
@@ -36,7 +36,7 @@
       "tax_id": "22222222222",
       "legacy_contact_email": "importada.b@example.com",
       "legacy_contact_tax_id": "22222222222",
-      "lifecycle_status": "submitted",
+      "lifecycle_status": "awaiting_payment",
       "term": {"year": 9000, "period": "first"}
     },
     {
@@ -47,7 +47,7 @@
       "tax_id": "33333333333",
       "legacy_contact_email": "importada.c@example.com",
       "legacy_contact_tax_id": "33333333333",
-      "lifecycle_status": "submitted",
+      "lifecycle_status": "awaiting_payment",
       "term": {"year": 9000, "period": "first"},
       "attachments": [
         {

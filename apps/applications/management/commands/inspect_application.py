@@ -168,6 +168,15 @@ class Command(BaseCommand):
                     "payment_state": application.payment_state,
                     "modality": application.modality,
                     "origin": application.origin,
+                    "final_decision": application.final_decision,
+                    "final_decision_note": application.final_decision_note,
+                    "final_decision_divergence_alert": (
+                        application.final_decision_divergence_alert
+                    ),
+                    "modality_credit_amount": str(
+                        application.modality_credit_amount
+                    ),
+                    "audit_selection_batch": application.audit_selection_batch,
                     "dataset_audit_required": application.dataset_audit_required,
                     "legacy_contact_email": application.legacy_contact_email,
                     "legacy_contact_tax_id": application.legacy_contact_tax_id,

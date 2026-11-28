@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    ApplicationCancelView,
     ApplicationDeletedListView,
     ApplicationDeleteView,
     ApplicationDetailView,
@@ -10,6 +11,8 @@ from .views import (
     CandidateDashboardView,
     CreateApplicationView,
     EventListView,
+    FinalDecisionListView,
+    FinalDecisionView,
     TransferSemesterView,
 )
 
@@ -26,6 +29,21 @@ urlpatterns = [
         name="restore",
     ),
     path("inscricoes/historico/", EventListView.as_view(), name="event_list"),
+    path(
+        "parecer/",
+        FinalDecisionListView.as_view(),
+        name="final_decision_list",
+    ),
+    path(
+        "parecer/<str:protocol>/",
+        FinalDecisionView.as_view(),
+        name="final_decision",
+    ),
+    path(
+        "inscricoes/<str:protocol>/cancelar/",
+        ApplicationCancelView.as_view(),
+        name="cancel",
+    ),
     path(
         "inscricoes/<str:protocol>/modalidade/",
         ApplicationModalityChangeView.as_view(),

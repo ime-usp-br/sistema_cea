@@ -95,33 +95,23 @@ class Command(BaseCommand):
             help="Revisa a submissão de auditoria (padrão no --step: approved).",
         )
         parser.add_argument(
-            "--resolve",
-            choices=[
-                "convert_to_consultation",
-                "reject_application",
-                "transfer_term",
-            ],
-            help="Resolve a rejeição de auditoria.",
-        )
-        parser.add_argument(
-            "--target-term",
-            type=int,
-            default=None,
-            help="PK do período alvo para --resolve transfer_term.",
-        )
-        parser.add_argument(
-            "--schedule-screening",
+            "--select-audit",
             action="store_true",
-            help="Projeto: agenda a triagem.",
+            help="Projeto: seleciona a inscrição para auditoria (leva manual).",
         )
         parser.add_argument(
-            "--screening-decision",
+            "--final-decision",
             choices=[
                 "approved_as_project",
                 "approved_as_consultation",
                 "not_approved",
             ],
-            help="Registra a decisão da triagem (padrão no --step: approved_as_project).",
+            help="Registra o Parecer Final soberano (padrão no --step: approved_as_project).",
+        )
+        parser.add_argument(
+            "--schedule-screening",
+            action="store_true",
+            help="Projeto: agenda a triagem.",
         )
         parser.add_argument(
             "--schedule-consultation",
@@ -234,12 +224,12 @@ class Command(BaseCommand):
                 requested = [
                     ("submit", self._action_submit),
                     ("pay", self._action_pay),
-                    ("submit_dataset", self._action_submit_dataset),
-                    ("review", self._action_review),
-                    ("resolve", self._action_resolve),
                     ("schedule_screening", self._action_schedule_screening),
                     ("screening_feedback", self._action_screening_feedback),
-                    ("screening_decision", self._action_screening_decision),
+                    ("select_audit", self._action_select_audit),
+                    ("submit_dataset", self._action_submit_dataset),
+                    ("review", self._action_review),
+                    ("final_decision", self._action_final_decision),
                     ("schedule_consultation", self._action_schedule_consultation),
                     ("consultation_feedback", self._action_consultation_feedback),
                     ("consultation_decision", self._action_consultation_decision),
@@ -301,12 +291,16 @@ class Command(BaseCommand):
                 ("5. Decisão da secretaria: aprovado como consulta", self._action_consultation_decision),
             ]
         return common_start + [
-            ("3. Envio dos dados para auditoria", self._action_submit_dataset),
-            ("4. Revisão docente (aprova)", self._action_review),
-            ("5. Agendamento da triagem", self._action_schedule_screening),
-            ("6. Feedback do docente (triagem realizada)", self._action_screening_feedback),
-            ("7. Decisão da secretaria: aprovado como projeto (taxa R$ 250)", self._action_screening_decision),
-            ("8. Pagamento da taxa de projeto", self._action_pay),
+            ("3. Agendamento da triagem", self._action_schedule_screening),
+            ("4. Feedback do docente (triagem realizada)", self._action_screening_feedback),
+            ("5. Seleção manual para auditoria (leva)", self._action_select_audit),
+            ("6. Envio dos dados para auditoria", self._action_submit_dataset),
+            ("7. Revisão docente (aprova)", self._action_review),
+            (
+                "8. Parecer Final: aprovado como projeto (taxa R$ 250)",
+                self._action_final_decision,
+            ),
+            ("9. Pagamento da taxa de projeto", self._action_pay),
         ]
 
     # ------------------------------------------------------------------
@@ -561,6 +555,7 @@ class Command(BaseCommand):
                 submitted_by=self._candidate,
                 channel="file",
                 uploaded_file=uploaded_file,
+                desidentification_declared=True,
                 note="Dados enviados pela simulação.",
             )
         else:
@@ -570,6 +565,7 @@ class Command(BaseCommand):
                 channel="external_link",
                 external_url=options["dataset_url"],
                 external_link_declaration=True,
+                desidentification_declared=True,
                 note="Link externo enviado pela simulação.",
             )
         application.refresh_from_db()
@@ -580,7 +576,11 @@ class Command(BaseCommand):
         from audits.services import DatasetAuditService
 
         application = self._require_application(options)
-        submission = application.audit_submissions.order_by("-submitted_at").first()
+        submission = (
+            application.audit_submissions.filter(is_current=True)
+            .order_by("-submitted_at")
+            .first()
+        )
         if submission is None:
             raise CommandError("Nenhuma submissão de auditoria para revisar.")
         outcome = options["review"] or "approved"
@@ -594,32 +594,30 @@ class Command(BaseCommand):
         self._print_event(f"Auditoria revisada ({outcome})", application)
         return application
 
-    def _action_resolve(self, options: Any) -> Any:
+    def _action_select_audit(self, options: Any) -> Any:
         from audits.services import DatasetAuditService
 
         application = self._require_application(options)
-        submission = application.audit_submissions.order_by("-submitted_at").first()
-        if submission is None:
-            raise CommandError("Nenhuma submissão de auditoria rejeitada para resolver.")
-        resolution = options["resolve"]
-        target_term = None
-        if resolution == "transfer_term":
-            target_term = self._next_term(application.term)
-            if options["target_term"] is not None:
-                from terms.models import AcademicTerm
-
-                target_term = AcademicTerm.objects.filter(pk=options["target_term"]).first()
-            if target_term is None:
-                raise CommandError("Informe --target-term ou crie um período posterior.")
-        DatasetAuditService().resolve_rejection(
-            submission=submission,
-            decided_by=self._secretariat,
-            resolution=resolution,
-            target_term=target_term,
-            note="Resolução simulada.",
+        DatasetAuditService().select_for_audit(
+            applications=[application], selected_by=self._secretariat
         )
         application.refresh_from_db()
-        self._print_event(f"Rejeição resolvida ({resolution})", application)
+        self._print_event("Inscrição selecionada para auditoria", application)
+        return application
+
+    def _action_final_decision(self, options: Any) -> Any:
+        from applications.final_decision import FinalDecisionService
+
+        application = self._require_application(options)
+        decision = options["final_decision"] or "approved_as_project"
+        FinalDecisionService().record_final_decision(
+            application=application,
+            decided_by=self._secretariat,
+            decision=decision,
+            note="Parecer final simulado.",
+        )
+        application.refresh_from_db()
+        self._print_event(f"Parecer Final registrado ({decision})", application)
         return application
 
     def _action_schedule_screening(self, options: Any) -> Any:
@@ -657,25 +655,6 @@ class Command(BaseCommand):
         )
         application.refresh_from_db()
         self._print_event(f"Feedback do docente registrado ({feedback})", application)
-        return application
-
-    def _action_screening_decision(self, options: Any) -> Any:
-        from meetings.services import ProjectScreeningService
-
-        application = self._require_application(options)
-        screening = application.project_screening
-        if screening is None:
-            raise CommandError("A inscrição não possui triagem agendada.")
-        decision = options["screening_decision"] or "approved_as_project"
-        # A decisão final é da secretaria (perfis distintos do feedback docente).
-        ProjectScreeningService().record_decision(
-            screening=screening,
-            decided_by=self._secretariat,
-            decision=decision,
-            decision_note="Decisão simulada.",
-        )
-        application.refresh_from_db()
-        self._print_event(f"Triagem decidida ({decision})", application)
         return application
 
     def _action_schedule_consultation(self, options: Any) -> Any:

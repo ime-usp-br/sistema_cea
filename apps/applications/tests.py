@@ -357,7 +357,9 @@ class ApplicationAdminViewsTests(TestCase):
         response = self.client.post(
             reverse("applications:modality_change", args=[application.protocol])
         )
-        self.assertRedirects(response, reverse("applications:list"))
+        self.assertRedirects(
+            response, reverse("applications:detail", args=[application.protocol])
+        )
         application.refresh_from_db()
         self.assertEqual(
             application.modality, ServiceApplication.Modality.CONSULTATION
@@ -368,7 +370,8 @@ class ApplicationAdminViewsTests(TestCase):
         application = self._create(self.term1)
         self.client.force_login(self.secretariat)
         response = self.client.post(
-            reverse("applications:delete", args=[application.protocol])
+            reverse("applications:delete", args=[application.protocol]),
+            {"reason": "Limpeza administrativa de teste."},
         )
         self.assertRedirects(response, reverse("applications:list"))
         application.refresh_from_db()
