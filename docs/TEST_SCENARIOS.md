@@ -2136,6 +2136,85 @@ Os testes devem considerar as seguintes regras operacionais:
 
 ---
 
+## TS-CLAIM-009 — Resgate exige dois fatores na mesma inscrição
+
+**Prioridade:** P0
+
+**Passos:**
+1. informar o protocolo da inscrição P1 com o e-mail/CPF da inscrição P2.
+
+**Resultado esperado:**
+- busca indexada exige `protocol_match AND (email_match OR tax_match)`;
+- nenhuma inscrição é localizada, nenhum código é enviado e nenhum claim é criado.
+
+---
+
+## TS-CLAIM-010 — Limite global de tentativas por IP + inscrição
+
+**Prioridade:** P1
+
+**Passos:**
+1. errar o código 4 vezes;
+2. solicitar um novo código;
+3. errar novamente.
+
+**Resultado esperado:**
+- o novo pedido não reinicia o contador global;
+- a 5ª falha bloqueia/rejeita a solicitação;
+- a inscrição permanece sem dono.
+
+---
+
+## TS-CLAIM-011 — Confirmações simultâneas vinculam uma única vez
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- `select_for_update()` na inscrição e no claim garante vinculação única;
+- apenas uma confirmação conclui com sucesso e a outra falha de forma controlada.
+
+---
+
+## TS-CLAIM-012 — Aprovação manual exige justificativa
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- aprovar sem `review_note` é rejeitado pelo formulário e pelo serviço;
+- a inscrição não é vinculada.
+
+---
+
+## TS-CLAIM-013 — Rejeição manual com motivo
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- a fila oferece ação POST **Rejeitar** com motivo obrigatório;
+- claim vira `rejected`, responsável e motivo registrados;
+- evento `claim.rejected` gravado.
+
+---
+
+## TS-CLAIM-014 — Vinculação manual do titular na ficha
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- ficha de inscrição `origin=imported` e `owner=None` oferece **Vincular titular manualmente**;
+- e-mail ou Número USP + justificativa são obrigatórios;
+- operação usa `select_for_update()` e grava `ApplicationEvent`.
+
+---
+
+## TS-CLAIM-015 — Auto-vinculação bloqueada por conflito de interesse
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- Secretaria/Administrador não pode vincular a inscrição à própria conta;
+- resposta HTTP 403 (`RN-004`).
+
 # 20. Cenários de importação
 
 ## TS-IMP-001 — Inscrições importadas sem dono
@@ -2219,6 +2298,73 @@ Os testes devem considerar as seguintes regras operacionais:
 **Resultado esperado:**
 - relatório de importação lista arquivos ausentes;
 - inscrição pode ser importada com ressalva, se política permitir.
+
+---
+
+## TS-IMP-009 — Status legados mapeados e status desconhecido falha
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- `"Aguardando pagamento"` importa como `awaiting_payment`;
+- `"Cancelada"`/`"Cancelado"` importam como `canceled`;
+- status desconhecido gera erro explícito e `exit code != 0` (`CommandError`).
+
+---
+
+## TS-IMP-010 — Dry-run não grava
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- `--dry-run` valida e relata o lote;
+- nenhuma inscrição, taxa, evento ou arquivo é persistido;
+- código de saída `0` mesmo com erros apenas reportados.
+
+---
+
+## TS-IMP-011 — Anexo com path traversal rejeitado
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- caminho `../../etc/passwd` é rejeitado por `Path.resolve().is_relative_to(attachments_root)`;
+- nenhum `FileAsset` é criado;
+- o lote termina com erro (fora de `--dry-run`).
+
+---
+
+## TS-IMP-012 — Update não destrutivo preserva inscrição resgatada e RefundRequest
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- `--update` não apaga `FeeRequirement`, `PaymentInstrument`, `ApplicationEvent` ou `FileAsset`;
+- inscrição com `owner != None` ou `RefundRequest` é preservada intacta;
+- nenhuma exceção `IntegrityError`/`RESTRICT`.
+
+---
+
+## TS-IMP-014 — Colunas normalizadas de contato populadas
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- `legacy_contact_email_norm` recebe o e-mail normalizado;
+- `legacy_tax_id_norm` recebe apenas os dígitos do CPF/CNPJ;
+- a busca indexada do resgate em 2 fatores passa a funcionar (`RN-037`).
+
+---
+
+
+## TS-IMP-013 — Pagamentos de inscrições distintas não colidem
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- a chave idempotente do instrumento inclui a inscrição/protocolo;
+- importar duas inscrições com o mesmo valor cria um instrumento para cada;
+- nenhum `PaymentInstrument` é movido entre taxas de inscrições diferentes.
 
 ---
 

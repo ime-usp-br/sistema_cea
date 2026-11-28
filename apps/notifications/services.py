@@ -452,6 +452,24 @@ class NotificationService:
             application.pk,
         )
 
+    def notify_legacy_claim_code(self, *, claim: Any, code: str) -> None:
+        """Envia o código de resgate de inscrição legada (RN-037)."""
+        application = claim.application
+        context = {
+            "protocol": claim.protocol or "",
+            "candidate_name": (
+                application.researcher_name if application is not None else ""
+            ),
+            "code": code,
+            "expires_minutes": 10,
+        }
+        self._enqueue(
+            "legacy_claim_code",
+            claim.contact_email,
+            context,
+            claim.application_id,
+        )
+
     def notify_email_verification(self, user: Any, verification_url: str) -> None:
         """Envia o link de confirmação de e-mail do cadastro externo (D8)."""
         context = {

@@ -42,6 +42,7 @@ class Command(BaseCommand):
                 "researcher_name": options["researcher_name"],
                 "contact_email": options["contact_email"],
                 "legacy_contact_email": options["contact_email"],
+                "legacy_contact_email_norm": options["contact_email"].strip().lower(),
             },
         )
         self.stdout.write(

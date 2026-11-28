@@ -136,6 +136,9 @@ Observações:
   `--dump /legacy-dump/<arquivo>.sql`.
 - O `--storage-root` deve ser o root do disco `local` (a pasta que contém
   `<protocolo>/<arquivo>`), não o `storage/` do Laravel.
+- Todo caminho de anexo é resolvido com `Path.resolve()` e validado com
+  `is_relative_to(attachments_root)`. Caminhos como `../../etc/passwd` são
+  rejeitados com erro e código de saída `!= 0` (`RN-039`).
 
 ## Flags do comando
 
@@ -143,26 +146,49 @@ Observações:
 |---|---|
 | `--dump <arquivo.sql>` | Obrigatório. Dump MariaDB. |
 | `--storage-root <pasta>` | Root do disco `local`. Se omitido, anexos/comprovantes são ignorados com aviso. |
-| `--update` | Reimporta/atualiza inscrições já importadas. Sem ela, protocolos duplicados geram erro (`TS-IMP-007`). |
+| `--update` | Reimporta/atualiza inscrições já importadas por *upsert* idempotente e não destrutivo. Sem ela, protocolos duplicados geram erro (`TS-IMP-007`). |
+| `--dry-run` | Valida o lote e relata o que seria importado, **sem gravar** dados nem arquivos. |
 | `--limit N` | Processa apenas as N primeiras inscrições (teste). |
 
-## Idempotência
+## Mapeamento de status legados
 
-Com `--update`, o comando pode ser repetido:
+O importador é estrito (`RN-039`):
+
+- `"Aguardando pagamento"` → `awaiting_payment`;
+- `"Cancelada"` / `"Cancelado"` → `canceled`;
+- `"Aguardando resultado da triagem"`, `"Aprovado como projeto"`,
+  `"Aprovado como consulta"`, `"Não aprovado"` e os status de reunião de
+  consulta seguem o mapa de `apps/imports/sql_dump.py`.
+
+Qualquer status não reconhecido gera erro explícito. **Não existe fallback
+silencioso** para `awaiting_payment`/`submitted`.
+
+## Códigos de saída
+
+- `0`: lote concluído sem erros (ou `--dry-run`, que apenas relata).
+- `!= 0` (`CommandError`): qualquer erro no lote fora de `--dry-run`
+  (status desconhecido, anexo fora do root, falha de gravação etc.).
+
+Em produção, rode primeiro `--dry-run` e só depois a carga efetiva.
+
+## Idempotência e preservação (`--update`)
+
+Com `--update`, o comando pode ser repetido com segurança:
 
 - Inscrições são atualizadas no lugar (o `owner` e o `dataset_audit_*` são
   preservados).
-- Catálogo, taxas/instrumentos, eventos `legacy.*`, anexos e comprovantes são
-  apagados e recriados.
+- Catálogo, taxas, instrumentos, eventos `legacy.*`, anexos e comprovantes usam
+  *upsert* por chave determinística, **sem `DELETE` físico** (`RN-013`/`RN-039`).
 - Triagens e reuniões usam `update_or_create`.
 - Os totais ficam estáveis entre execuções.
+- Inscrições já resgatadas (`owner != None`), com `RefundRequest` ou com
+  eventos/pagamentos criados no novo portal são **preservadas integralmente**:
+  o dump não regride o estado atual.
+- `legacy_contact_email_norm` e `legacy_tax_id_norm` são preenchidos para a
+  busca indexada do resgate em 2 fatores (`RN-037`).
 
 Sem `--update`, a segunda execução falha com `protocolo duplicado` para cada
 registro já existente. Isso é intencional.
-
-Atenção: a recriação de `FileAsset` não remove o arquivo físico antigo do media
-volume. Reexecuções deixam arquivos órfãos no volume (os registros no banco
-ficam corretos).
 
 ## Validação
 
@@ -224,3 +250,8 @@ docker compose exec web mypy apps/imports
   (este último é ignorado pelo Git) e nunca os commite.
 - Não coloque credenciais de banco/SSH neste documento nem em scripts
   versionados.
+- Caminhos de anexo são confinados ao `--storage-root` (proteção contra *path
+  traversal*); caminhos absolutos fora do root também são rejeitados.
+- `--update` nunca apaga `FeeRequirement`, `PaymentInstrument`,
+  `ApplicationEvent` ou `FileAsset` e preserva inscrições já movimentadas no
+  portal (`owner != None`, `RefundRequest`, eventos/pagamentos novos).

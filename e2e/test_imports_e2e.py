@@ -35,6 +35,8 @@ def test_E2E_IMP_001_importa_json_preserva_estado_e_detecta_duplicidade(
     assert project["lifecycle_status"] == "awaiting_payment"
     assert project["legacy_contact_email"] == "importada.a@example.com"
     assert project["legacy_contact_tax_id"] == "11111111111"
+    assert project["legacy_contact_email_norm"] == "importada.a@example.com"
+    assert project["legacy_tax_id_norm"] == "11111111111"
     assert any(
         fee["amount"] == "80.00" and fee["is_paid"] for fee in project["fees"]
     )

@@ -1,11 +1,14 @@
 import os
 import tempfile
+import threading
 from datetime import timedelta
 from typing import Any
 
 from django.core import mail
+from django.core.cache import cache
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.db import close_old_connections
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -16,11 +19,16 @@ from files.models import FileAsset
 from imports.importers import LegacyImporter
 from imports.models import LegacyOwnershipClaim
 from imports.services import LegacyClaimError, LegacyClaimService
+from notifications.models import NotificationDispatch
 from payments.models import PaymentInstrument
 from terms.models import AcademicTerm
 from users.models import User
 
-EAGER_EMAIL = override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+EAGER_EMAIL = override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    CELERY_TASK_ALWAYS_EAGER=True,
+    CELERY_TASK_EAGER_PROPAGATES=True,
+)
 
 LEGACY_RECORD: dict[str, Any] = {
     "protocol": "200000001",
@@ -188,6 +196,56 @@ class LegacyImportScenarioTests(TestCase):
             self.assertTrue(report.created)
             self.assertIn("nao_existe.pdf", report.missing_files)
 
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix="cea-import-traversal-"))
+    def test_TS_IMP_011_anexo_com_path_traversal_e_rejeitado(self):
+        with tempfile.TemporaryDirectory() as root:
+            importer = LegacyImporter(attachments_root=root)
+            record = dict(LEGACY_RECORD)
+            record["attachments"] = [{"legacy_path": "../../etc/passwd"}]
+            report = importer.import_records([record])
+            self.assertTrue(
+                any("fora de attachments_root" in error for error in report.errors)
+            )
+            self.assertEqual(FileAsset.objects.count(), 0)
+
+    def test_TS_IMP_013_pagamentos_de_inscricoes_distintas_nao_colidem(self):
+        first = dict(LEGACY_RECORD)
+        first["payments"] = [
+            {
+                "method": "bank_slip",
+                "state": "paid",
+                "amount": "80.00",
+                "reason": "Taxa importada",
+            }
+        ]
+        second = dict(LEGACY_RECORD)
+        second["protocol"] = "200000013"
+        second["contact_email"] = "segunda@example.com"
+        second["legacy_contact_email"] = "segunda@example.com"
+        second["tax_id"] = "66666666666"
+        second["legacy_contact_tax_id"] = "66666666666"
+        second["payments"] = [
+            {
+                "method": "bank_slip",
+                "state": "paid",
+                "amount": "80.00",
+                "reason": "Taxa importada",
+            }
+        ]
+        report = LegacyImporter().import_records([first, second])
+        self.assertEqual(report.errors, [])
+
+        app_1, app_2 = report.created
+        instruments_1 = PaymentInstrument.objects.filter(
+            fee_requirement__application=app_1
+        )
+        instruments_2 = PaymentInstrument.objects.filter(
+            fee_requirement__application=app_2
+        )
+        self.assertEqual(instruments_1.count(), 1)
+        self.assertEqual(instruments_2.count(), 1)
+        self.assertNotEqual(instruments_1.get().pk, instruments_2.get().pk)
+
     # TST-IMP-008
     def test_management_command_importa_dados_de_exemplo(self):
         call_command("import_legacy_data")
@@ -215,6 +273,7 @@ class LegacyClaimScenarioTests(TestCase):
         )
         self.term = AcademicTerm.objects.create(year=2025, period="first")
         self.service = LegacyClaimService()
+        cache.clear()
         report = LegacyImporter().import_records([LEGACY_RECORD])
         self.application = report.created[0]
 
@@ -242,22 +301,41 @@ class LegacyClaimScenarioTests(TestCase):
         self.assertEqual(claim.application_id, self.application.pk)
 
     @EAGER_EMAIL
-    def test_TS_CLAIM_001c_email_do_cadastro_atual_tambem_localiza(self):
+    def test_TS_CLAIM_001c_email_do_cadastro_atual_nao_localiza_e_vai_para_manual(self):
         self.application.legacy_contact_email = None
         self.application.legacy_contact_tax_id = None
+        self.application.legacy_contact_email_norm = None
+        self.application.legacy_tax_id_norm = None
         self.application.save(
             update_fields=[
                 "legacy_contact_email",
                 "legacy_contact_tax_id",
+                "legacy_contact_email_norm",
+                "legacy_tax_id_norm",
                 "updated_at",
             ]
         )
-        claim, _token = self.service.request_claim(
-            user=self.candidate,
-            protocol="",
-            contact_email_or_tax_id="carla@example.com",
+        with self.assertRaises(LegacyClaimError):
+            self.service.request_claim(
+                user=self.candidate,
+                protocol=self.application.protocol,
+                contact_email_or_tax_id="carla@example.com",
+            )
+        self.application.refresh_from_db()
+        self.assertIsNone(self.application.owner_id)
+
+        linked = self.service.link_owner_manually(
+            application=self.application,
+            actor=self.secretariat,
+            identifier=self.candidate.email,
+            justification="Candidato perdeu acesso ao e-mail legado.",
         )
-        self.assertEqual(claim.application_id, self.application.pk)
+        self.assertEqual(linked.owner, self.candidate)
+        self.assertTrue(
+            ApplicationEvent.objects.filter(
+                application=self.application, event_code="claim.manually_linked"
+            ).exists()
+        )
 
     def test_TS_CLAIM_001d_inscricao_do_portal_recebe_mensagem_clara(self):
         portal = ServiceApplication.all_objects.create(
@@ -410,6 +488,116 @@ class LegacyClaimScenarioTests(TestCase):
         )
 
     @EAGER_EMAIL
+    def test_TS_CLAIM_009_protocolo_de_uma_inscricao_com_email_de_outra_nao_localiza(self):
+        other = dict(LEGACY_RECORD)
+        other["protocol"] = "200000002"
+        other["contact_email"] = "outra@example.com"
+        other["legacy_contact_email"] = "outra@example.com"
+        other["tax_id"] = "44444444444"
+        other["legacy_contact_tax_id"] = "44444444444"
+        report = LegacyImporter().import_records([other])
+        self.assertEqual(report.errors, [])
+
+        with self.assertRaises(LegacyClaimError):
+            self.service.request_claim(
+                user=self.candidate,
+                protocol=self.application.protocol,
+                contact_email_or_tax_id="outra@example.com",
+                ip="198.51.100.10",
+            )
+        self.assertEqual(LegacyOwnershipClaim.objects.count(), 0)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(NotificationDispatch.objects.count(), 0)
+
+    @EAGER_EMAIL
+    def test_TS_CLAIM_010_contador_global_nao_reinicia_ao_pedir_novo_codigo(self):
+        ip = "198.51.100.20"
+        claim_1, _token_1 = self.service.request_claim(
+            user=self.candidate,
+            protocol=self.application.protocol,
+            contact_email_or_tax_id="carla@example.com",
+            ip=ip,
+        )
+        for _ in range(4):
+            with self.assertRaises(LegacyClaimError):
+                self.service.confirm_claim(
+                    user=self.candidate,
+                    claim_id=claim_1.pk,
+                    code="000000",
+                    ip=ip,
+                )
+
+        claim_2, _token_2 = self.service.request_claim(
+            user=self.candidate,
+            protocol=self.application.protocol,
+            contact_email_or_tax_id="carla@example.com",
+            ip=ip,
+        )
+        with self.assertRaisesMessage(LegacyClaimError, "Limite de tentativas"):
+            self.service.confirm_claim(
+                user=self.candidate,
+                claim_id=claim_2.pk,
+                code="000000",
+                ip=ip,
+            )
+
+        claim_2.refresh_from_db()
+        self.application.refresh_from_db()
+        self.assertEqual(claim_2.status, LegacyOwnershipClaim.Status.REJECTED)
+        self.assertIsNone(self.application.owner_id)
+
+    @EAGER_EMAIL
+    def test_TS_CLAIM_012_aprovacao_manual_exige_review_note(self):
+        claim, _token = self.service.request_claim(
+            user=self.candidate,
+            protocol=self.application.protocol,
+            contact_email_or_tax_id="carla@example.com",
+        )
+        with self.assertRaisesMessage(LegacyClaimError, "justificativa"):
+            self.service.manually_approve_claim(
+                claim=claim,
+                secretariat_user=self.secretariat,
+                note="   ",
+            )
+        self.application.refresh_from_db()
+        claim.refresh_from_db()
+        self.assertIsNone(self.application.owner_id)
+        self.assertEqual(claim.status, LegacyOwnershipClaim.Status.CODE_SENT)
+
+    @EAGER_EMAIL
+    def test_TS_CLAIM_014_vinculacao_manual_por_numero_usp_exige_justificativa(self):
+        self.candidate.codpes = 12345678
+        self.candidate.save(update_fields=["codpes", "updated_at"])
+        with self.assertRaisesMessage(LegacyClaimError, "justificativa"):
+            self.service.link_owner_manually(
+                application=self.application,
+                actor=self.secretariat,
+                identifier="12345678",
+                justification="",
+            )
+        linked = self.service.link_owner_manually(
+            application=self.application,
+            actor=self.secretariat,
+            identifier="12345678",
+            justification="Atendimento presencial com documento.",
+        )
+        self.assertEqual(linked.owner, self.candidate)
+
+    @EAGER_EMAIL
+    def test_TS_CLAIM_015_auto_vinculacao_bloqueia_conflito_de_interesse(self):
+        from django.core.exceptions import PermissionDenied
+
+        with self.assertRaises(PermissionDenied):
+            self.service.link_owner_manually(
+                application=self.application,
+                actor=self.secretariat,
+                identifier=self.secretariat.email,
+                justification="Tentativa de auto-vinculação.",
+            )
+        self.application.refresh_from_db()
+        self.assertIsNone(self.application.owner_id)
+
+    @EAGER_EMAIL
     def test_TST_IMP_009_CLAIM_GAP_001_novo_pedido_de_resgate_invalida_tokens_anteriores(self):
         """Novo pedido não acumula códigos válidos: o anterior é invalidado."""
         claim_1, token_1 = self.service.request_claim(
@@ -469,6 +657,7 @@ class LegacyClaimViewTests(TestCase):
         )
         self.term = AcademicTerm.objects.create(year=2025, period="first")
         self.service = LegacyClaimService()
+        cache.clear()
         report = LegacyImporter().import_records([LEGACY_RECORD])
         self.application = report.created[0]
 
@@ -588,3 +777,171 @@ class LegacyClaimViewTests(TestCase):
         self.application.refresh_from_db()
         self.assertEqual(claim.status, LegacyOwnershipClaim.Status.MANUALLY_APPROVED)
         self.assertEqual(self.application.owner, self.candidate)
+
+    # TST-IMP-020
+    def test_view_claim_request_exige_protocolo_de_nove_digitos(self) -> None:
+        self.client.force_login(self.candidate)
+        response = self.client.post(
+            reverse("imports:claim_request"),
+            {"protocol": "", "contact_email_or_tax_id": "carla@example.com"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(LegacyOwnershipClaim.objects.count(), 0)
+
+    # TST-IMP-019
+    def test_view_claim_queue_exibe_somente_pendentes(self) -> None:
+        self.client.force_login(self.secretariat)
+        pending, _token = self.service.request_claim(
+            user=self.candidate,
+            protocol=self.application.protocol,
+            contact_email_or_tax_id="carla@example.com",
+        )
+        LegacyOwnershipClaim.objects.create(
+            user=self.candidate,
+            application=self.application,
+            protocol=self.application.protocol,
+            status=LegacyOwnershipClaim.Status.REJECTED,
+        )
+        response = self.client.get(reverse("imports:claim_queue"))
+        assert response.context is not None
+        statuses = {claim.status for claim in response.context["claims"]}
+        self.assertEqual(statuses, {LegacyOwnershipClaim.Status.CODE_SENT})
+        self.assertIn(pending, list(response.context["claims"]))
+
+    # TS-CLAIM-012b
+    def test_TS_CLAIM_012b_aprovacao_sem_review_note_rejeitada(self) -> None:
+        self.client.force_login(self.secretariat)
+        claim, _token = self.service.request_claim(
+            user=self.candidate,
+            protocol=self.application.protocol,
+            contact_email_or_tax_id="carla@example.com",
+        )
+        response = self.client.post(
+            reverse("imports:claim_approve", args=[claim.pk]),
+            {"review_note": ""},
+        )
+        self.assertEqual(response.status_code, 400)
+        claim.refresh_from_db()
+        self.application.refresh_from_db()
+        self.assertEqual(claim.status, LegacyOwnershipClaim.Status.CODE_SENT)
+        self.assertIsNone(self.application.owner_id)
+
+    # TS-CLAIM-013
+    def test_TS_CLAIM_013_rejeicao_manual_com_motivo(self) -> None:
+        self.client.force_login(self.secretariat)
+        claim, _token = self.service.request_claim(
+            user=self.candidate,
+            protocol=self.application.protocol,
+            contact_email_or_tax_id="carla@example.com",
+        )
+        response = self.client.post(
+            reverse("imports:claim_reject", args=[claim.pk]),
+            {"reason": "Documento não confere."},
+        )
+        self.assertRedirects(response, reverse("imports:claim_queue"))
+        claim.refresh_from_db()
+        self.assertEqual(claim.status, LegacyOwnershipClaim.Status.REJECTED)
+        self.assertEqual(claim.review_note, "Documento não confere.")
+        self.assertTrue(
+            ApplicationEvent.objects.filter(
+                application=self.application, event_code="claim.rejected"
+            ).exists()
+        )
+
+    # TS-CLAIM-014b
+    def test_TS_CLAIM_014b_vinculacao_manual_na_ficha(self) -> None:
+        self.client.force_login(self.secretariat)
+        response = self.client.post(
+            reverse("imports:link_owner", args=[self.application.protocol]),
+            {
+                "identifier": self.candidate.email,
+                "justification": "Atendimento mediado com documento.",
+            },
+        )
+        self.assertRedirects(
+            response,
+            reverse("applications:detail", args=[self.application.protocol]),
+        )
+        self.application.refresh_from_db()
+        self.assertEqual(self.application.owner, self.candidate)
+
+    # TS-CLAIM-015b
+    def test_TS_CLAIM_015b_auto_vinculacao_retorna_403(self) -> None:
+        self.client.force_login(self.secretariat)
+        response = self.client.post(
+            reverse("imports:link_owner", args=[self.application.protocol]),
+            {
+                "identifier": self.secretariat.email,
+                "justification": "Tentativa indevida.",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.application.refresh_from_db()
+        self.assertIsNone(self.application.owner_id)
+
+
+class LegacyClaimConcurrencyTests(TransactionTestCase):
+    """Garante vinculação única sob duas confirmações simultâneas (RN-037)."""
+
+    reset_sequences = True
+
+    def setUp(self) -> None:
+        cache.clear()
+        self.term = AcademicTerm.objects.create(year=2025, period="first")
+        self.candidate = User.objects.create_user(
+            username="candidate_concurrent",
+            email="concurrent@example.com",
+            password="pass",
+            role=User.Role.CANDIDATE,
+        )
+        record = dict(LEGACY_RECORD)
+        record["protocol"] = "200000099"
+        record["contact_email"] = "concurrent@example.com"
+        record["legacy_contact_email"] = "concurrent@example.com"
+        record["tax_id"] = "55555555555"
+        record["legacy_contact_tax_id"] = "55555555555"
+        self.application = LegacyImporter().import_records([record]).created[0]
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        CELERY_TASK_ALWAYS_EAGER=True,
+    )
+    def test_TS_CLAIM_011_duas_confirmacoes_simultaneas_vinculam_uma_vez(self) -> None:
+        service = LegacyClaimService()
+        claim, token = service.request_claim(
+            user=self.candidate,
+            protocol=self.application.protocol,
+            contact_email_or_tax_id="concurrent@example.com",
+            ip="198.51.100.30",
+        )
+        barrier = threading.Barrier(2)
+        results: list[str] = []
+
+        def _confirm() -> None:
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                LegacyClaimService().confirm_claim(
+                    user=self.candidate,
+                    claim_id=claim.pk,
+                    code=token,
+                    ip="198.51.100.30",
+                )
+                results.append("ok")
+            except LegacyClaimError:
+                results.append("erro")
+            finally:
+                close_old_connections()
+
+        threads = [threading.Thread(target=_confirm) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+
+        self.application.refresh_from_db()
+        claim.refresh_from_db()
+        self.assertEqual(results.count("ok"), 1)
+        self.assertEqual(results.count("erro"), 1)
+        self.assertEqual(self.application.owner, self.candidate)
+        self.assertEqual(claim.status, LegacyOwnershipClaim.Status.VERIFIED)

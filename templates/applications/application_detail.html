@@ -444,6 +444,29 @@
                 </form>
             {% endfor %}
         </div>
+        {% if object.origin == "imported" and not object.owner_id %}
+            <hr class="form-section-divider">
+            <h3>Vincular titular manualmente</h3>
+            <form method="post" action="{% url 'imports:link_owner' object.protocol %}" class="form">
+                {% csrf_token %}
+                <p class="text-muted">
+                    Exclusivo para inscrições importadas sem dono. Informe o e-mail
+                    ou Número USP da conta destino e a justificativa do atendimento.
+                </p>
+                <div class="form-row">
+                    <label for="owner-identifier">E-mail ou Número USP</label>
+                    <input type="text" id="owner-identifier" name="identifier" required
+                           placeholder="E-mail ou Número USP">
+                </div>
+                <div class="form-row">
+                    <label for="owner-justification">Justificativa</label>
+                    <textarea id="owner-justification" name="justification" rows="3" required></textarea>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">Vincular titular manualmente</button>
+                </div>
+            </form>
+        {% endif %}
     </div>
 </div>
 {% endif %}

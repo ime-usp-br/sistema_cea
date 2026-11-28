@@ -1,18 +1,34 @@
 from typing import Any, cast
 
+from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
 
+from applications.models import ServiceApplication
 from users.mixins import RoleRequiredMixin
 from users.models import User
 
-from .forms import ClaimConfirmForm, ClaimRequestForm, ManualApprovalForm
+from .forms import (
+    ClaimConfirmForm,
+    ClaimRequestForm,
+    ManualApprovalForm,
+    ManualOwnerLinkForm,
+)
 from .models import LegacyOwnershipClaim
 from .services import LegacyClaimError, LegacyClaimService
 
 _service = LegacyClaimService()
+
+
+def _request_ip(request: Any) -> str:
+    if getattr(settings, "RATE_LIMIT_TRUST_X_FORWARDED_FOR", False):
+        forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.META.get("REMOTE_ADDR") or "unknown"
 
 
 class ClaimRequestView(LoginRequiredMixin, View):
@@ -33,8 +49,9 @@ class ClaimRequestView(LoginRequiredMixin, View):
         try:
             claim, _token = _service.request_claim(
                 user=cast(User, request.user),
-                protocol=form.cleaned_data.get("protocol") or "",
+                protocol=form.cleaned_data["protocol"],
                 contact_email_or_tax_id=form.cleaned_data["contact_email_or_tax_id"],
+                ip=_request_ip(request),
             )
         except LegacyClaimError as exc:
             form.add_error(None, str(exc))
@@ -50,10 +67,10 @@ class ClaimConfirmView(LoginRequiredMixin, View):
 
     template_name = "imports/claim_confirm.html"
 
-    def get_claim(self, request) -> LegacyOwnershipClaim:
+    def get_claim(self, request) -> LegacyOwnershipClaim | None:
         claim_id = request.session.get("pending_claim_id")
         if not claim_id:
-            return None  # type: ignore[return-value]
+            return None
         return get_object_or_404(
             LegacyOwnershipClaim, pk=claim_id, user=request.user
         )
@@ -81,6 +98,7 @@ class ClaimConfirmView(LoginRequiredMixin, View):
                 user=cast(User, request.user),
                 claim_id=claim.pk,
                 code=form.cleaned_data["code"],
+                ip=_request_ip(request),
             )
         except LegacyClaimError as exc:
             form.add_error(None, str(exc))
@@ -92,7 +110,7 @@ class ClaimConfirmView(LoginRequiredMixin, View):
 
 
 class ClaimQueueView(RoleRequiredMixin, View):
-    """Fila de solicitações de resgate para a secretaria."""
+    """Fila de solicitações de resgate pendentes de análise (RN-038)."""
 
     allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
     template_name = "imports/claim_queue.html"
@@ -100,7 +118,12 @@ class ClaimQueueView(RoleRequiredMixin, View):
     def get(self, request):
         claims = (
             LegacyOwnershipClaim.objects.select_related("application", "user")
-            .exclude(status=LegacyOwnershipClaim.Status.VERIFIED)
+            .filter(
+                status__in=[
+                    LegacyOwnershipClaim.Status.PENDING,
+                    LegacyOwnershipClaim.Status.CODE_SENT,
+                ]
+            )
             .order_by("created_at")
         )
         return render(request, self.template_name, {"claims": claims})
@@ -143,4 +166,55 @@ class ClaimApproveView(RoleRequiredMixin, View):
             context = self.get_context(claim)
             context["form"] = form
             return render(request, self.template_name, context, status=400)
+        messages.success(request, "Resgate aprovado manualmente.")
         return redirect(reverse("imports:claim_queue"))
+
+
+class ClaimRejectView(RoleRequiredMixin, View):
+    """Secretaria rejeita uma solicitação de resgate com motivo (RN-038)."""
+
+    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+
+    def post(self, request, claim_id: int):
+        claim = get_object_or_404(LegacyOwnershipClaim, pk=claim_id)
+        try:
+            _service.reject_claim(
+                claim=claim,
+                secretariat_user=cast(User, request.user),
+                reason=(request.POST.get("reason") or "").strip(),
+            )
+        except LegacyClaimError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Solicitação de resgate rejeitada.")
+        return redirect(reverse("imports:claim_queue"))
+
+
+class ManualOwnerLinkView(RoleRequiredMixin, View):
+    """Secretaria vincula manualmente o titular de uma inscrição importada."""
+
+    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+
+    def post(self, request, protocol: str):
+        application = get_object_or_404(
+            ServiceApplication.all_objects, protocol=protocol
+        )
+        form = ManualOwnerLinkForm(request.POST)
+        if not form.is_valid():
+            messages.error(
+                request,
+                "Informe o e-mail/Número USP do titular e a justificativa.",
+            )
+            return redirect(reverse("applications:detail", args=[protocol]))
+        try:
+            _service.link_owner_manually(
+                application=application,
+                actor=cast(User, request.user),
+                identifier=form.cleaned_data["identifier"],
+                justification=form.cleaned_data["justification"],
+            )
+        except LegacyClaimError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Titular vinculado manualmente.")
+        return redirect(reverse("applications:detail", args=[protocol]))
