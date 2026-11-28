@@ -3,6 +3,7 @@ from typing import Any
 from django.core.management.base import BaseCommand
 
 from applications.factories import ApplicationFactory
+from base.env_guards import require_dev_or_test_env
 from users.factories import UserFactory
 
 
@@ -30,6 +31,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        require_dev_or_test_env("seed_demo")
         from datetime import date
 
         from applications.models import ServiceApplication

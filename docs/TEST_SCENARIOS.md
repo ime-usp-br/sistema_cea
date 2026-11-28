@@ -2391,8 +2391,53 @@ Os testes devem considerar as seguintes regras operacionais:
 **Prioridade:** P1
 
 **Resultado esperado:**
-- Secretaria acessa Semestres e E-mails, mas não gerencia Usuários;
-- Administrador acessa tudo via grupo RBAC.
+- Secretaria NÃO acessa o Django Admin (`is_staff=False`, fora do grupo
+  `"Secretaria (admin restrito)"`) e opera pelas telas próprias;
+- Administrador acessa o admin via RBAC, sem excluir registros nem editar
+  estado/valores;
+- Docente, Secretaria e Administrador não fazem login local em homolog/prod.
+
+---
+
+## TS-SEC-009 — Downloads financeiros por objeto
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- Candidato B recebe 403 ao tentar boleto, QR Pix, comprovante ou anexo de A;
+- Docente não baixa comprovante financeiro e vê a Ficha Completa sem CPF,
+  dados bancários, recibo ou taxas.
+
+---
+
+## TS-SEC-010 — Escrita somente por POST com CSRF
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- `GET` em logout e em aprovar/executar reembolso retorna 405;
+- `POST` sem CSRF retorna 403.
+
+---
+
+## TS-SEC-011 — Comandos de desenvolvimento bloqueados
+
+**Prioridade:** P1
+
+**Resultado esperado:**
+- `seed_demo`, `seed_e2e`, `simulate_journey`, `inspect_application` e
+  `e2e_cleanup` lançam `CommandError` fora de `APP_ENV=dev|test`.
+
+---
+
+## TS-SEC-012 — Boot endurecido em homolog/prod
+
+**Prioridade:** P0
+
+**Resultado esperado:**
+- falha no boot com `DEBUG=True`, `ALLOWED_HOSTS=*`, `SECRET_KEY`
+  fraca/placeholder, `PIX_WEBHOOK_TOKEN` default, `MAIL_DRIVER=log` (prod),
+  gateways de dev (prod) ou `ALLOW_PAYMENT_SIMULATION=True` (prod).
 
 ---
 

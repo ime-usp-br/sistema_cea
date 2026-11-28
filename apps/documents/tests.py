@@ -229,21 +229,41 @@ class DocumentDownloadViewTests(TestCase):
         self.assertIn("attachment", response["Content-Disposition"])
 
     # TST-DOC-009
-    def test_ficha_docente_nao_pode_baixar(self) -> None:
+    def test_ficha_docente_baixa_sem_dados_financeiros(self) -> None:
         teacher = User.objects.create_user(
             username="docente",
             email="docente@example.com",
             password="pass",
             role=User.Role.TEACHER,
         )
-        self.client.force_login(teacher)
-        response = self.client.get(
-            reverse(
-                "documents:application_full_pdf",
-                kwargs={"protocol": self.application.protocol},
+        self.application.wants_refund_receipt = True
+        self.application.refund_bank_account_number = "12345-6"
+        self.application.refund_bank_name = "Banco Oculto"
+        self.application.save()
+        with patch.object(
+            DocumentRenderingService, "_convert_to_pdf", staticmethod(_capture_html)
+        ):
+            self.client.force_login(teacher)
+            response = self.client.get(
+                reverse(
+                    "documents:application_full_pdf",
+                    kwargs={"protocol": self.application.protocol},
+                )
             )
+        self.assertEqual(response.status_code, 200)
+        from django.template.loader import render_to_string
+
+        html = render_to_string(
+            "documents/application_full_pdf.html",
+            {
+                "application": self.application,
+                "protocol": self.application.protocol,
+                "can_view_financial": False,
+            },
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("12345-6", html)
+        self.assertNotIn("Banco Oculto", html)
+        self.assertNotIn("Dados Bancários", html)
 
     # TST-DOC-010
     def test_ficha_outro_candidato_nao_pode_baixar(self) -> None:

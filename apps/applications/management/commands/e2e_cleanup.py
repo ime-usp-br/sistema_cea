@@ -17,6 +17,8 @@ from typing import Any
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
+from base.env_guards import require_dev_or_test_env
+
 
 class Command(BaseCommand):
     help = "Marca como excluídas (soft delete) as inscrições E2E informadas por protocolo."
@@ -77,6 +79,7 @@ class Command(BaseCommand):
         parser.add_argument("--namespace-end", type=int, default=9999)
 
     def handle(self, *args: Any, **options: Any) -> None:
+        require_dev_or_test_env("e2e_cleanup")
         from applications.models import ServiceApplication
         from terms.models import AcademicTerm
         from users.models import User

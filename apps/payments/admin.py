@@ -1,5 +1,7 @@
 from django.contrib import admin
 
+from base.admin import ImmutableBusinessAdmin
+
 from .models import (
     FeeRequirement,
     ManualPaymentConfirmation,
@@ -11,11 +13,15 @@ from .models import (
 class PaymentInstrumentInline(admin.TabularInline):
     model = PaymentInstrument
     extra = 0
+    can_delete = False
     readonly_fields = ("created_at", "updated_at")
+
+    def has_add_permission(self, request, obj=None) -> bool:
+        return False
 
 
 @admin.register(FeeRequirement)
-class FeeRequirementAdmin(admin.ModelAdmin):
+class FeeRequirementAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
     list_display = (
         "id",
         "application",
@@ -28,12 +34,20 @@ class FeeRequirementAdmin(admin.ModelAdmin):
     )
     list_filter = ("fee_type", "is_waived")
     search_fields = ("application__protocol",)
-    readonly_fields = ("created_at", "updated_at")
+    readonly_fields = (
+        "base_amount",
+        "adjustment_amount",
+        "amount",
+        "is_waived",
+        "waiver_reason",
+        "created_at",
+        "updated_at",
+    )
     inlines = [PaymentInstrumentInline]
 
 
 @admin.register(PaymentInstrument)
-class PaymentInstrumentAdmin(admin.ModelAdmin):
+class PaymentInstrumentAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
     list_display = (
         "id",
         "fee_requirement",
@@ -46,18 +60,25 @@ class PaymentInstrumentAdmin(admin.ModelAdmin):
     )
     list_filter = ("method", "state")
     search_fields = ("fee_requirement__application__protocol",)
-    readonly_fields = ("created_at", "updated_at")
+    readonly_fields = (
+        "state",
+        "amount",
+        "active_unique_fee_token",
+        "paid_at",
+        "created_at",
+        "updated_at",
+    )
 
 
 @admin.register(ManualPaymentConfirmation)
-class ManualPaymentConfirmationAdmin(admin.ModelAdmin):
+class ManualPaymentConfirmationAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
     list_display = ("id", "payment_instrument", "confirmed_by", "confirmed_at")
     list_filter = ("confirmed_at",)
     readonly_fields = ("created_at",)
 
 
 @admin.register(RefundRequest)
-class RefundRequestAdmin(admin.ModelAdmin):
+class RefundRequestAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
     list_display = (
         "id",
         "application",
@@ -70,4 +91,4 @@ class RefundRequestAdmin(admin.ModelAdmin):
     )
     list_filter = ("status",)
     search_fields = ("application__protocol",)
-    readonly_fields = ("created_at", "updated_at")
+    readonly_fields = ("status", "amount", "created_at", "updated_at")

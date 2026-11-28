@@ -209,6 +209,10 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-SEC-006 | Rate limiting | `e2e/test_security_e2e.py::test_E2E_SEC_006_login_rate_limit` | Coberto |
 | TS-SEC-007 | Upload malicioso | `apps/applications/tests/test_application_form.py::test_TS_SEC_007_rejeita_html_e_conteudo_executavel` | Coberto |
 | TS-SEC-008 | Permissões de admin da Secretaria e Administrador | `apps/users/test_admin_permissions.py::test_TS_SEC_008_secretaria_acessa_semestres_e_emails`<br>`apps/users/test_admin_permissions.py::test_TS_SEC_008_secretaria_nao_acessa_usuarios`<br>`apps/users/test_admin_permissions.py::test_TS_SEC_008_admin_acessa_tudo` | Coberto |
+| TS-SEC-009 | Downloads financeiros por objeto | — | Sem teste |
+| TS-SEC-010 | Escrita somente por POST com CSRF | — | Sem teste |
+| TS-SEC-011 | Comandos de desenvolvimento bloqueados | — | Sem teste |
+| TS-SEC-012 | Boot endurecido em homolog/prod | — | Sem teste |
 | TS-NFR-001 | Acessibilidade básica | `e2e/test_nfr_e2e.py::test_E2E_NFR_001_login_tem_landmarks_rotulos_e_foco` | Coberto |
 | TS-NFR-002 | Responsividade | `e2e/test_nfr_e2e.py::test_E2E_NFR_002_login_utilizavel_em_viewport_movel` | Coberto |
 | TS-NFR-003 | Logs estruturados | `apps/base/test_logging.py::test_TS_NFR_003_formatter_emite_json_com_contexto`<br>`apps/base/test_logging.py::test_TS_NFR_003_logging_configurado_com_formatter_json` | Coberto |

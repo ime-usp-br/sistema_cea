@@ -489,6 +489,32 @@ Pode:
 
 ---
 
+### 7.6 Regras de segurança e Django Admin (P0-2)
+
+- **Login local** é exclusivo de `candidate` em homolog/prod; Docente,
+  Secretaria e Administrador entram apenas pela Senha Única (RN-001/RN-002).
+- **`/admin/`** é restrito a Administradores (`is_staff`). A Secretaria opera
+  pelas telas próprias e não tem `is_staff` nem o grupo
+  `"Secretaria (admin restrito)"` (migração `users.0007`).
+- Em homolog/prod, `/admin/login/` redireciona para a Senha Única preservando
+  `next`; o formulário de senha local nunca é exibido.
+- **Admin blindado:** nenhum modelo de negócio, financeiro ou de trilha permite
+  criar/excluir; campos de estado e valores são somente leitura. A ação
+  `delete_selected` é removida (retenção total).
+- **Downloads por objeto:** boleto, QR Pix, comprovante e anexos só são
+  servidos ao dono da inscrição ou à Secretaria/Administrador. Docente recebe a
+  Ficha Completa sem CPF, dados bancários, recibo e taxas, e não acessa
+  comprovante financeiro.
+- **Ações de escrita** (logout, reembolso aprovar/executar, isenção etc.) usam
+  `POST` + CSRF; `GET` retorna `405`.
+- **Conflito de interesse** é bloqueado por
+  `assert_no_conflict_of_interest` (`apps/users/permissions.py`) em decisões
+  sobre a própria inscrição/submissão, sem exceção para `is_superuser`.
+- **Links absolutos** usam `APP_URL` quando definida (anti Host Header
+  Poisoning). Comandos de DEV/E2E só rodam com `APP_ENV=dev|test`.
+
+---
+
 ## 8. Autenticação
 
 ## 8.1 Login obrigatório

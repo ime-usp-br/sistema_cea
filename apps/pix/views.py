@@ -1,8 +1,10 @@
 import json
+import logging
 from typing import cast
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
@@ -16,6 +18,8 @@ from users.models import User
 
 from .models import PixPaymentInstrument
 from .services import PixPaymentService
+
+logger = logging.getLogger(__name__)
 
 _pix_service = PixPaymentService()
 _fee_selection = FeeSelectionService()
@@ -162,13 +166,28 @@ class PixDetailView(BasePixView):
 
 
 class PixQrCodeImageView(LoginRequiredMixin, View):
-    """Serve a imagem do QR Code armazenada como FileAsset."""
+    """Serve a imagem do QR Code armazenada como FileAsset (dono/Secretaria)."""
 
     def get(self, request: HttpRequest, pix_id: int):
         pix = get_object_or_404(
-            PixPaymentInstrument.objects.select_related("qr_code_image_asset"),
+            PixPaymentInstrument.objects.select_related(
+                "qr_code_image_asset",
+                "payment_instrument__fee_requirement__application",
+            ),
             pk=pix_id,
         )
+        user = cast(User, request.user)
+        application = pix.payment_instrument.fee_requirement.application
+        is_staff_role = user.role in {
+            User.Role.SECRETARIAT,
+            User.Role.ADMINISTRATOR,
+        }
+        if not (is_staff_role or application.owner_id == user.pk):
+            logger.warning(
+                "Acesso negado ao QR Code Pix.",
+                extra={"user_id": user.pk, "role": user.role, "pix_id": pix_id},
+            )
+            raise PermissionDenied("Sem permissão para este QR Code.")
         asset = pix.qr_code_image_asset
         if asset is None:
             return HttpResponse(status=404)

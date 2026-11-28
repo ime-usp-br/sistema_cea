@@ -340,7 +340,7 @@ class PixPaymentService:
 
     def simulate_payment(self, pix: PixPaymentInstrument) -> None:
         """Simula o pagamento de um Pix em ambiente de desenvolvimento (TS-PIX-010)."""
-        if not settings.DEBUG:
+        if not getattr(settings, "ALLOW_PAYMENT_SIMULATION", False):
             raise PixPaymentDomainError(
                 "Simulação de pagamento só é permitida em desenvolvimento."
             )

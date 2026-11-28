@@ -207,6 +207,9 @@ class ProjectScreeningService:
         decision_note: str | None = None,
     ) -> ProjectScreening:
         application = screening.application
+        from users.permissions import assert_no_conflict_of_interest
+
+        assert_no_conflict_of_interest(decided_by, application=application)
         if screening.state == ProjectScreening.State.CANCELED:
             raise MeetingDomainError(
                 "Triagens canceladas não podem receber decisão."
@@ -493,6 +496,9 @@ class ConsultationMeetingService:
         decision_note: str | None = None,
     ) -> ConsultationMeeting:
         application = meeting.application
+        from users.permissions import assert_no_conflict_of_interest
+
+        assert_no_conflict_of_interest(decided_by, application=application)
         if meeting.state == ConsultationMeeting.State.CANCELED:
             raise MeetingDomainError(
                 "Reuniões canceladas não podem receber decisão."

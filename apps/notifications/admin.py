@@ -1,10 +1,12 @@
 from django.contrib import admin
 
+from base.admin import ImmutableBusinessAdmin, NoDeleteAdminMixin
+
 from .models import NotificationDispatch, NotificationTemplate
 
 
 @admin.register(NotificationTemplate)
-class NotificationTemplateAdmin(admin.ModelAdmin):
+class NotificationTemplateAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     list_display = (
         "name",
         "description",
@@ -31,7 +33,7 @@ class NotificationTemplateAdmin(admin.ModelAdmin):
 
 
 @admin.register(NotificationDispatch)
-class NotificationDispatchAdmin(admin.ModelAdmin):
+class NotificationDispatchAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
     list_display = (
         "id",
         "template",
@@ -43,4 +45,4 @@ class NotificationDispatchAdmin(admin.ModelAdmin):
     )
     list_filter = ("status", "template", "sent_at")
     search_fields = ("recipient_email", "template__code", "application__protocol")
-    readonly_fields = ("created_at", "updated_at")
+    readonly_fields = ("template", "status", "created_at", "updated_at")

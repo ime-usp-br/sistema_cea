@@ -525,3 +525,78 @@ LOGGING = {
         'level': LOG_LEVEL,
     },
 }
+
+
+# ---------------------------------------------------------------------------
+# URL canônica, administradores USP e hardening de boot (P0-2)
+# ---------------------------------------------------------------------------
+# URL pública canônica. Quando definida, todos os links absolutos (confirmação
+# de e-mail, reset de senha, notificações) são montados a partir dela, nunca do
+# Host header da requisição (evita Host Header Poisoning).
+APP_URL = env('APP_URL', default='').strip().rstrip('/')
+
+# Números USP promovidos a Administrador no login pela Senha Única.
+ADMIN_CODPES = frozenset(
+    int(item)
+    for item in env('ADMIN_CODPES', default='').replace(';', ',').split(',')
+    if item.strip().isdigit()
+)
+
+# Permite o botão de simulação de pagamento em homologação com DEBUG=False.
+# Proibido em produção (validado abaixo).
+ALLOW_PAYMENT_SIMULATION = env.bool(
+    'ALLOW_PAYMENT_SIMULATION', default=DEBUG
+)
+
+# TLS e cookies seguros quando o Django roda em modo de produção (homolog/prod).
+if DJANGO_ENV == 'production':
+    SECURE_SSL_REDIRECT = env.bool('SECURE_SSL_REDIRECT', default=True)
+    SESSION_COOKIE_SECURE = env.bool('SESSION_COOKIE_SECURE', default=True)
+    CSRF_COOKIE_SECURE = env.bool('CSRF_COOKIE_SECURE', default=True)
+    SECURE_HSTS_SECONDS = env.int('SECURE_HSTS_SECONDS', default=31536000)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool(
+        'SECURE_HSTS_INCLUDE_SUBDOMAINS', default=True
+    )
+    SECURE_HSTS_PRELOAD = env.bool('SECURE_HSTS_PRELOAD', default=True)
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    X_FRAME_OPTIONS = 'DENY'
+
+
+def _boot_problems() -> list[str]:
+    """Configurações inaceitáveis em homologação/produção."""
+    problems: list[str] = []
+    if DEBUG:
+        problems.append('DEBUG não pode ser True em homolog/prod.')
+    if DJANGO_ENV != 'production':
+        problems.append('APP_ENV=homolog/prod exige DJANGO_ENV=production.')
+    if '*' in ALLOWED_HOSTS:
+        problems.append('ALLOWED_HOSTS não pode conter "*" em homolog/prod.')
+    secret_key = (SECRET_KEY or '').strip()
+    if len(secret_key) < 32 or any(
+        marker in secret_key.lower()
+        for marker in ('change-me', 'placeholder', 'starter', 'ci-secret', 'test-secret')
+    ):
+        problems.append('SECRET_KEY fraca ou placeholder em homolog/prod.')
+    if not PIX_WEBHOOK_TOKEN or PIX_WEBHOOK_TOKEN == 'dev-webhook-token':
+        problems.append('PIX_WEBHOOK_TOKEN ausente ou default em homolog/prod.')
+    if APP_ENV == 'prod':
+        if _mail_driver in {'log', 'console'}:
+            problems.append('MAIL_DRIVER=log/console não é permitido em produção.')
+        if ALLOW_PAYMENT_SIMULATION:
+            problems.append(
+                'ALLOW_PAYMENT_SIMULATION não é permitido em produção.'
+            )
+        for name, value in (
+            ('PIX_BASE_URL', PIX_BASE_URL),
+            ('BANK_SLIP_WSDL_URL', BANK_SLIP_WSDL_URL),
+        ):
+            lowered = (value or '').lower()
+            if 'dev' in lowered or 'homolog' in lowered or 'sandbox' in lowered:
+                problems.append(f'{name} aponta para endpoint de dev/homolog em produção.')
+    return problems
+
+
+if APP_ENV in {'homolog', 'prod'}:
+    _problems = _boot_problems()
+    if _problems:
+        raise ImproperlyConfigured(' '.join(_problems))

@@ -398,5 +398,7 @@ class SessionRoutesTests(TestCase):
         self.assertTrue(self.user.check_password("senha-nova-456"))
 
         response = self.client.get(reverse("logout"))
+        self.assertEqual(response.status_code, 405)
+        response = self.client.post(reverse("logout"))
         self.assertRedirects(response, reverse("index"))
         self.assertNotIn("_auth_user_id", self.client.session)

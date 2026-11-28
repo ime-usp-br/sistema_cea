@@ -1,9 +1,14 @@
+import logging
+
+from django.conf import settings
 from django.contrib.auth.backends import ModelBackend
 from django.utils import timezone
 from senhaunica_socialite.backends import SenhaUnicaBackend
 
 from users.models import IdentityProviderLink, User
 from users.senhaunica import get_senhaunica_client
+
+logger = logging.getLogger(__name__)
 
 
 class EmailVerifiedModelBackend(ModelBackend):
@@ -12,6 +17,10 @@ class EmailVerifiedModelBackend(ModelBackend):
     Substitui o ``ModelBackend`` quando ``ENABLE_LOCAL_LOGIN`` está ligado. A
     conta criada pelo cadastro externo só autentica após confirmar o e-mail;
     Senha Única continua marcando ``is_email_verified=True``.
+
+    Em homologação/produção o login local é exclusivo de candidatos: contas de
+    docente, secretaria ou administrador (e qualquer conta ``is_staff``/
+    ``is_superuser``) só entram pela Senha Única (RN-001/RN-002).
     """
 
     def authenticate(self, request, username=None, password=None, **kwargs):
@@ -27,9 +36,20 @@ class EmailVerifiedModelBackend(ModelBackend):
             return None
         if not self.user_can_authenticate(user):
             return None
-        if not (
-            user.is_email_verified or user.is_superuser or user.is_staff
+        if (
+            settings.APP_ENV in {'homolog', 'prod'}
+            and (
+                user.role != User.Role.CANDIDATE
+                or user.is_staff
+                or user.is_superuser
+            )
         ):
+            logger.warning(
+                'Login local negado para conta privilegiada.',
+                extra={'user_id': user.pk, 'role': user.role},
+            )
+            return None
+        if not user.is_email_verified:
             return None
         return user
 
@@ -116,6 +136,12 @@ class CustomSenhaUnicaBackend(SenhaUnicaBackend):
             else:
                 if user.codpes not in (None, codpes):
                     return None
+                if not user.is_active:
+                    logger.warning(
+                        'Login Senha Única negado para usuário inativo.',
+                        extra={'user_id': user.pk, 'codpes': codpes},
+                    )
+                    return None
                 user.codpes = codpes
 
             user.full_name = nome or user.full_name
@@ -124,6 +150,14 @@ class CustomSenhaUnicaBackend(SenhaUnicaBackend):
             user.is_email_verified = True
             if not user.email_verified_at:
                 user.email_verified_at = now
+
+            # Promoção por lista de números USP (ADMIN_CODPES). A remoção da
+            # env NÃO rebaixa automaticamente no login seguinte (DEC-053).
+            if codpes in settings.ADMIN_CODPES:
+                user.role = User.Role.ADMINISTRATOR
+                user.is_staff = True
+                user.is_superuser = True
+
             user.save()
 
             conflicting_link = (
@@ -148,4 +182,8 @@ class CustomSenhaUnicaBackend(SenhaUnicaBackend):
 
             return user
         except Exception:
+            logger.exception(
+                'Falha na autenticação pela Senha Única.',
+                extra={'provider': 'usp_senha_unica'},
+            )
             return None

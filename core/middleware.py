@@ -26,7 +26,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 logger = logging.getLogger(__name__)
 
 DOWNLOAD_MARKERS = ("/pdf/", "/arquivo/", "/anexo/", "/comprovante/", "/qrcode/")
-EXEMPT_PREFIXES = ("/admin/", "/static/", "/media/", "/favicon.ico")
+EXEMPT_PREFIXES = ("/static/", "/media/", "/favicon.ico")
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,7 @@ def _classify(request: HttpRequest) -> tuple[RateLimitRule, str] | None:
     window = int(getattr(settings, "RATE_LIMIT_WINDOW", 60))
     normalized = path.rstrip("/")
 
-    if request.method == "POST" and normalized == "/auth/login":
+    if request.method == "POST" and normalized in {"/auth/login", "/admin/login"}:
         return (
             RateLimitRule(
                 "login",

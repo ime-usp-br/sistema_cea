@@ -1,10 +1,12 @@
 from django.contrib import admin
 
+from base.admin import ImmutableBusinessAdmin
+
 from .models import LegacyOwnershipClaim
 
 
 @admin.register(LegacyOwnershipClaim)
-class LegacyOwnershipClaimAdmin(admin.ModelAdmin):
+class LegacyOwnershipClaimAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
     list_display = (
         "id",
         "user",
@@ -17,4 +19,4 @@ class LegacyOwnershipClaimAdmin(admin.ModelAdmin):
     )
     list_filter = ("status", "created_at")
     search_fields = ("protocol", "contact_email", "contact_tax_id")
-    readonly_fields = ("created_at", "updated_at")
+    readonly_fields = ("status", "created_at", "updated_at")

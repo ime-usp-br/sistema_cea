@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from django.contrib import admin
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
 from applications.factories import ApplicationFactory
@@ -21,6 +21,8 @@ class AdminScreenCoverageTests(TestCase):
             is_superuser=True,
         )
         self.client.force_login(self.admin_user)
+        self.request = RequestFactory().get("/admin/")
+        self.request.user = self.admin_user
         AcademicTermFactory.create()
         ApplicationFactory.create()
 
@@ -33,18 +35,22 @@ class AdminScreenCoverageTests(TestCase):
             self.assertEqual(response.status_code, 200, f"changelist {url}")
 
     # TST-BASE-015
-    def test_todas_as_telas_de_criacao_do_admin_respondem(self) -> None:
-        for model in admin.site._registry:
+    def test_criacao_no_admin_respeita_has_add_permission(self) -> None:
+        for model, model_admin in admin.site._registry.items():
             opts = model._meta
             url = reverse(f"admin:{opts.app_label}_{opts.model_name}_add")
             response = self.client.get(url)
-            self.assertNotIn(
-                response.status_code, {404, 500}, f"add {url}"
+            self.assertNotIn(response.status_code, {404, 500}, f"add {url}")
+            allowed = model_admin.has_add_permission(self.request)
+            self.assertEqual(
+                response.status_code,
+                200 if allowed else 403,
+                f"add {url} (has_add_permission={allowed})",
             )
 
     # TST-BASE-016
-    def test_telas_de_edicao_e_exclusao_do_admin_respondem(self) -> None:
-        for model in admin.site._registry:
+    def test_edicao_e_exclusao_no_admin_respeitam_permissoes(self) -> None:
+        for model, model_admin in admin.site._registry.items():
             manager = getattr(model, "objects", None)
             if manager is None:
                 continue
@@ -63,6 +69,13 @@ class AdminScreenCoverageTests(TestCase):
             self.assertEqual(
                 self.client.get(change_url).status_code, 200, f"change {change_url}"
             )
+            can_delete = model_admin.has_delete_permission(self.request)
+            expected = 200 if can_delete else 403
             self.assertEqual(
-                self.client.get(delete_url).status_code, 200, f"delete {delete_url}"
+                self.client.get(delete_url).status_code,
+                expected,
+                f"delete {delete_url} (has_delete_permission={can_delete})",
             )
+            if not can_delete:
+                actions = model_admin.get_actions(self.request)
+                self.assertNotIn("delete_selected", actions, f"action {change_url}")

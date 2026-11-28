@@ -1,10 +1,12 @@
 from django.contrib import admin
 
+from base.admin import NoDeleteAdminMixin
+
 from .models import AcademicTerm
 
 
 @admin.register(AcademicTerm)
-class AcademicTermAdmin(admin.ModelAdmin):
+class AcademicTermAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
     list_display = (
         "year",
         "period",
@@ -15,6 +17,12 @@ class AcademicTermAdmin(admin.ModelAdmin):
     )
     list_filter = ("year", "period")
     ordering = ("-year", "period")
+    readonly_fields = (
+        "teaching_start_date",
+        "teaching_end_date",
+        "submission_start_date",
+        "submission_end_date",
+    )
 
     @admin.display(description="Data inicial")
     def teaching_start_display(self, obj: AcademicTerm):

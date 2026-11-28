@@ -12,6 +12,8 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
+from base.env_guards import require_dev_or_test_env
+
 
 class Command(BaseCommand):
     help = "Emite o estado completo de uma inscrição em JSON (E2E)."
@@ -25,6 +27,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        require_dev_or_test_env("inspect_application")
         from applications.models import ServiceApplication
 
         application = (

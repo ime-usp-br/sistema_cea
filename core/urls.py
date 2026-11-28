@@ -14,14 +14,34 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
+from django.shortcuts import redirect
 from django.urls import include, path
 
 from base.views import index, logout_view
 from users.views import UserLoginView
 
+
+def _admin_login_redirect(request):
+    """Em homolog/prod, o login do admin passa obrigatoriamente pela USP.
+
+    Não existe formulário de senha local para o ``/admin/login/``: o usuário é
+    redirecionado para a Senha Única preservando o destino ``next``.
+    """
+    nxt = request.GET.get("next", "")
+    if nxt.startswith("/"):
+        request.session["post_login_redirect"] = nxt
+    return redirect("users:senhaunica_login")
+
+
 urlpatterns = [
+    *(
+        [path("admin/login/", _admin_login_redirect)]
+        if settings.APP_ENV in {"homolog", "prod"}
+        else []
+    ),
     path('admin/', admin.site.urls),
     # Autenticação local (D8): login customizado (mensagem de e-mail não
     # confirmado) + fluxo de recuperação de senha do Django com templates

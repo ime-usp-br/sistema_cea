@@ -206,6 +206,11 @@ class DatasetAuditService:
             )
         outcome_enum = DatasetAuditReview.Outcome(outcome)
         application = submission.application
+        from users.permissions import assert_no_conflict_of_interest
+
+        assert_no_conflict_of_interest(
+            reviewer, application=application, submission=submission
+        )
         if application.lifecycle_status != ServiceApplication.LifecycleStatus.AWAITING_DATASET_REVIEW:
             raise DatasetAuditError(
                 "Apenas submissões em análise podem ser revisadas."

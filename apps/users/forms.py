@@ -2,6 +2,8 @@
 
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 
 from .models import User
 
@@ -64,6 +66,16 @@ class CandidateSignupForm(forms.Form):
         password2 = cleaned.get("password2")
         if password1 and password2 and password1 != password2:
             self.add_error("password2", "As senhas não coincidem.")
+        if password1:
+            candidate = User(
+                username=cleaned.get("email") or "",
+                email=cleaned.get("email") or "",
+                full_name=cleaned.get("full_name") or "",
+            )
+            try:
+                validate_password(password1, user=candidate)
+            except ValidationError as exc:
+                self.add_error("password1", exc)
         return cleaned
 
 

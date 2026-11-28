@@ -62,6 +62,8 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-AUD-003 | `apps/audits/tests.py` | `test_TST_AUD_003_GAP_001b_url_publica_continua_aceita` |
 | TST-AUD-004 | `apps/audits/tests.py` | `test_TST_AUD_004_candidato_nao_revisa_auditoria` |
 | TST-AUD-005 | `apps/audits/tests.py` | `test_view_habilitar_auditoria_de_inscricao_com_dono` |
+| TST-AUTH-101 | `apps/users/test_security_hardening.py` | `test_TST_AUTH_101_login_local_de_docente_negado_em_homolog` |
+| TST-AUTH-102 | `apps/users/test_security_hardening.py` | `test_TST_AUTH_102_login_local_de_candidato_em_dev_permitido` |
 | TST-BASE-001 | `apps/base/test_rate_limit.py` | `test_login_limita_por_ip_e_username` |
 | TST-BASE-002 | `apps/base/test_rate_limit.py` | `test_login_headers_de_limite_em_resposta_permitida` |
 | TST-BASE-003 | `apps/base/test_rate_limit.py` | `test_webhook_limita_por_ip` |
@@ -76,8 +78,8 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-BASE-012 | `apps/base/tests.py` | `test_inventario_tst_esta_atualizado` |
 | TST-BASE-013 | `apps/base/test_rate_limit.py` | `test_reset_de_senha_e_resgate_respeitam_rate_limit_post` |
 | TST-BASE-014 | `apps/base/test_admin_screens.py` | `test_todas_as_listagens_do_admin_respondem` |
-| TST-BASE-015 | `apps/base/test_admin_screens.py` | `test_todas_as_telas_de_criacao_do_admin_respondem` |
-| TST-BASE-016 | `apps/base/test_admin_screens.py` | `test_telas_de_edicao_e_exclusao_do_admin_respondem` |
+| TST-BASE-015 | `apps/base/test_admin_screens.py` | `test_criacao_no_admin_respeita_has_add_permission` |
+| TST-BASE-016 | `apps/base/test_admin_screens.py` | `test_edicao_e_exclusao_no_admin_respeitam_permissoes` |
 | TST-BSL-001 | `apps/bank_slips/test_polling.py` | `test_TST_BSL_001_GAP_006_task_de_polling_atualiza_boletos_pendentes` |
 | TST-BSL-002 | `apps/bank_slips/test_polling.py` | `test_TST_BSL_002_GAP_006_poller_ignora_boletos_ja_pagos` |
 | TST-BSL-003 | `apps/bank_slips/tests.py` | `test_TST_BSL_003_GAP_001_regeneracao_automatica_apenas_para_taxa_de_inscricao` |
@@ -115,7 +117,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-DOC-006 | `apps/documents/tests.py` | `test_render_application_firstpage_pdf_eh_resumo_nao_ficha_completa` |
 | TST-DOC-007 | `apps/documents/tests.py` | `test_ficha_owner_candidato_nao_pode_baixar` |
 | TST-DOC-008 | `apps/documents/tests.py` | `test_ficha_secretaria_pode_baixar` |
-| TST-DOC-009 | `apps/documents/tests.py` | `test_ficha_docente_nao_pode_baixar` |
+| TST-DOC-009 | `apps/documents/tests.py` | `test_ficha_docente_baixa_sem_dados_financeiros` |
 | TST-DOC-010 | `apps/documents/tests.py` | `test_ficha_outro_candidato_nao_pode_baixar` |
 | TST-DOC-011 | `apps/documents/tests.py` | `test_ficha_exige_login` |
 | TST-DOC-012 | `apps/documents/tests.py` | `test_primeira_pagina_owner_candidato_nao_pode_baixar` |
@@ -207,6 +209,12 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PIX-015 | `apps/pix/tests.py` | `test_gateway_real_e_padrao_sem_modo_simulado` |
 | TST-REP-001 | `apps/reports/tests.py` | `test_views_requerem_permissao_secretaria` |
 | TST-REP-002 | `apps/reports/tests.py` | `test_views_disponiveis_para_secretaria_e_admin` |
+| TST-SEC-101 | `apps/users/test_security_hardening.py` | `test_TST_SEC_101_candidato_nao_baixa_boleto_de_terceiro` |
+| TST-SEC-102 | `apps/users/test_security_hardening.py` | `test_TST_SEC_102_candidato_nao_baixa_qrcode_de_terceiro` |
+| TST-SEC-103 | `apps/users/test_security_hardening.py` | `test_TST_SEC_103_candidato_nao_baixa_anexo_de_terceiro` |
+| TST-SEC-104 | `apps/users/test_security_hardening.py` | `test_TST_SEC_104_docente_nao_baixa_comprovante` |
+| TST-SEC-105 | `apps/users/test_security_hardening.py` | `test_TST_SEC_105_reembolso_exige_post_com_csrf` |
+| TST-SEC-106 | `apps/users/test_security_hardening.py` | `test_TST_SEC_106_comandos_dev_bloqueados_em_prod` |
 | TST-TERM-001 | `apps/terms/test_current.py` | `test_TST_TERM_001_CURRENT_ordena_por_ano_desc_segundo_dentro_do_ano` |
 | TST-TERM-002 | `apps/terms/test_current.py` | `test_TST_TERM_002_CURRENT_regressao_first_nao_eh_atual_quando_segundo_existe` |
 | TST-TERM-003 | `apps/terms/test_current.py` | `test_TST_TERM_003_RESOLVE_lhe_term_e_semester_id` |

@@ -87,7 +87,11 @@ def _build_role_permissions() -> dict[str, set[tuple[str, str]]]:
         "pix",
         "terms",
     ]
-    _all_perms_for_apps(secretariat, internal_apps)
+    # A Secretaria opera pelas telas do sistema (RBAC por papel), não pelo
+    # Django Admin. Mantém apenas leitura de model no grupo RBAC.
+    for app_label in internal_apps:
+        for model_name in _MODELS.get(app_label, []):
+            _perm(secretariat, app_label, model_name, (_VIEW,))
     # Secretaria apenas visualiza usuários (gestão de papéis é do administrador).
     _perm(secretariat, "users", "user", (_VIEW,))
 

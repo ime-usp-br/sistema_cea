@@ -1,4 +1,5 @@
 import contextlib
+import logging
 from typing import cast
 
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -11,10 +12,13 @@ from django.views import View
 from applications.models import ServiceApplication
 from payments.models import FeeRequirement
 from payments.services import FeeSelectionService
+from users.mixins import RoleRequiredMixin
 from users.models import User
 
 from .models import BankSlipPaymentInstrument
 from .services import BankSlipPaymentService
+
+logger = logging.getLogger(__name__)
 
 _slip_service = BankSlipPaymentService()
 _fee_selection = FeeSelectionService()
@@ -25,20 +29,6 @@ def _parse_fee_id(raw: object) -> int | None:
         return None
     text = str(raw).strip()
     return int(text) if text.isdigit() else None
-
-
-class RoleRequiredMixin(LoginRequiredMixin):
-    """Exige que o usuário autenticado possua um dos papéis listados."""
-
-    allowed_roles: frozenset[str] = frozenset()
-
-    def dispatch(self, request, *args, **kwargs):
-        user = cast(User, request.user)
-        if not user.is_authenticated:
-            return self.handle_no_permission()
-        if user.role not in self.allowed_roles and not user.is_superuser:
-            raise PermissionDenied("Você não tem permissão para acessar esta área.")
-        return super().dispatch(request, *args, **kwargs)
 
 
 class BaseBankSlipView(LoginRequiredMixin, View):
@@ -103,13 +93,32 @@ class BankSlipDetailView(BaseBankSlipView):
 
 
 class BankSlipDownloadPdfView(LoginRequiredMixin, View):
-    """Baixa o PDF do boleto."""
+    """Baixa o PDF do boleto (dono da inscrição ou Secretaria/Admin)."""
 
     def get(self, request: HttpRequest, slip_id: int):
         slip = get_object_or_404(
-            BankSlipPaymentInstrument.objects.select_related("pdf_asset"),
+            BankSlipPaymentInstrument.objects.select_related(
+                "pdf_asset",
+                "payment_instrument__fee_requirement__application",
+            ),
             pk=slip_id,
         )
+        user = cast(User, request.user)
+        application = slip.payment_instrument.fee_requirement.application
+        is_staff_role = user.role in {
+            User.Role.SECRETARIAT,
+            User.Role.ADMINISTRATOR,
+        }
+        if not (is_staff_role or application.owner_id == user.pk):
+            logger.warning(
+                "Acesso negado ao PDF de boleto.",
+                extra={
+                    "user_id": user.pk,
+                    "role": user.role,
+                    "slip_id": slip_id,
+                },
+            )
+            raise PermissionDenied("Sem permissão para este boleto.")
         asset = _slip_service.fetch_pdf(slip)
         if asset is None:
             raise Http404("PDF do boleto indisponível.")
