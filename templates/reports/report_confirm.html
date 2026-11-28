@@ -1,0 +1,38 @@
+{% extends "base/base.html" %}
+
+{% block title %}Confirmar consulta de todos os semestres{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+    {% include "base/_breadcrumbs.html" with current_page="Confirmação de consulta" %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">{{ report_title }}</h1>
+        <p class="page-subtitle">Consulta de todos os semestres</p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Confirmação obrigatória</h2></div>
+    <div class="card-body">
+        <p role="alert">
+            Você selecionou <strong>todos os semestres</strong>. O relatório reúne dados
+            pessoais e financeiros de todo o acervo e deve ser consultado apenas para
+            finalidade institucional legítima.
+        </p>
+        <p class="text-muted" role="note">{{ pii_warning }}</p>
+        <form method="get" action="{{ request.path }}" class="form-actions">
+            <input type="hidden" name="term" value="all">
+            <input type="hidden" name="confirm" value="1">
+            <input type="hidden" name="q" value="{{ q }}">
+            <input type="hidden" name="status" value="{{ selected_status }}">
+            <input type="hidden" name="modality" value="{{ selected_modality }}">
+            <button type="submit" class="btn btn-primary">Confirmar e visualizar</button>
+            <a href="{% url 'applications:dashboard' %}" class="btn btn-ghost">Cancelar</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

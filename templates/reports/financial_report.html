@@ -21,21 +21,37 @@
     </div>
     <div class="form-actions">
         <form method="get" action="{% url 'reports:financial_report' %}" class="toolbar-form">
-            <select name="term">
-                <option value="all" {% if selected_term_id == "all" %}selected{% endif %}>Todos os semestres</option>
-                {% for term in terms %}
-                    <option value="{{ term.pk }}" {% if selected_term_id == term.pk|stringformat:"s" %}selected{% endif %}>
-                        {{ term.year }} - {{ term.get_period_display }}
-                    </option>
+            <input type="hidden" name="term" value="{{ selected_term_id|default:'' }}">
+            {% if show_all %}<input type="hidden" name="confirm" value="1">{% endif %}
+            <input type="search" name="q" value="{{ q }}" placeholder="Protocolo, nome ou e-mail" aria-label="Buscar">
+            <select name="status" aria-label="Status">
+                <option value="">Todos os status</option>
+                {% for value, label in status_choices %}
+                    <option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <select name="modality" aria-label="Modalidade">
+                <option value="">Todas as modalidades</option>
+                {% for value, label in modality_choices %}
+                    <option value="{{ value }}" {% if selected_modality == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <select name="page_size" aria-label="Itens por página">
+                {% for size in page_size_choices %}
+                    <option value="{{ size }}" {% if page_size == size %}selected{% endif %}>{{ size }} por página</option>
                 {% endfor %}
             </select>
             <button type="submit" class="btn btn-secondary">Buscar</button>
         </form>
-        <a href="{% url 'reports:financial_csv' %}?term={{ selected_term_id|default:'' }}" class="btn btn-outline-success btn-sm">Exportar CSV</a>
-        <a href="{% url 'reports:financial_xlsx' %}?term={{ selected_term_id|default:'' }}" class="btn btn-outline-success btn-sm">Exportar Excel</a>
+        <a href="{% url 'reports:financial_csv' %}?term={{ selected_term_id|default:'' }}&confirm=1&q={{ q|urlencode }}&status={{ selected_status|urlencode }}&modality={{ selected_modality|urlencode }}" class="btn btn-outline-success btn-sm">Exportar CSV</a>
+        <a href="{% url 'reports:financial_xlsx' %}?term={{ selected_term_id|default:'' }}&confirm=1&q={{ q|urlencode }}&status={{ selected_status|urlencode }}&modality={{ selected_modality|urlencode }}" class="btn btn-outline-success btn-sm">Exportar Excel</a>
         <form id="csrf-holder" style="display:none;">{% csrf_token %}</form>
     </div>
 </div>
+
+<p class="text-muted" role="note">{{ pii_warning }}</p>
+
+{% include "base/_pagination.html" with page_obj=page_obj %}
 
 {% if rows %}
     <div class="table-responsive">
@@ -49,7 +65,7 @@
                     <th>E-mail</th>
                     <th>Dados Bancários</th>
                     <th>Recibo Reembolso</th>
-                    <th>Dados Reembolso</th>
+                    <th>Reembolso / Devolução</th>
                     <th>Taxa de Inscrição</th>
                     <th>Taxa de Projeto</th>
                     <th>Complemento</th>
@@ -64,16 +80,16 @@
                         </td>
                         <td>{{ row.modality }}</td>
                         <td>{{ row.candidate }}</td>
-                        <td>{{ row.tax_id|default:"—" }}</td>
+                        <td>{{ row.tax_id_masked|default:"—" }}</td>
                         <td>{{ row.email }}</td>
                         <td>
-                            {% if row.bank_data.name %}
-                                <div><strong>Nome:</strong> {{ row.bank_data.name }}</div>
-                                <div><strong>CPF/CNPJ:</strong> {{ row.bank_data.tax_id }}</div>
-                                <div><strong>Banco:</strong> {{ row.bank_data.bank }}</div>
-                                <div><strong>Agência:</strong> {{ row.bank_data.agency }}</div>
-                                <div><strong>Conta:</strong> {{ row.bank_data.account }}</div>
-                                <div><strong>Tipo:</strong> {{ row.bank_data.type }}</div>
+                            {% if row.bank_data_masked.name %}
+                                <div><strong>Nome:</strong> {{ row.bank_data_masked.name }}</div>
+                                <div><strong>CPF/CNPJ:</strong> {{ row.bank_data_masked.tax_id|default:"—" }}</div>
+                                <div><strong>Banco:</strong> {{ row.bank_data_masked.bank }}</div>
+                                <div><strong>Agência:</strong> {{ row.bank_data_masked.agency }}</div>
+                                <div><strong>Conta:</strong> {{ row.bank_data_masked.account|default:"—" }}</div>
+                                <div><strong>Tipo:</strong> {{ row.bank_data_masked.type }}</div>
                             {% else %}
                                 —
                             {% endif %}
@@ -84,18 +100,32 @@
                             {% if row.refund_status %}
                                 <div><span class="badge badge-neutral">{{ row.refund_status }}</span> R$ {{ row.refund_amount|floatformat:2 }}</div>
                             {% endif %}
+                            <div><strong>Devolvido:</strong> R$ {{ row.refunded_amount|floatformat:2 }}</div>
+                            <div><strong>Saldo líquido:</strong> R$ {{ row.net_amount|floatformat:2 }}</div>
+                            {% if row.duplicate %}
+                                <div><span class="badge badge-warning">Pagamento duplicado/excedente</span></div>
+                            {% endif %}
                         </td>
                         <td>
-                            <div class="tabular-nums">R$ {{ row.fees.application_fee.amount|floatformat:2 }}</div>
-                            <div><span class="badge badge-neutral">{{ row.fees.application_fee.status }}</span></div>
+                            {% with fee=row.fees.application_fee %}
+                                <div class="tabular-nums">R$ {{ fee.amount|floatformat:2 }}</div>
+                                <div><span class="badge badge-neutral">{{ fee.status }}</span></div>
+                                {% if fee.duplicate %}<div><span class="badge badge-warning">Duplicado ({{ fee.duplicate_count }})</span></div>{% endif %}
+                            {% endwith %}
                         </td>
                         <td>
-                            <div class="tabular-nums">R$ {{ row.fees.project_fee.amount|floatformat:2 }}</div>
-                            <div><span class="badge badge-neutral">{{ row.fees.project_fee.status }}</span></div>
+                            {% with fee=row.fees.project_fee %}
+                                <div class="tabular-nums">R$ {{ fee.amount|floatformat:2 }}</div>
+                                <div><span class="badge badge-neutral">{{ fee.status }}</span></div>
+                                {% if fee.duplicate %}<div><span class="badge badge-warning">Duplicado ({{ fee.duplicate_count }})</span></div>{% endif %}
+                            {% endwith %}
                         </td>
                         <td>
-                            <div class="tabular-nums">R$ {{ row.fees.supplement_fee.amount|floatformat:2 }}</div>
-                            <div><span class="badge badge-neutral">{{ row.fees.supplement_fee.status }}</span></div>
+                            {% with fee=row.fees.supplement_fee %}
+                                <div class="tabular-nums">R$ {{ fee.amount|floatformat:2 }}</div>
+                                <div><span class="badge badge-neutral">{{ fee.status }}</span></div>
+                                {% if fee.duplicate %}<div><span class="badge badge-warning">Duplicado ({{ fee.duplicate_count }})</span></div>{% endif %}
+                            {% endwith %}
                         </td>
                         <td>
                             <button type="button"
@@ -110,7 +140,7 @@
     </div>
 {% else %}
     <div class="empty-state">
-        <p>Não há inscrições no semestre atual.</p>
+        <p>Não há inscrições no semestre selecionado.</p>
     </div>
 {% endif %}
 {% endblock %}

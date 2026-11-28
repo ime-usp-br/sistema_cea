@@ -11,6 +11,9 @@ novo ADR que referencia e, quando aplicável, substitui o anterior.
 | [ADR-003](ADR-003-auth-usp-admin-blindado-e-sigilo-docente.md) | Autenticação USP, Admin blindado e sigilo do Docente | P0-2 | Aceito |
 | [ADR-004](ADR-004-schema-canonico-e-dono-unico-de-estado.md) | Schema canônico, constraints e dono único de estado | P0-3 | Aceito |
 | [ADR-005](ADR-005-nucleo-financeiro-isencao-reembolso-e-idempotencia.md) | Núcleo financeiro: isenção, reembolso integral e idempotência | P0-4 | Aceito |
+| [ADR-006](ADR-006-fluxo-academico-09-11-parecer-final-e-lixeira.md) | Fluxo acadêmico 09/11, Parecer Final e Lixeira | P0-5 | Aceito |
+| [ADR-007](ADR-007-celery-beat-outbox-e-observabilidade.md) | Celery beat, Outbox de notificações e observabilidade | P1-1 | Aceito |
+| [ADR-008](ADR-008-relatorios-performance-e-privacidade-lgpd.md) | Relatórios, paginação, performance e privacidade/LGPD | P1-3 | Aceito |
 
 ## Convenções
 

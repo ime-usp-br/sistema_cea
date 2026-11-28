@@ -46,7 +46,11 @@ def _pdf_response(content: bytes, filename: str) -> HttpResponse:
 @login_required
 def application_full_pdf(request: HttpRequest, protocol: str) -> HttpResponse:
     application = get_object_or_404(
-        ServiceApplication.objects, protocol=protocol
+        ServiceApplication.objects.select_related("term").prefetch_related(
+            "attachments__file_asset",
+            "catalog_selections__option",
+        ),
+        protocol=protocol,
     )
     user = request.user
     if not _can_full_pdf(user):
@@ -66,7 +70,10 @@ def application_full_pdf(request: HttpRequest, protocol: str) -> HttpResponse:
 @login_required
 def application_firstpage_pdf(request: HttpRequest, protocol: str) -> HttpResponse:
     application = get_object_or_404(
-        ServiceApplication.objects, protocol=protocol
+        ServiceApplication.objects.select_related("term").prefetch_related(
+            "catalog_selections__option"
+        ),
+        protocol=protocol,
     )
     user = request.user
     if not _can_firstpage_pdf(user):
@@ -122,9 +129,9 @@ def application_attachment_download(
 @login_required
 def payment_receipt_pdf(request: HttpRequest, instrument_id: int) -> HttpResponse:
     instrument = get_object_or_404(
-        PaymentInstrument.objects.filter(
-            fee_requirement__application__soft_deleted_at__isnull=True
-        ),
+        PaymentInstrument.objects.select_related(
+            "fee_requirement__application"
+        ).filter(fee_requirement__application__soft_deleted_at__isnull=True),
         pk=instrument_id,
     )
     application = instrument.fee_requirement.application
@@ -141,9 +148,9 @@ def payment_receipt_pdf(request: HttpRequest, instrument_id: int) -> HttpRespons
 @login_required
 def screening_summary_pdf(request: HttpRequest, screening_id: int) -> HttpResponse:
     screening = get_object_or_404(
-        ProjectScreening.objects.filter(
-            application__soft_deleted_at__isnull=True
-        ),
+        ProjectScreening.objects.select_related(
+            "application", "application__term"
+        ).filter(application__soft_deleted_at__isnull=True),
         pk=screening_id,
     )
     application = screening.application

@@ -2,6 +2,7 @@ from django.core.cache import cache
 from django.db import models, transaction
 
 CURRENT_TERM_CACHE_KEY = "cea:academic_term:current"
+TERMS_LIST_CACHE_KEY = "cea:academic_term:list"
 
 
 class AcademicTerm(models.Model):
@@ -79,6 +80,21 @@ class AcademicTerm(models.Model):
             term = cls.objects.order_by("-year", "-period").first()
         cache.set(CURRENT_TERM_CACHE_KEY, term, timeout=300)
         return term
+
+    @classmethod
+    def cached_list(cls) -> list[AcademicTerm]:
+        """Lista de períodos em cache (RN-036/PERF-008).
+
+        A invalidação ocorre no ``post_save``/``post_delete`` de
+        ``AcademicTerm`` (``apps/terms/signals.py``); não há hard delete em
+        operação normal, mas o sinal cobre testes e importações.
+        """
+        cached = cache.get(TERMS_LIST_CACHE_KEY)
+        if cached is not None:
+            return list(cached)
+        terms: list[AcademicTerm] = list(cls.objects.all())
+        cache.set(TERMS_LIST_CACHE_KEY, terms, timeout=300)
+        return terms
 
     @classmethod
     def latest(cls) -> AcademicTerm | None:

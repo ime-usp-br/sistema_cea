@@ -59,7 +59,7 @@ def nav_context(request) -> dict:
     from terms.models import AcademicTerm
 
     context["current_term"] = AcademicTerm.current()
-    context["all_terms"] = list(AcademicTerm.objects.all())
+    context["all_terms"] = AcademicTerm.cached_list()
 
     resolver = getattr(request, "resolver_match", None)
     if resolver is not None:

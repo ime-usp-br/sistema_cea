@@ -69,6 +69,10 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-APP-106 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_106_dois_semestres_vigentes_falham` |
 | TST-APP-107 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_107_taxa_duplicada_por_inscricao_falha` |
 | TST-APP-108 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_108_instrumento_pago_nao_pode_manter_token` |
+| TST-APP-109 | `apps/applications/tests/test_secretaria_screens.py` | `test_lista_pagina_busca_e_filtra_status_modalidade` |
+| TST-APP-110 | `apps/applications/tests/test_secretaria_screens.py` | `test_lixeira_pagina_busca_e_filtra` |
+| TST-APP-111 | `apps/applications/tests/test_secretaria_screens.py` | `test_historico_pagina_busca_e_filtra` |
+| TST-APP-112 | `apps/applications/tests/test_secretaria_screens.py` | `test_detalhe_sem_regressao_n_mais_1` |
 | TST-AUD-001 | `apps/audits/tests.py` | `test_validate_external_url_helper` |
 | TST-AUD-002 | `apps/audits/tests.py` | `test_TST_AUD_002_GAP_001_link_externo_nao_pode_apontar_para_localhost_ssrf` |
 | TST-AUD-003 | `apps/audits/tests.py` | `test_TST_AUD_003_GAP_001b_url_publica_continua_aceita` |
@@ -135,6 +139,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-DOC-012 | `apps/documents/tests.py` | `test_primeira_pagina_owner_candidato_nao_pode_baixar` |
 | TST-DOC-013 | `apps/documents/tests.py` | `test_primeira_pagina_docente_pode_baixar` |
 | TST-DOC-014 | `apps/documents/tests.py` | `test_primeira_pagina_outro_candidato_nao_pode_baixar` |
+| TST-DOC-015 | `apps/documents/tests.py` | `test_pdf_completo_sem_regressao_n_mais_1` |
 | TST-DOC-099 | `apps/documents/tests.py` | `test_TST_DOC_099_pdf_sem_weasyprint_falha_em_producao` |
 | TST-ENV-001 | `e2e/test_remaining_processes_e2e.py` | `test_E2E_ENV_001_stack_sem_gateways_externos` |
 | TST-IMP-001 | `apps/imports/test_sql_dump.py` | `test_read_dump_extrai_tabelas` |
@@ -193,6 +198,9 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-MEET-034 | `apps/meetings/tests.py` | `test_view_consultation_docente_nao_pode_registrar_decisao` |
 | TST-MEET-035 | `apps/meetings/tests.py` | `test_view_consultation_secretaria_nao_pode_registrar_feedback` |
 | TST-MEET-036 | `apps/meetings/tests.py` | `test_view_consultation_pagina_segmentationa_formularios_por_perfil` |
+| TST-MEET-037 | `apps/meetings/tests.py` | `test_triagens_paginam_e_buscam_por_protocolo_nome_email` |
+| TST-MEET-038 | `apps/meetings/tests.py` | `test_reunioes_paginam_e_buscam_por_protocolo_nome_email` |
+| TST-MEET-039 | `apps/meetings/tests.py` | `test_triagens_sem_regressao_n_mais_1` |
 | TST-NOT-001 | `apps/notifications/test_email_command.py` | `test_envia_para_destinatario_informado` |
 | TST-NOT-002 | `apps/notifications/test_email_command.py` | `test_usa_mail_dev_test_quando_to_nao_e_informado` |
 | TST-NOT-003 | `apps/notifications/test_email_command.py` | `test_usa_notification_center_como_ultimo_fallback` |
@@ -211,6 +219,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PAY-106 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_106_reembolso_integral_executa_e_muda_estado` |
 | TST-PAY-107 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_107_confirmacao_manual_com_valor_divergente_rejeitada` |
 | TST-PAY-108 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_108_idempotencia_por_chave_de_intencao` |
+| TST-PAY-109 | `apps/payments/tests.py` | `test_pending_payment_service_sem_regressao_n_mais_1` |
 | TST-PIX-001 | `apps/pix/tests.py` | `test_webhook_endpoint_confirma_pagamento` |
 | TST-PIX-002 | `apps/pix/tests.py` | `test_webhook_endpoint_token_invalido_rejeitado` |
 | TST-PIX-003 | `apps/pix/tests.py` | `test_owner_pode_ver_a_pagina` |
@@ -228,6 +237,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PIX-015 | `apps/pix/tests.py` | `test_gateway_real_e_padrao_sem_modo_simulado` |
 | TST-REP-001 | `apps/reports/tests.py` | `test_views_requerem_permissao_secretaria` |
 | TST-REP-002 | `apps/reports/tests.py` | `test_views_disponiveis_para_secretaria_e_admin` |
+| TST-REP-017 | `apps/reports/tests.py` | `test_relatorio_financeiro_sem_regressao_n_mais_1` |
 | TST-SEC-101 | `apps/users/test_security_hardening.py` | `test_TST_SEC_101_candidato_nao_baixa_boleto_de_terceiro` |
 | TST-SEC-102 | `apps/users/test_security_hardening.py` | `test_TST_SEC_102_candidato_nao_baixa_qrcode_de_terceiro` |
 | TST-SEC-103 | `apps/users/test_security_hardening.py` | `test_TST_SEC_103_candidato_nao_baixa_anexo_de_terceiro` |
@@ -248,6 +258,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-TERM-012 | `apps/terms/test_secretariat_screens.py` | `test_TST_TERM_012_candidato_nao_acessa_gestao_de_semestres` |
 | TST-TERM-013 | `apps/terms/test_secretariat_screens.py` | `test_TST_TERM_013_valida_ordem_das_datas` |
 | TST-TERM-014 | `apps/terms/test_secretariat_screens.py` | `test_TST_TERM_014_administrador_acessa_gestao_de_semestres` |
+| TST-TERM-015 | `apps/terms/test_current.py` | `test_cache_de_lista_e_vigente_invalidado_por_post_save` |
 | TST-USER-001 | `apps/users/tests.py` | `test_custom_user_model_exists` |
 | TST-USER-002 | `apps/users/tests.py` | `test_user_has_identity_fields` |
 | TST-USER-003 | `apps/users/tests.py` | `test_user_email_is_unique` |

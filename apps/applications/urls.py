@@ -1,7 +1,9 @@
 from django.urls import path
 
 from .views import (
+    ApplicationAnonymizeView,
     ApplicationCancelView,
+    ApplicationContactUpdateView,
     ApplicationDeletedListView,
     ApplicationDeleteView,
     ApplicationDetailView,
@@ -38,6 +40,16 @@ urlpatterns = [
         "parecer/<str:protocol>/",
         FinalDecisionView.as_view(),
         name="final_decision",
+    ),
+    path(
+        "inscricoes/<str:protocol>/editar-cadastro/",
+        ApplicationContactUpdateView.as_view(),
+        name="contact_update",
+    ),
+    path(
+        "inscricoes/<str:protocol>/anonimizar/",
+        ApplicationAnonymizeView.as_view(),
+        name="anonymize",
     ),
     path(
         "inscricoes/<str:protocol>/cancelar/",

@@ -45,3 +45,21 @@ class CurrentTermTests(TestCase):
         self.assertEqual(term_filter_id(factory.get("/", {"term": "5"})), "5")
         self.assertEqual(term_filter_id(factory.get("/", {"term": "all"})), "all")
         self.assertIsNone(term_filter_id(factory.get("/")))
+
+    # TST-TERM-015
+    def test_cache_de_lista_e_vigente_invalidado_por_post_save(self) -> None:
+        from django.core.cache import cache
+
+        cache.clear()
+        first = AcademicTerm.objects.create(year=2026, period="first")
+        self.assertEqual(AcademicTerm.cached_list(), [first])
+        self.assertEqual(AcademicTerm.current(), first)
+
+        second = AcademicTerm.objects.create(year=2026, period="second")
+        self.assertEqual(set(AcademicTerm.cached_list()), {first, second})
+        self.assertEqual(AcademicTerm.current(), second)
+
+        first.year = 2025
+        first.save(update_fields=["year", "updated_at"])
+        cached = {term.pk: term.year for term in AcademicTerm.cached_list()}
+        self.assertEqual(cached[first.pk], 2025)

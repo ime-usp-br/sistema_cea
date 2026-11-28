@@ -29,10 +29,30 @@
                     </option>
                 {% endfor %}
             </select>
+            <input type="search" name="q" value="{{ q }}" placeholder="Protocolo, nome ou e-mail" aria-label="Buscar">
+            <select name="status" aria-label="Status">
+                <option value="">Todos os status</option>
+                {% for value, label in status_choices %}
+                    <option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <select name="modality" aria-label="Modalidade">
+                <option value="">Todas as modalidades</option>
+                {% for value, label in modality_choices %}
+                    <option value="{{ value }}" {% if selected_modality == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <select name="page_size" aria-label="Itens por página">
+                {% for size in page_size_choices %}
+                    <option value="{{ size }}" {% if page_size == size %}selected{% endif %}>{{ size }} por página</option>
+                {% endfor %}
+            </select>
             <button type="submit" class="btn btn-secondary">Buscar</button>
         </form>
     </div>
 </div>
+
+{% include "base/_pagination.html" with page_obj=page_obj %}
 
 {% if events %}
     <div class="table-responsive">

@@ -2,12 +2,14 @@ from typing import cast
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views import View
 from django.views.generic import DetailView, FormView, TemplateView
 
+from base.pagination import PAGE_SIZE_CHOICES, paginate
 from payments.billing import fee_status_label
 from payments.models import PaymentInstrument
 from payments.services import RefundRequestService
@@ -22,13 +24,57 @@ from .cancellation import (
     CancellationError,
 )
 from .final_decision import FinalDecisionError, FinalDecisionService
-from .forms import ApplicationForm, FinalDecisionForm
+from .forms import ApplicationContactUpdateForm, ApplicationForm, FinalDecisionForm
 from .models import ApplicationEvent, ServiceApplication
+from .privacy import (
+    ContactUpdateService,
+    PrivacyError,
+    SubjectAnonymizationService,
+)
 from .services import (
     ApplicationSubmissionService,
     TermTransferError,
     TermTransferService,
 )
+
+_LIFECYCLE_CHOICES = ServiceApplication.LifecycleStatus.choices
+_MODALITY_CHOICES = ServiceApplication.Modality.choices
+
+
+def _search_filter(queryset, request):
+    """Busca textual por protocolo, nome ou e-mail (RN-036)."""
+    query = (request.GET.get("q") or "").strip()
+    if query:
+        queryset = queryset.filter(
+            Q(protocol__icontains=query)
+            | Q(researcher_name__icontains=query)
+            | Q(contact_email__icontains=query)
+            | Q(legacy_contact_email__icontains=query)
+        )
+    return queryset
+
+
+def _select_filters(queryset, request):
+    status = (request.GET.get("status") or "").strip()
+    modality = (request.GET.get("modality") or "").strip()
+    if status:
+        queryset = queryset.filter(lifecycle_status=status)
+    if modality:
+        queryset = queryset.filter(modality=modality)
+    return queryset
+
+
+def _filter_context(request, page_obj, page_size) -> dict:
+    return {
+        "page_obj": page_obj,
+        "page_size": page_size,
+        "page_size_choices": PAGE_SIZE_CHOICES,
+        "q": (request.GET.get("q") or "").strip(),
+        "selected_status": (request.GET.get("status") or "").strip(),
+        "selected_modality": (request.GET.get("modality") or "").strip(),
+        "status_choices": _LIFECYCLE_CHOICES,
+        "modality_choices": _MODALITY_CHOICES,
+    }
 
 
 class CandidateDashboardView(LoginRequiredMixin, TemplateView):
@@ -165,7 +211,8 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
                 "audit_submissions__reviews__reviewer",
                 "audit_submissions__resolutions__decided_by",
                 "audit_submissions__resolutions__target_term",
-                "fee_requirements__payment_instruments",
+                "fee_requirements__payment_instruments__bank_slip_instrument",
+                "fee_requirements__payment_instruments__manual_confirmation",
                 "refund_requests",
             )
         return (
@@ -177,7 +224,8 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
                 "events__actor",
                 "audit_submissions__file_asset",
                 "audit_submissions__submitted_by",
-                "fee_requirements__payment_instruments",
+                "fee_requirements__payment_instruments__bank_slip_instrument",
+                "fee_requirements__payment_instruments__manual_confirmation",
                 "refund_requests",
             )
         )
@@ -203,26 +251,29 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
         context["catalog_by_category"] = catalog
 
         # Boletos da inscrição para as ações administrativas (Gap D).
-        from bank_slips.models import BankSlipPaymentInstrument
-
+        # Os instrumentos vêm do prefetch do queryset; nenhuma consulta por
+        # taxa/instrumento é disparada aqui (RN-036/PERF).
+        paid_states = {
+            PaymentInstrument.State.PAID,
+            PaymentInstrument.State.MANUAL_CONFIRMED,
+        }
         today = timezone.localdate()
         financial_rows = []
+        slips = []
         for fee in application.fee_requirements.all():
             instruments = []
-            for instrument in fee.payment_instruments.all():
-                slip = BankSlipPaymentInstrument.objects.filter(
-                    payment_instrument=instrument
-                ).first()
-                already_paid = instrument.state in (
-                    PaymentInstrument.State.PAID,
-                    PaymentInstrument.State.MANUAL_CONFIRMED,
-                )
+            fee_instruments = list(fee.payment_instruments.all())
+            for instrument in fee_instruments:
+                slip = getattr(instrument, "bank_slip_instrument", None)
+                already_paid = instrument.state in paid_states
                 can_confirm = bool(
                     slip is not None
                     and slip.due_date is not None
                     and slip.due_date <= today
                     and not already_paid
                 )
+                if slip is not None:
+                    slips.append(slip)
                 instruments.append(
                     {
                         "instrument": instrument,
@@ -230,20 +281,28 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
                         "can_confirm": can_confirm,
                     }
                 )
-            financial_rows.append({"fee": fee, "instruments": instruments})
-        context["financial_rows"] = financial_rows
-
-        context["slips"] = list(
-            BankSlipPaymentInstrument.objects.select_related("payment_instrument")
-            .filter(
-                payment_instrument__fee_requirement__application=application
+            financial_rows.append(
+                {
+                    "fee": fee,
+                    "instruments": instruments,
+                    "is_paid": any(
+                        instrument.state in paid_states
+                        for instrument in fee_instruments
+                    ),
+                }
             )
-            .order_by("-created_at")
-        )
+        context["financial_rows"] = financial_rows
+        slips.sort(key=lambda slip: slip.created_at, reverse=True)
+        context["slips"] = slips
         context["refund_available_amount"] = RefundRequestService().available_for_refund(
             application
         )
         context["can_request_refund"] = context["refund_available_amount"] > 0
+        if user.is_superuser or user.role in {
+            User.Role.SECRETARIAT,
+            User.Role.ADMINISTRATOR,
+        }:
+            context["contact_form"] = ApplicationContactUpdateForm(instance=application)
         return context
 
 
@@ -274,7 +333,7 @@ class ApplicationListView(RoleRequiredMixin, View):
     template_name = "applications/application_list.html"
 
     def get(self, request):
-        terms = list(AcademicTerm.objects.all())
+        terms = AcademicTerm.cached_list()
         raw_term = term_filter_id(request)
         selected_term = None if raw_term == "all" else resolve_term(request)
 
@@ -285,8 +344,10 @@ class ApplicationListView(RoleRequiredMixin, View):
         )
         if selected_term is not None:
             applications = applications.filter(term=selected_term)
+        applications = _select_filters(_search_filter(applications, request), request)
 
-        rows = [self._row(app) for app in applications]
+        page_obj, page_size = paginate(request, applications)
+        rows = [self._row(app) for app in page_obj.object_list]
 
         if selected_term is not None:
             selected_term_id: str | None = str(selected_term.pk)
@@ -304,6 +365,7 @@ class ApplicationListView(RoleRequiredMixin, View):
                 "selected_term_id": selected_term_id,
                 "selected_term": selected_term,
                 "show_all": raw_term == "all",
+                **_filter_context(request, page_obj, page_size),
             },
         )
 
@@ -341,7 +403,7 @@ class EventListView(RoleRequiredMixin, View):
     template_name = "applications/event_list.html"
 
     def get(self, request):
-        terms = list(AcademicTerm.objects.all())
+        terms = AcademicTerm.cached_list()
         raw_term = term_filter_id(request)
         selected_term = None if raw_term == "all" else resolve_term(request)
 
@@ -351,12 +413,30 @@ class EventListView(RoleRequiredMixin, View):
         )
         if selected_term is not None:
             events = events.filter(application__term=selected_term)
+        query = (request.GET.get("q") or "").strip()
+        if query:
+            events = events.filter(
+                Q(application__protocol__icontains=query)
+                | Q(application__researcher_name__icontains=query)
+                | Q(application__contact_email__icontains=query)
+                | Q(application__legacy_contact_email__icontains=query)
+                | Q(event_code__icontains=query)
+                | Q(description__icontains=query)
+            )
+        status = (request.GET.get("status") or "").strip()
+        modality = (request.GET.get("modality") or "").strip()
+        if status:
+            events = events.filter(application__lifecycle_status=status)
+        if modality:
+            events = events.filter(application__modality=modality)
+
+        page_obj, page_size = paginate(request, events)
 
         return render(
             request,
             self.template_name,
             {
-                "events": events,
+                "events": page_obj.object_list,
                 "terms": terms,
                 "selected_term": selected_term,
                 "selected_term_id": (
@@ -364,6 +444,7 @@ class EventListView(RoleRequiredMixin, View):
                     if selected_term is not None
                     else ("all" if raw_term == "all" else None)
                 ),
+                **_filter_context(request, page_obj, page_size),
             },
         )
 
@@ -452,7 +533,7 @@ class ApplicationDeletedListView(RoleRequiredMixin, View):
     template_name = "applications/application_deleted_list.html"
 
     def get(self, request):
-        terms = list(AcademicTerm.objects.all())
+        terms = AcademicTerm.cached_list()
         raw_term = term_filter_id(request)
         selected_term = None if raw_term == "all" else resolve_term(request)
 
@@ -463,12 +544,15 @@ class ApplicationDeletedListView(RoleRequiredMixin, View):
         )
         if selected_term is not None:
             applications = applications.filter(term=selected_term)
+        applications = _select_filters(_search_filter(applications, request), request)
+
+        page_obj, page_size = paginate(request, applications)
 
         return render(
             request,
             self.template_name,
             {
-                "applications": applications,
+                "applications": page_obj.object_list,
                 "terms": terms,
                 "selected_term": selected_term,
                 "selected_term_id": (
@@ -476,6 +560,7 @@ class ApplicationDeletedListView(RoleRequiredMixin, View):
                     if selected_term is not None
                     else ("all" if raw_term == "all" else None)
                 ),
+                **_filter_context(request, page_obj, page_size),
             },
         )
 
@@ -497,6 +582,69 @@ class ApplicationRestoreView(RoleRequiredMixin, View):
             description="Inscrição restaurada pela Secretaria.",
         )
         return redirect(reverse("applications:deleted_list"))
+
+
+class ApplicationContactUpdateView(RoleRequiredMixin, View):
+    """Secretaria corrige dados cadastrais/de contato com motivo (RN-040)."""
+
+    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+
+    def post(self, request, protocol: str):
+        application = get_object_or_404(ServiceApplication, protocol=protocol)
+        form = ApplicationContactUpdateForm(request.POST, instance=application)
+        if not form.is_valid():
+            for field, errors in form.errors.items():
+                label = form.fields[field].label if field in form.fields else field
+                for error in errors:
+                    messages.error(request, f"{label}: {error}")
+            return redirect(reverse("applications:detail", args=[protocol]))
+        try:
+            changed = ContactUpdateService().update(
+                application=application,
+                actor=cast(User, request.user),
+                reason=form.cleaned_data.get("reason", ""),
+                data={
+                    field: form.cleaned_data.get(field)
+                    for field in form.cleaned_data
+                    if field not in {"reason"}
+                },
+            )
+        except PrivacyError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(
+                request,
+                "Dados cadastrais atualizados: " + ", ".join(changed) + ".",
+            )
+        return redirect(reverse("applications:detail", args=[protocol]))
+
+
+class ApplicationAnonymizeView(RoleRequiredMixin, View):
+    """Anonimização irreversível de PII do titular, restrita ao Administrador."""
+
+    allowed_roles = frozenset({User.Role.ADMINISTRATOR})
+
+    def post(self, request, protocol: str):
+        application = get_object_or_404(ServiceApplication, protocol=protocol)
+        reason = (request.POST.get("reason") or "").strip()
+        confirm = request.POST.get("confirm") == "on"
+        try:
+            result = SubjectAnonymizationService().anonymize(
+                application=application,
+                actor=cast(User, request.user),
+                reason=reason,
+                confirm=confirm,
+            )
+        except PrivacyError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(
+                request,
+                "PII anonimizada para "
+                f"{result['applications']} inscrição(ões); "
+                f"{result['files_removed']} arquivo(s) pessoal(is) removido(s).",
+            )
+        return redirect(reverse("applications:detail", args=[protocol]))
 
 
 class TransferSemesterView(RoleRequiredMixin, View):

@@ -768,13 +768,22 @@ class PendingPaymentService:
             )
             .order_by("protocol")
         )
+        paid_states = {
+            PaymentInstrument.State.PAID,
+            PaymentInstrument.State.MANUAL_CONFIRMED,
+        }
         rows: list[dict[str, Any]] = []
         for app in applications:
-            pending_fees = [
-                fee
-                for fee in app.fee_requirements.all()
-                if not fee.is_waived and not fee.is_paid
-            ]
+            pending_fees = []
+            for fee in app.fee_requirements.all():
+                if fee.is_waived or fee.is_canceled:
+                    continue
+                if any(
+                    instrument.state in paid_states
+                    for instrument in fee.payment_instruments.all()
+                ):
+                    continue
+                pending_fees.append(fee)
             if not pending_fees:
                 continue
             total = sum((fee.amount for fee in pending_fees), Decimal("0.00"))

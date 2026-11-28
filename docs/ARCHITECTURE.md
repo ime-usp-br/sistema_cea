@@ -3054,3 +3054,51 @@ Cada item de boleto/Pix é isolado: falha em um não interrompe a leva. Nenhum
 - Entrypoint registra `GIT_SHA`, aplica `migrate` sob `GET_LOCK` e configura
   timeouts/limites de Gunicorn/Celery.
 - PDF inválido não tem fallback silencioso fora de `DEBUG`.
+
+---
+
+## 47. Relatórios, paginação, performance e privacidade (P1-3)
+
+### 47.1 Relatórios financeiro e de auditoria (RN-036)
+
+- Todas as listagens operacionais e relatórios usam paginação de servidor (25/50)
+  com busca por protocolo/nome/e-mail e filtros de status/modalidade.
+- `ReportService` seleciona, por taxa, o **instrumento efetivamente quitado**
+  (`paid`/`manual_confirmed`). Em duplicidade, o mais recente por data efetiva de
+  pagamento (`paid_at`/boleto/manual) é o principal, com indicador de
+  duplicado/excedente e total efetivamente recebido.
+- O relatório exibe status de reembolso, valor devolvido e saldo líquido
+  (`total recebido − devoluções executadas`).
+- A tabela HTML mascara CPF/conta; CSV/XLSX exportam integralmente e neutralizam
+  fórmulas (`=`, `+`, `-`, `@`, tab, CR) em todas as células.
+- `?term=all` exige confirmação explícita e aviso de sigilo/PII.
+- Toda exportação CSV/XLSX grava `FinancialExportAuditLog` (usuário, formato,
+  tipo de relatório, semestre, filtros e `row_count`).
+- O relatório de auditoria conta submissões reais e correções em
+  `needs_correction`, não revisões por submissão.
+
+### 47.2 Performance e índices
+
+- Índices compostos: `service_applications(term,lifecycle_status,created_at)` e
+  `(soft_deleted_at)`; `bank_slip_payment_instruments(bank_status,due_date)`;
+  `application_events(application,occurred_at)` e `(event_code,occurred_at)`;
+  `dataset_audit_submissions(state,submitted_at)`; `pix_webhook_events(pix_reference)`.
+- `select_related`/`prefetch_related` eliminam N+1 em triagens, ficha da
+  inscrição, relatórios, `PendingPaymentService` e PDFs.
+- `AcademicTerm.current()` e a lista de semestres usam cache Redis
+  (`cea:academic_term:*`) invalidado por `post_save`/`post_delete`.
+- Regressões de N+1 são cobertas por `assertNumQueries`.
+
+### 47.3 Privacidade, transparência e DSAR (RN-040)
+
+- `/privacidade/` é público (rodapé, cadastro e ficha), com finalidades,
+  compartilhamentos institucionais (Senha Única, WSPIX, WS-Boleto, SMTP IME) e
+  canal do titular (`cea@ime.usp.br`/Encarregado USP).
+- Atendimento DSAR é mediado: a Secretaria corrige dados cadastrais/de contato
+  com motivo obrigatório e `ApplicationEvent` (campos alterados + motivo).
+- Administrador executa anonimização irreversível via ação na ficha ou
+  `manage.py anonymize_subject`. É bloqueada com fluxo ativo, taxa em aberto,
+  pagamento em revisão ou devolução pendente.
+- A anonimização remove PII da inscrição/usuário (nome, CPF, e-mail, telefone,
+  conta bancária) e arquivos pessoais, preservando protocolo, valores contábeis,
+  instrumentos e trilha financeira/eventos.

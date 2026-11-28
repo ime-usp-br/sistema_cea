@@ -4,9 +4,10 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Sum
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -31,6 +32,7 @@ from payments.services import (
     OverdueBillingService,
     PaymentDomainError,
     PaymentOrchestrationService,
+    PendingPaymentService,
     RefundRequestService,
     advance_lifecycle_after_application_fee,
     refresh_payment_state,
@@ -1015,3 +1017,26 @@ class PaymentScenarioTests(TestCase):
             ServiceApplication.DatasetAuditState.NOT_REQUIRED,
         )
         self.assertEqual(application.audit_submissions.count(), 0)
+
+    # TST-PAY-109
+    def test_pending_payment_service_sem_regressao_n_mais_1(self) -> None:
+        self.create_project()
+        service = PendingPaymentService()
+
+        def count_queries() -> int:
+            with CaptureQueriesContext(connection) as ctx:
+                rows = service.list_pending_applications()
+                self.assertEqual(len(rows), 1)
+            return len(ctx)
+
+        baseline = count_queries()
+        for _ in range(5):
+            self.create_project()
+        with CaptureQueriesContext(connection) as ctx:
+            rows = service.list_pending_applications()
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(
+            baseline,
+            len(ctx),
+            "PendingPaymentService disparou N+1 entre 1 e 6 inscrições.",
+        )

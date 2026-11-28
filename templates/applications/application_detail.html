@@ -52,6 +52,7 @@
             {% if is_teacher or is_secretariat or is_admin %}
                 <a href="{% url 'documents:application_firstpage_pdf' object.protocol %}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Primeira página (PDF)</a>
             {% endif %}
+            <a href="{% url 'privacy' %}" class="btn btn-ghost">Aviso de Privacidade</a>
             {% if is_candidate and object.lifecycle_status == "awaiting_payment" %}
                 <form method="post" action="{% url 'applications:cancel' object.protocol %}" class="d-inline">
                     {% csrf_token %}
@@ -208,7 +209,7 @@
     <div class="card-body">
         {% for row in financial_rows %}
             <h3>{{ row.fee.get_fee_type_display }}</h3>
-            {% if is_candidate and not row.fee.is_waived and not row.fee.is_paid %}
+            {% if is_candidate and not row.fee.is_waived and not row.is_paid %}
                 <p>
                     <a href="{% url 'payments:fee_payment' object.protocol %}?fee={{ row.fee.pk }}" class="btn btn-sm btn-primary">Pagar {{ row.fee.get_fee_type_display }}</a>
                 </p>
@@ -424,6 +425,54 @@
                 </tbody>
             </table>
         </div>
+    </div>
+</div>
+{% endif %}
+
+{% if is_secretariat or is_admin %}
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Correção cadastral / de contato (LGPD)</h2></div>
+    <div class="card-body">
+        <p class="text-muted">
+            Atendimento mediado a pedido do titular. A alteração exige motivo e é
+            registrada na trilha de auditoria com os campos modificados.
+        </p>
+        <form method="post" action="{% url 'applications:contact_update' object.protocol %}" class="form">
+            {% csrf_token %}
+            {{ contact_form.as_p }}
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Salvar correção cadastral</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+{% if is_admin %}
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Anonimização irreversível de PII</h2></div>
+    <div class="card-body">
+        <p role="alert" class="text-muted">
+            Ação restrita ao Administrador. Bloqueada se houver fluxo em andamento ou
+            pendência financeira. Preserva protocolo, taxas, pagamentos e trilha
+            financeira, removendo nome, CPF, e-mail, telefone, dados bancários e
+            arquivos pessoais.
+        </p>
+        <form method="post" action="{% url 'applications:anonymize' object.protocol %}" class="form">
+            {% csrf_token %}
+            <div class="form-row">
+                <label for="anonymize-reason">Fundamentação</label>
+                <textarea id="anonymize-reason" name="reason" rows="3" required></textarea>
+            </div>
+            <label class="consent-check">
+                <input type="checkbox" name="confirm" required>
+                <span>Confirmo que a anonimização é irreversível e juridicamente cabível.</span>
+            </label>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-danger"
+                        onclick="return confirm('Anonimizar irreversivelmente a PII do titular?')">Anonimizar PII</button>
+            </div>
+        </form>
     </div>
 </div>
 {% endif %}

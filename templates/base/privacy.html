@@ -1,0 +1,115 @@
+{% extends "base/base.html" %}
+
+{% block title %}Aviso de Privacidade | Inscrições CEA{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+    {% include "base/_breadcrumbs.html" with current_page="Aviso de Privacidade" %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Aviso de Privacidade</h1>
+        <p class="page-subtitle">Centro de Estatística Aplicada (CEA) — IME/USP</p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">1. Quem trata seus dados</h2></div>
+    <div class="card-body">
+        <p>
+            O Centro de Estatística Aplicada (CEA), do Instituto de Matemática e
+            Estatística da Universidade de São Paulo (IME-USP), é o responsável pelo
+            tratamento dos dados pessoais informados neste portal de inscrições e
+            seleção de projetos.
+        </p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">2. Quais dados tratamos e para quê</h2></div>
+    <div class="card-body">
+        <p>Tratamos os dados necessários para:</p>
+        <ul>
+            <li>receber, analisar e acompanhar inscrições de projetos e consultas;</li>
+            <li>realizar triagens e reuniões de consulta, com registro de pareceres;</li>
+            <li>emitir e conciliar taxas, boletos, Pix, isenções e devoluções;</li>
+            <li>cumprir obrigações legais, contábeis, de auditoria e de prestação de contas;</li>
+            <li>enviar comunicações operacionais sobre a sua inscrição.</li>
+        </ul>
+        <p>
+            Os dados incluem identificação (nome, CPF/CNPJ, e-mail, telefone),
+            vínculo institucional, informações do projeto e dados bancários para
+            emissão de boleto e eventual devolução de taxa.
+        </p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">3. Compartilhamento institucional</h2></div>
+    <div class="card-body">
+        <p>
+            Para operar o serviço, os dados podem ser compartilhados com sistemas
+            institucionais da USP e prestadores estritamente necessários, observando
+            finalidade, necessidade e segurança:
+        </p>
+        <ul>
+            <li><strong>Senha Única USP</strong> — autenticação de usuários internos e vinculados à USP;</li>
+            <li><strong>WSPIX</strong> — geração e conciliação de cobranças Pix;</li>
+            <li><strong>WS-Boleto</strong> — emissão, consulta e baixa de boletos bancários;</li>
+            <li><strong>SMTP IME</strong> — envio de comunicações operacionais e confirmações;</li>
+            <li>autoridades públicas, quando houver obrigação legal ou regulatória.</li>
+        </ul>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">4. Retenção e integridade contábil</h2></div>
+    <div class="card-body">
+        <p>
+            Os registros de inscrição, pagamentos e eventos são mantidos para
+            cumprimento de obrigações legais, contábeis e de auditoria. Exclusões
+            operacionais são lógicas (Lixeira) e não eliminam a trilha financeira.
+            Prazos definitivos de guarda do acervo histórico e a avaliação de impacto
+            (DPIA) serão consolidados com o Encarregado de Dados da USP.
+        </p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">5. Seus direitos como titular</h2></div>
+    <div class="card-body">
+        <p>
+            Você pode solicitar confirmação de tratamento, acesso, correção de dados
+            incompletos ou desatualizados, informação sobre compartilhamentos e,
+            quando juridicamente cabível, anonimização, bloqueio ou eliminação de
+            dados pessoais. Pedidos são atendidos de forma mediada pela Secretaria do
+            CEA, que pode corrigir dados cadastrais e de contato da inscrição com
+            registro em trilha de auditoria.
+        </p>
+        <p>
+            A anonimização irreversível depende de análise do Encarregado/DPO e é
+            bloqueada enquanto houver fluxo em andamento ou pendência financeira,
+            preservando protocolo, valores contábeis e trilha financeira.
+        </p>
+        <p>
+            Contato do CEA: <a href="mailto:cea@ime.usp.br">cea@ime.usp.br</a>.<br>
+            Encarregado de Proteção de Dados da USP: consulte o portal institucional
+            da Universidade para o canal vigente.
+        </p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">6. Segurança e registro de acesso</h2></div>
+    <div class="card-body">
+        <p>
+            O acesso a relatórios e exportações é restrito por perfil, com mascaramento
+            de CPF e conta bancária em tela. Exportações CSV/XLSX de dados pessoais são
+            registradas em log de auditoria com usuário, data, formato, filtro e volume,
+            e células são sanitizadas contra injeção de fórmulas.
+        </p>
+    </div>
+</div>
+{% endblock %}

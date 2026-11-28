@@ -1300,3 +1300,122 @@ class MeetingViewTests(TestCase):
         )
         self.assertContains(response, "Registrar decisão")
         self.assertNotContains(response, "Registrar feedback do docente")
+
+    # TST-MEET-037
+    def test_triagens_paginam_e_buscam_por_protocolo_nome_email(self) -> None:
+        for index in range(30):
+            application = self._application(
+                modality="project",
+                lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_SCREENING_RESULT,
+                protocol=f"70000{index:04d}",
+            )
+            application.researcher_name = f"Triagem {index}"
+            application.contact_email = f"triagem{index}@example.com"
+            application.save(update_fields=["researcher_name", "contact_email"])
+            ProjectScreening.objects.create(
+                application=application,
+                scheduled_date=FUTURE_DATE,
+                scheduled_time=FUTURE_TIME,
+                meeting_mode="online",
+                virtual_link="https://meet.example.com/sala",
+            )
+        self.client.force_login(self.secretariat)
+        first = self.client.get(
+            reverse("meetings:screening_list"), {"term": "all", "page_size": "25"}
+        )
+        self.assertEqual(len(first.context["rows"]), 25)
+        searched = self.client.get(
+            reverse("meetings:screening_list"),
+            {"term": "all", "q": "700000021"},
+        )
+        self.assertEqual(len(searched.context["rows"]), 1)
+        self.assertEqual(
+            searched.context["rows"][0]["application"].protocol, "700000021"
+        )
+
+    # TST-MEET-038
+    def test_reunioes_paginam_e_buscam_por_protocolo_nome_email(self) -> None:
+        for index in range(30):
+            application = self._application(
+                modality="consultation",
+                lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_RESULT,
+                protocol=f"71000{index:04d}",
+            )
+            application.researcher_name = f"Reunião {index}"
+            application.contact_email = f"reuniao{index}@example.com"
+            application.save(update_fields=["researcher_name", "contact_email"])
+            ConsultationMeeting.objects.create(
+                application=application,
+                scheduled_date=FUTURE_DATE,
+                scheduled_time=FUTURE_TIME,
+                meeting_mode="online",
+                virtual_link="https://meet.example.com/sala",
+            )
+        self.client.force_login(self.secretariat)
+        first = self.client.get(
+            reverse("meetings:consultation_list"), {"term": "all", "page_size": "25"}
+        )
+        self.assertEqual(len(first.context["rows"]), 25)
+        searched = self.client.get(
+            reverse("meetings:consultation_list"),
+            {"term": "all", "q": "reuniao21@example.com"},
+        )
+        self.assertEqual(len(searched.context["rows"]), 1)
+        self.assertEqual(
+            searched.context["rows"][0]["application"].protocol, "710000021"
+        )
+
+    # TST-MEET-039
+    def test_triagens_sem_regressao_n_mais_1(self) -> None:
+        from django.core.cache import cache
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        first = self._application(
+            modality="project",
+            lifecycle_status=ServiceApplication.LifecycleStatus.AWAITING_SCREENING_RESULT,
+            protocol="720000001",
+        )
+        ProjectScreening.objects.create(
+            application=first,
+            scheduled_date=FUTURE_DATE,
+            scheduled_time=FUTURE_TIME,
+            meeting_mode="online",
+            virtual_link="https://meet.example.com/sala",
+        )
+        self.client.force_login(self.secretariat)
+        cache.clear()
+        AcademicTerm.current()
+        AcademicTerm.cached_list()
+
+        def count_queries() -> int:
+            with CaptureQueriesContext(connection) as ctx:
+                response = self.client.get(
+                    reverse("meetings:screening_list"),
+                    {"term": "all", "page_size": "50"},
+                )
+                self.assertEqual(response.status_code, 200)
+            return len(ctx)
+
+        baseline = count_queries()
+        for index in range(2, 8):
+            application = self._application(
+                modality="project",
+                lifecycle_status=(
+                    ServiceApplication.LifecycleStatus.AWAITING_SCREENING_RESULT
+                ),
+                protocol=f"72000000{index}",
+            )
+            ProjectScreening.objects.create(
+                application=application,
+                scheduled_date=FUTURE_DATE,
+                scheduled_time=FUTURE_TIME,
+                meeting_mode="online",
+                virtual_link="https://meet.example.com/sala",
+            )
+        after = count_queries()
+        self.assertEqual(
+            baseline,
+            after,
+            f"Triagens dispararam N+1 ({baseline} -> {after}).",
+        )
