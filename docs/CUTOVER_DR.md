@@ -120,8 +120,23 @@ Preencher e anexar ao relatório de execução (não versionar dados pessoais):
 | RPO/RTO observados | |
 | Riscos residuais | |
 
-## 6. Critério de saída
+## 6. Dependências externas e pendências de aceite
 
-O ensaio é aceito quando os 7 critérios acima estiverem marcados, o smoke
-funcional passar, o restore for repetível e o ambiente descartável for
-destruído (`docker compose down -v`) com os dados pessoais removidos.
+Estes itens não bloqueiam a engenharia nem o merge, mas precisam ser
+confirmados antes do cutover ou, no caso de LGPD, após o go-live. Registre a
+evidência junto ao ensaio.
+
+| Checkpoint | Dependência | O que validar | Evidência |
+|---|---|---|---|
+| CEA | Textos e comportamentos acadêmicos | Ratificar o tratamento de faltoso, a promoção Consulta→Projeto e a redação dos templates de notificação/desidentificação. As regras padrão já estão implementadas; ajustes de texto são feitos em `NotificationTemplate`. | Aceite formal do CEA |
+| USP (sandbox) | Gateways Pix/Boleto | Smoke de `cancelarBoleto` em boleto pago (`P`), `obterSituacaoLote`, envio de `numeroUspSacado`/`codPesOrg` e ACK/re-disparo do webhook Pix com `?verificar=1`. | Evidência dos smoke tests |
+| TI IME-USP | Infraestrutura | `ADMIN_CODPES`, pull da imagem GHCR no Portainer, backup offsite de `media/` com RTO/RPO definidos e eventual liberação de IP do WSPIX. | Checklist da TI em `docs/deploy/README.md` |
+| Legado (dump real) | Migração | Executar `import_legacy_sql --dry-run` sobre o dump real e confirmar 100% dos status mapeados antes da carga efetiva com `--update`. | Relatório do dry-run |
+| DPO/Jurídico | LGPD | Definir os prazos definitivos de guarda do acervo histórico e o DPIA. Não bloqueia a estreia; a retenção contábil e a anonimização mediada já estão implementadas. | Parecer do DPO |
+
+## 7. Critério de saída
+
+O ensaio é aceito quando os 7 critérios acima estiverem marcados, as
+dependências externas aplicáveis estiverem registradas, o smoke funcional
+passar, o restore for repetível e o ambiente descartável for destruído
+(`docker compose down -v`) com os dados pessoais removidos.
