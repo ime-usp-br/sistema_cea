@@ -11,6 +11,7 @@ from django.views import View
 
 from applications.models import ServiceApplication
 from bank_slips.services import BankSlipPaymentService
+from base.errors import user_facing_error
 from pix.services import PixPaymentService
 from terms.models import AcademicTerm
 from terms.utils import resolve_term
@@ -24,6 +25,7 @@ from .services import (
     ManualPaymentService,
     ModalityChangeService,
     OverdueBillingService,
+    PaymentDomainError,
     PendingPaymentService,
     RefundRequestService,
 )
@@ -109,8 +111,16 @@ class FeePaymentView(LoginRequiredMixin, View):
                 created_by=cast(User, request.user),
             )
             return redirect("bank_slips:detail", protocol=application.protocol)
-        except Exception as exc:
+        except PaymentDomainError as exc:
             form.add_error(None, str(exc))
+            return render(
+                request,
+                self.template_name,
+                {"application": application, "fee": fee, "fees": fees, "form": form},
+                status=400,
+            )
+        except Exception as exc:
+            form.add_error(None, user_facing_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -158,8 +168,16 @@ class ManualPaymentConfirmationView(RoleRequiredMixin, View):
                 confirmed_by=cast(User, request.user),
                 note=form.cleaned_data.get("note") or None,
             )
-        except Exception as exc:
+        except PaymentDomainError as exc:
             form.add_error(None, str(exc))
+            return render(
+                request,
+                self.template_name,
+                {"instrument": instrument, "form": form},
+                status=400,
+            )
+        except Exception as exc:
+            form.add_error(None, user_facing_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -225,8 +243,20 @@ class RefundRequestCreateView(LoginRequiredMixin, View):
                 amount=form.cleaned_data["amount"],
                 reason=form.cleaned_data.get("reason") or None,
             )
-        except Exception as exc:
+        except PaymentDomainError as exc:
             form.add_error(None, str(exc))
+            return render(
+                request,
+                self.template_name,
+                {
+                    "application": application,
+                    "form": form,
+                    "available_amount": available,
+                },
+                status=400,
+            )
+        except Exception as exc:
+            form.add_error(None, user_facing_error(exc))
             return render(
                 request,
                 self.template_name,

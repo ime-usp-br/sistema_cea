@@ -4,19 +4,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Python USP Starter Kit{% endblock %}</title>
-    
-    <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
-    
+    <title>{% block title %}Inscrições CEA{% endblock %}</title>
+
+    <!-- Fontes self-hosted (Figtree, SIL OFL): sem dependência de rede externa. -->
     <!-- Base CSS -->
     <link rel="stylesheet" href="{% static 'base/css/base.css' %}">
-    
+
     {% block extra_css %}{% endblock %}
 </head>
 <body>
+    <a class="skip-link" href="#content-main">Pular para o conteúdo</a>
+
     <header class="usp-header">
         <!-- Tier 1: Logo Bar -->
         <div class="container logo-bar">
@@ -53,7 +51,7 @@
                              alt="Logo IME-USP" 
                              class="ime-logo dark-block">
                     </a>
-                    <span class="app-name">{% block app_name %}Python USP Starter Kit{% endblock %}</span>
+                    <span class="app-name">{% block app_name %}Inscrições CEA{% endblock %}</span>
                 </div>
 
                 {% block site_nav %}
@@ -77,13 +75,11 @@
         </nav>
     </header>
 
-    <a class="skip-link" href="#content-main">Pular para o conteúdo</a>
-
     <main class="container content-main" id="content-main" tabindex="-1">
         {% block breadcrumbs %}{% endblock %}
 
         {% if messages %}
-            <ul class="messages">
+            <ul class="messages" role="status" aria-live="polite">
                 {% for message in messages %}
                     <li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>
                 {% endfor %}
@@ -97,6 +93,9 @@
         <p>
             &copy; {% now "Y" %} - Universidade de São Paulo |
             <a href="{% url 'privacy' %}">Aviso de Privacidade</a>
+        </p>
+        <p class="footer-note">
+            Datas e horários exibidos no horário de Brasília (America/Sao_Paulo).
         </p>
     </footer>
 
@@ -145,27 +144,72 @@
     })();
 
     (function () {
-        function syncExpanded() {
-            document.querySelectorAll(".nav-dropdown").forEach(function (dd) {
-                var isOpen = dd.matches(":hover") || dd.matches(":focus-within");
-                var btn = dd.querySelector(".nav-dropdown-toggle");
-                if (btn) btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        var dropdowns = Array.prototype.slice.call(
+            document.querySelectorAll(".nav-dropdown")
+        );
+        if (!dropdowns.length) return;
+
+        function menuOf(dd) {
+            return dd.querySelector(".nav-dropdown-menu");
+        }
+
+        function firstItem(dd) {
+            var menu = menuOf(dd);
+            return menu ? menu.querySelector("a, button") : null;
+        }
+
+        function setOpen(dd, open) {
+            dd.classList.toggle("is-open", open);
+            var btn = dd.querySelector(".nav-dropdown-toggle");
+            if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+        }
+
+        function closeAll(except) {
+            dropdowns.forEach(function (dd) {
+                if (dd !== except) setOpen(dd, false);
             });
         }
-        document.querySelectorAll(".nav-dropdown").forEach(function (dd) {
-            ["mouseenter", "mouseleave", "focusin", "focusout"].forEach(function (ev) {
-                dd.addEventListener(ev, syncExpanded);
+
+        dropdowns.forEach(function (dd) {
+            var btn = dd.querySelector(".nav-dropdown-toggle");
+            if (!btn) return;
+
+            btn.addEventListener("keydown", function (event) {
+                if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
+                    event.preventDefault();
+                    var willOpen = !dd.classList.contains("is-open");
+                    closeAll(dd);
+                    setOpen(dd, willOpen);
+                    if (willOpen) {
+                        var item = firstItem(dd);
+                        if (item) item.focus();
+                    }
+                }
+            });
+
+            dd.addEventListener("keydown", function (event) {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                setOpen(dd, false);
+                btn.focus();
+            });
+
+            dd.addEventListener("focusout", function (event) {
+                if (!dd.contains(event.relatedTarget)) setOpen(dd, false);
+            });
+
+            ["mouseenter", "mouseleave"].forEach(function (ev) {
+                dd.addEventListener(ev, function () {
+                    if (ev === "mouseenter") closeAll(dd);
+                    var isOpen = dd.matches(":hover") || dd.classList.contains("is-open");
+                    btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+                });
             });
         });
-        document.addEventListener("keydown", function (e) {
-            if (e.key !== "Escape") return;
-            document.querySelectorAll(".nav-dropdown").forEach(function (dd) {
-                dd.blur();
-                var btn = dd.querySelector(".nav-dropdown-toggle");
-                if (btn) btn.setAttribute("aria-expanded", "false");
-            });
+
+        document.addEventListener("keydown", function (event) {
+            if (event.key === "Escape") closeAll(null);
         });
-        syncExpanded();
     })();
     </script>
 </body>

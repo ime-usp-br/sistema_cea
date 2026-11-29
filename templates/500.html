@@ -1,0 +1,19 @@
+{% extends "base/base.html" %}
+
+{% block title %}Erro interno | Inscrições CEA{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 640px; margin: 0 auto;">
+    <div class="card-body text-center">
+        <h1 class="page-title">Erro interno do sistema</h1>
+        <p class="page-subtitle" style="margin: 0.75rem auto 1.5rem;">
+            Não foi possível concluir a operação. Nossa equipe foi notificada.
+            Tente novamente em alguns instantes.
+        </p>
+        <p>
+            <a href="{% url 'index' %}" class="btn btn-primary">Voltar ao início</a>
+        </p>
+    </div>
+</div>
+{% endblock %}

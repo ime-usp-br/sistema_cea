@@ -14,12 +14,13 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from applications.models import ServiceApplication
+from base.errors import user_facing_error
 from payments.models import FeeRequirement, PaymentInstrument
 from payments.services import FeeSelectionService
 from users.models import User
 
 from .models import PixPaymentInstrument
-from .services import PixPaymentService
+from .services import PixPaymentDomainError, PixPaymentService
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +126,12 @@ class GeneratePixView(BasePixView):
                 created_by=cast(User, request.user),
             )
         except Exception as exc:
-            messages.error(request, f"Não foi possível gerar o Pix: {exc}")
+            message = (
+                str(exc)
+                if isinstance(exc, PixPaymentDomainError)
+                else "Não foi possível gerar o Pix agora. " + user_facing_error(exc)
+            )
+            messages.error(request, message)
             return redirect("payments:fee_payment", protocol=application.protocol)
         return redirect("pix:detail", protocol=application.protocol)
 
@@ -142,10 +148,12 @@ class PixCheckView(BasePixView):
         try:
             _pix_service.check_pix_status(pix, verify=True)
         except Exception as exc:
-            messages.error(
-                request,
-                f"Não foi possível consultar o Pix agora: {exc}",
+            message = (
+                str(exc)
+                if isinstance(exc, PixPaymentDomainError)
+                else "Não foi possível consultar o Pix agora. " + user_facing_error(exc)
             )
+            messages.error(request, message)
         else:
             pix.refresh_from_db()
             if pix.payment_instrument.state in {

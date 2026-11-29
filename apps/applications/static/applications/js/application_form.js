@@ -35,16 +35,26 @@
         "contact_email", "contact_email_confirmation", "contact_phone", "has_whatsapp",
         "researcher_name", "mentor_name", "refund_account_holder_name",
         "refund_branch_number", "refund_bank_account_number", "catalog_other_text",
-        "refund_receipt_details", "refund_bank_name",
+        "refund_receipt_details", "refund_bank_name", "tax_id",
+        "is_foreigner_without_cpf", "institution_name",
         "mentor_declaration_accepted", "data_use_authorization_accepted"];
+
+    var MAX_TOTAL_ATTACHMENT_SIZE = 8 * 1024 * 1024;
+    var ALLOWED_ATTACHMENT_EXTENSIONS = [
+        ".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt",
+        ".xls", ".xlsx", ".ods", ".csv",
+        ".png", ".jpg", ".jpeg", ".gif", ".tiff", ".zip",
+    ];
 
     var MESSAGES = {
         modality: "Escolha a modalidade do serviço.",
         researcher_name: "Informe o nome do pesquisador.",
+        institution_name: "Informe a instituição/unidade.",
         contact_email: "Informe um e-mail válido.",
         contact_email_confirmation: "Os e-mails não conferem.",
         contact_phone: "Informe um telefone válido com DDD (10 ou 11 dígitos).",
         tax_id: "Informe um CPF ou CNPJ válido.",
+        tax_id_required: "Informe o CPF/CNPJ ou marque “Sou estrangeiro(a) e não possuo CPF brasileiro”.",
         data_use_authorization_accepted: "É necessário autorizar o uso dos dados.",
         catalog_options: "Selecione apenas uma opção por seção.",
         catalog_other_text: "Informe o texto complementar para a opção \u201cOutro\u201d.",
@@ -58,6 +68,8 @@
         refund_receipt_details: "Informe os dados que devem constar no recibo (texto ou números).",
         refund_bank_name: "Informe um nome de banco válido.",
         project_field: "Este campo é obrigatório para projetos.",
+        attachments: "Tipo de arquivo não permitido. Envie apenas documentos (PDF, DOC, planilhas, imagens ou texto).",
+        attachments_size: "O total de anexos excede o limite de 8 MB.",
     };
 
     var attempted = false;
@@ -139,7 +151,8 @@
         var trimmed = (value || "").trim();
         if (!trimmed) return false;
         if (/\d/.test(trimmed)) return false;
-        if (!/^[A-Za-zÀ-ÖØ-öø-ÿ](?:[A-Za-zÀ-ÖØ-öø-ÿ .'’\-])*$/.test(trimmed)) {
+        // Unicode: aceita letras/marcas de qualquer alfabeto (ex.: Łukasz Żółć).
+        if (!/^[\p{L}\p{M}](?:[\p{L}\p{M} .'’\-])*$/u.test(trimmed)) {
             return false;
         }
         if (requireFullName && trimmed.split(/\s+/).length < 2) return false;
@@ -197,6 +210,9 @@
         } else if (!isPersonName(valueOf("researcher_name"), true)) {
             errors.researcher_name = "Informe o nome completo do pesquisador, sem números ou símbolos.";
         }
+        if (!valueOf("institution_name")) {
+            errors.institution_name = MESSAGES.institution_name;
+        }
         if (!valueOf("contact_email")) {
             errors.contact_email = "Informe um e-mail de contato.";
         } else if (!isEmail(valueOf("contact_email"))) {
@@ -214,8 +230,14 @@
                 ? "Informe um telefone válido com DDD que tenha WhatsApp (celular com 9 dígitos)."
                 : MESSAGES.contact_phone;
         }
-        if (valueOf("tax_id") && !isValidTaxId(valueOf("tax_id"))) {
-            errors.tax_id = MESSAGES.tax_id;
+        var taxId = valueOf("tax_id");
+        if (taxId) {
+            if (!isValidTaxId(taxId)) errors.tax_id = MESSAGES.tax_id;
+        } else if (
+            form.dataset.requiresTaxId === "true" &&
+            !isChecked("is_foreigner_without_cpf")
+        ) {
+            errors.tax_id = MESSAGES.tax_id_required;
         }
         if (!isChecked("data_use_authorization_accepted")) {
             errors.data_use_authorization_accepted = MESSAGES.data_use_authorization_accepted;
@@ -282,11 +304,21 @@
             if (valueOf("refund_account_holder_tax_id") && !isValidTaxId(valueOf("refund_account_holder_tax_id"))) {
                 errors.refund_account_holder_tax_id = MESSAGES.tax_id;
             }
-            if (valueOf("refund_branch_number") && (!/^[\d.\-\s]+$/.test(valueOf("refund_branch_number")) || !onlyDigits(valueOf("refund_branch_number")))) {
-                errors.refund_branch_number = MESSAGES.refund_branch_number;
+            if (valueOf("refund_branch_number")) {
+                var branchDigits = onlyDigits(valueOf("refund_branch_number"));
+                if (!/^[\d.\-\s]+$/.test(valueOf("refund_branch_number")) || !branchDigits) {
+                    errors.refund_branch_number = MESSAGES.refund_branch_number;
+                } else if (branchDigits.length > 10) {
+                    errors.refund_branch_number = "A agência deve ter no máximo 10 dígitos.";
+                }
             }
-            if (valueOf("refund_bank_account_number") && (!/^[\d.\-\s]+$/.test(valueOf("refund_bank_account_number")) || !onlyDigits(valueOf("refund_bank_account_number")))) {
-                errors.refund_bank_account_number = MESSAGES.refund_bank_account_number;
+            if (valueOf("refund_bank_account_number")) {
+                var accountDigits = onlyDigits(valueOf("refund_bank_account_number"));
+                if (!/^[\d.\-\s]+$/.test(valueOf("refund_bank_account_number")) || !accountDigits) {
+                    errors.refund_bank_account_number = MESSAGES.refund_bank_account_number;
+                } else if (accountDigits.length > 20) {
+                    errors.refund_bank_account_number = "A conta deve ter no máximo 20 dígitos.";
+                }
             }
         }
 
@@ -312,6 +344,16 @@
         });
         var el = fieldElement(name);
         if (!el) return;
+        el.removeAttribute('aria-invalid');
+        var described = (el.getAttribute('aria-describedby') || "").split(/\s+/);
+        described = described.filter(function (item) {
+            return item && item !== "error-" + name;
+        });
+        if (described.length) {
+            el.setAttribute('aria-describedby', described.join(' '));
+        } else {
+            el.removeAttribute('aria-describedby');
+        }
         var row = el.closest(".form-row");
         if (row) row.classList.remove("has-error");
         var block = el.closest(".form-block");
@@ -326,15 +368,29 @@
         return { container: el.parentNode };
     }
 
+    function describedByFor(el) {
+        return (el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+    }
+
     function markField(name, message) {
         var el = fieldElement(name);
         if (!el) return;
         var target = errorContainerFor(el);
+        var errorId = "error-" + name;
+        var existing = document.getElementById(errorId);
+        if (existing) {
+            existing.parentNode.removeChild(existing);
+        }
         var msg = document.createElement("div");
         msg.className = "field-errors js-error";
+        msg.id = errorId;
         msg.setAttribute("data-for", name);
         msg.textContent = message;
         target.container.appendChild(msg);
+        el.setAttribute("aria-invalid", "true");
+        var described = describedByFor(el);
+        if (described.indexOf(errorId) === -1) described.push(errorId);
+        el.setAttribute("aria-describedby", described.join(" "));
         if (target.row) target.row.classList.add("has-error");
         if (target.block) target.block.classList.add("has-error");
     }
@@ -365,11 +421,16 @@
         });
 
         if (scroll) {
+            var summary = $("form-error-summary");
+            if (summary) {
+                summary.focus();
+                summary.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
             var first = form.querySelector(".js-error");
             if (first) {
                 first.scrollIntoView({ behavior: "smooth", block: "center" });
                 var scope = first.closest(".form-row-control") || first.closest(".form-block");
-                if (scope) {
+                if (scope && !summary) {
                     var input = scope.querySelector("input,textarea,select");
                     if (input) input.focus();
                 }
@@ -447,6 +508,9 @@
                 updateFieldError(name, errors[name]);
             });
         }
+        if (el.name === "is_foreigner_without_cpf") {
+            updateFieldError("tax_id", errors.tax_id);
+        }
         if (REFUND_FIELDS.indexOf(el.name) !== -1 && valueOf(el.name)) {
             updateFieldError(el.name, errors[el.name]);
         }
@@ -462,4 +526,11 @@
 
     form.addEventListener("change", onFieldInteraction);
     form.addEventListener("input", onFieldInteraction);
+
+    document.addEventListener("DOMContentLoaded", function () {
+        var summary = $("form-error-summary");
+        if (summary && summary.style.display !== "none" && summary.textContent.trim()) {
+            summary.focus();
+        }
+    });
 })();

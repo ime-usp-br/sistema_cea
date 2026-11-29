@@ -10,7 +10,7 @@
             <p class="mb-3">
                 <a href="{% url 'index' %}">← Voltar ao início</a>
             </p>
-            <h2 class="page-title">Entrar no Sistema</h2>
+            <h1 class="page-title">Entrar no Sistema</h1>
             <p class="muted mb-3">
                 Acesse com sua conta da Universidade de São Paulo (Senha Única) ou com seu login local.
             </p>
@@ -35,7 +35,7 @@
                 {% csrf_token %}
                 <p>
                     <label for="id_username">E-mail ou Usuário</label>
-                    <input type="text" name="username" id="id_username" autofocus required>
+                    <input type="text" name="username" id="id_username" required>
                 </p>
                 <p>
                     <label for="id_password">Senha</label>

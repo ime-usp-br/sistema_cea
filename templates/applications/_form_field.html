@@ -4,7 +4,7 @@
     </div>
     <div class="form-row-control{% if inline %} inline-group{% endif %}">
         {{ field }}
-        {% if field.errors %}<div class="field-errors">{{ field.errors }}</div>{% endif %}
+        {% if field.errors %}<div class="field-errors" id="error-{{ field.html_name }}">{{ field.errors }}</div>{% endif %}
         {% if field.help_text %}<div class="helptext">{{ field.help_text }}</div>{% endif %}
     </div>
 </div>

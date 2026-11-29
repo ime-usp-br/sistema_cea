@@ -83,7 +83,7 @@
                             {{ row.application.get_modality_display }}
                             <form method="post" action="{% url 'applications:modality_change' row.application.protocol %}" class="d-inline">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-outline-dark btn-sm" title="Mudar Modalidade">Mudar</button>
+                                <button type="submit" class="btn btn-outline-dark btn-sm" title="Mudar Modalidade" aria-label="Mudar modalidade da inscrição {{ row.application.protocol }}">Mudar</button>
                             </form>
                         </td>
                         <td>{{ row.application.researcher_name }}</td>
@@ -93,6 +93,7 @@
                             {% if row.schedule_url_name %}
                                 <a href="{% url row.schedule_url_name row.application.protocol %}"
                                    class="btn btn-sm btn-primary"
+                                   aria-label="Agendar {{ row.application.protocol }}"
                                    title="{% if row.schedule_url_name == 'meetings:screening_schedule' %}Agendar Triagem{% else %}Agendar Reunião de Consulta{% endif %}">Agendar</a>
                             {% endif %}
                         </td>
@@ -104,24 +105,24 @@
                             {% endfor %}
                         </td>
                         <td class="actions">
-                            <a href="{% url 'applications:detail' row.application.protocol %}" class="btn btn-sm btn-ghost">Visualizar</a>
+                            <a href="{% url 'applications:detail' row.application.protocol %}" class="btn btn-sm btn-ghost" aria-label="Visualizar inscrição {{ row.application.protocol }}">Visualizar</a>
                             {% if is_secretariat or is_admin %}
-                                <a href="{% url 'documents:application_full_pdf' row.application.protocol %}" class="btn btn-sm btn-ghost" title="PDF Completo">PDF Completo</a>
+                                <a href="{% url 'documents:application_full_pdf' row.application.protocol %}" class="btn btn-sm btn-ghost" title="PDF Completo" aria-label="PDF completo da inscrição {{ row.application.protocol }}">PDF Completo</a>
                             {% endif %}
                             {% if is_teacher or is_secretariat or is_admin %}
-                                <a href="{% url 'documents:application_firstpage_pdf' row.application.protocol %}" class="btn btn-sm btn-ghost" title="PDF Primeira Página">PDF 1ª Página</a>
+                                <a href="{% url 'documents:application_firstpage_pdf' row.application.protocol %}" class="btn btn-sm btn-ghost" title="PDF Primeira Página" aria-label="PDF da primeira página da inscrição {{ row.application.protocol }}">PDF 1ª Página</a>
                             {% endif %}
                             {% if is_secretariat or is_admin %}
                                 {% if row.show_generate_slip %}
                                     <form method="post" action="{% url 'bank_slips:admin_generate' row.application.protocol %}" class="d-inline">
                                         {% csrf_token %}
-                                        <button type="submit" class="btn btn-sm btn-outline-info" title="Gerar Boleto (Manual)"
+                                        <button type="submit" class="btn btn-sm btn-outline-info" title="Gerar Boleto (Manual)" aria-label="Gerar boleto manual da inscrição {{ row.application.protocol }}"
                                                 onclick="return confirm('Tentaremos gerar um novo boleto via SOAP e enviar por e-mail. Confirmar?')">Gerar Boleto (Manual)</button>
                                     </form>
                                 {% endif %}
                                 <form method="post" action="{% url 'applications:transfer_semester' row.application.protocol %}" class="d-inline">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-sm btn-outline-warning" title="Transferir para próximo semestre"
+                                    <button type="submit" class="btn btn-sm btn-outline-warning" title="Transferir para próximo semestre" aria-label="Transferir inscrição {{ row.application.protocol }} para o próximo semestre"
                                             onclick="return confirm('Transferir inscrição {{ row.application.protocol }} para o próximo semestre?')">{% if row.application.transfer_pending %}Pendente{% else %}Transferir{% endif %}</button>
                                 </form>
                                 <form method="post" action="{% url 'applications:delete' row.application.protocol %}" class="d-inline">
@@ -129,7 +130,7 @@
                                     <input type="text" name="reason" required
                                            placeholder="Motivo"
                                            aria-label="Motivo do envio à Lixeira">
-                                    <button type="submit" class="btn btn-sm btn-danger" title="Enviar para a Lixeira"
+                                    <button type="submit" class="btn btn-sm btn-danger" title="Enviar para a Lixeira" aria-label="Enviar inscrição {{ row.application.protocol }} para a Lixeira"
                                             onclick="return confirm('Enviar inscrição {{ row.application.protocol }} para a Lixeira?')">Excluir</button>
                                 </form>
                             {% endif %}

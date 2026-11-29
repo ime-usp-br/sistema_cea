@@ -20,7 +20,7 @@
 <div class="card" style="max-width: 760px;">
     <div class="card-body">
         <dl class="detail-list" style="grid-template-columns: 1fr;">
-            <div><dt>Taxa</dt><dd>{{ instrument.fee_requirement.get_fee_type_display }} — R$ {{ instrument.fee_requirement.amount }}</dd></div>
+            <div><dt>Taxa</dt><dd>{{ instrument.fee_requirement.get_fee_type_display }} — R$ {{ instrument.fee_requirement.amount|floatformat:2 }}</dd></div>
             <div><dt>Instrumento</dt><dd>#{{ instrument.pk }} ({{ instrument.get_method_display }}) — {{ instrument.get_state_display }}</dd></div>
         </dl>
 

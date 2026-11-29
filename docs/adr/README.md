@@ -15,6 +15,7 @@ novo ADR que referencia e, quando aplicável, substitui o anterior.
 | [ADR-007](ADR-007-celery-beat-outbox-e-observabilidade.md) | Celery beat, Outbox de notificações e observabilidade | P1-1 | Aceito |
 | [ADR-008](ADR-008-relatorios-performance-e-privacidade-lgpd.md) | Relatórios, paginação, performance e privacidade/LGPD | P1-3 | Aceito |
 | [ADR-009](ADR-009-deploy-imutavel-ghcr-e-paridade-homologacao.md) | Deploy imutável via GHCR e paridade de homologação | P1-4 | Aceito |
+| [ADR-010](ADR-010-padrao-pt-br-e-wcag-aa.md) | Padrão pt-BR, WCAG 2.1/2.2 AA e páginas de erro próprias | P2-1 | Aceito |
 
 ## Convenções
 

@@ -81,6 +81,7 @@
     </div>
 {% endif %}
 
+{% if is_candidate %}
 {% if applications %}
     <div class="table-responsive">
         <table class="table">
@@ -107,9 +108,11 @@
                         <td>{{ application.term }}</td>
                         <td>{{ application.created_at|date:"d/m/Y H:i" }}</td>
                         <td class="actions">
-                            <a href="{% url 'applications:detail' application.protocol %}" class="btn btn-sm btn-ghost">Ver</a>
-                            {% if is_candidate %}
-                                <a href="{% url 'payments:fee_payment' application.protocol %}" class="btn btn-sm btn-primary">Pagar</a>
+                            <a href="{% url 'applications:detail' application.protocol %}" class="btn btn-sm btn-ghost"
+                               aria-label="Ver inscrição {{ application.protocol }}">Ver</a>
+                            {% if application.lifecycle_status == "awaiting_payment" %}
+                                <a href="{% url 'payments:fee_payment' application.protocol %}" class="btn btn-sm btn-primary"
+                                   aria-label="Pagar taxa da inscrição {{ application.protocol }}">Pagar</a>
                             {% endif %}
                         </td>
                     </tr>
@@ -121,5 +124,6 @@
     <div class="empty-state">
         <p>Você ainda não possui inscrições.</p>
     </div>
+{% endif %}
 {% endif %}
 {% endblock %}

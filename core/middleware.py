@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.shortcuts import render
 
 logger = logging.getLogger(__name__)
 
@@ -163,13 +164,24 @@ class RateLimitMiddleware:
 
         remaining = max(0, rule.limit - count)
         if count > rule.limit:
-            response: HttpResponse = JsonResponse(
-                {
-                    "error": "rate_limited",
-                    "detail": "Muitas tentativas. Tente novamente em instantes.",
-                },
-                status=429,
-            )
+            # Webhooks M2M recebem JSON; usuários navegando recebem uma página
+            # HTML em pt-BR (ex.: /auth/login/). Assim o 429 nunca "vaza" JSON
+            # bruto para o navegador nem HTML para o gateway Pix.
+            if rule.scope == "webhook":
+                response: HttpResponse = JsonResponse(
+                    {
+                        "error": "rate_limited",
+                        "detail": "Muitas tentativas. Tente novamente em instantes.",
+                    },
+                    status=429,
+                )
+            else:
+                response = render(
+                    request,
+                    "429.html",
+                    {"retry_after": rule.window},
+                    status=429,
+                )
             response["Retry-After"] = str(rule.window)
             response["X-RateLimit-Limit"] = str(rule.limit)
             response["X-RateLimit-Remaining"] = "0"

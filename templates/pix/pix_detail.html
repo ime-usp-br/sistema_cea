@@ -90,6 +90,7 @@
                     <svg class="icon-check" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
                 </button>
             </div>
+            <span id="pix-copy-status" class="visually-hidden" role="status" aria-live="polite"></span>
 
             {% if pix.payment_instrument.state == 'active' or pix.payment_instrument.state == 'created' %}
                 <form method="post" action="{% url 'pix:check' application.protocol %}" class="form mt-2">
@@ -148,9 +149,14 @@
     function showCopied() {
         btn.classList.add("is-copied");
         btn.title = "Copiado!";
+        btn.setAttribute("aria-label", "Pix copiado para a área de transferência");
+        var status = document.getElementById("pix-copy-status");
+        if (status) status.textContent = "Pix copiado para a área de transferência.";
         setTimeout(function () {
             btn.classList.remove("is-copied");
             btn.title = "Copiar";
+            btn.setAttribute("aria-label", "Copiar Pix copia e cola");
+            if (status) status.textContent = "";
         }, 2000);
     }
 

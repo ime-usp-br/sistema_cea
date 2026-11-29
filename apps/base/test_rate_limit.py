@@ -55,7 +55,8 @@ class RateLimitTests(TestCase):
         self.assertEqual(blocked.headers["Retry-After"], "60")
         self.assertEqual(blocked.headers["X-RateLimit-Limit"], "2")
         self.assertEqual(blocked.headers["X-RateLimit-Remaining"], "0")
-        self.assertIn("Muitas tentativas", blocked.json()["detail"])
+        self.assertIn("text/html", blocked.headers["Content-Type"])
+        self.assertIn("Muitas tentativas", blocked.content.decode())
 
         # Outro username no mesmo IP tem balde próprio.
         self.assertEqual(self._login("outro").status_code, 200)
@@ -84,6 +85,8 @@ class RateLimitTests(TestCase):
         )
         self.assertEqual(first.status_code, 401)
         self.assertEqual(second.status_code, 429)
+        self.assertIn("application/json", second.headers["Content-Type"])
+        self.assertEqual(second.json()["error"], "rate_limited")
 
     @override_settings(RATE_LIMIT_WEBHOOK=1, RATE_LIMIT_TRUST_X_FORWARDED_FOR=True)
     # TST-BASE-017

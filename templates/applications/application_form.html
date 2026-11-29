@@ -20,7 +20,8 @@
     <div class="card-body">
         <form method="post" enctype="multipart/form-data" class="form" id="form-inscricao" novalidate
               data-project-period-open="{{ project_submission_open|yesno:'true,false' }}"
-              data-project-period-message="{{ project_submission_message }}">
+              data-project-period-message="{{ project_submission_message }}"
+              data-requires-tax-id="{{ requires_tax_id|yesno:'true,false' }}">
             {% csrf_token %}
             {{ form.term.as_hidden }}
 
@@ -42,7 +43,10 @@
                 </div>
             {% endif %}
 
-            <div id="form-error-summary" class="alert alert-error" style="display: none;" role="alert"></div>
+            <div id="form-error-summary" class="alert alert-error" role="alert" tabindex="-1"
+                 {% if form.errors %}style="display: block;"{% else %}style="display: none;"{% endif %}>
+                {% if form.errors %}Há {{ form.errors|length }} campo(s) para corrigir antes de enviar.{% endif %}
+            </div>
 
             {% include "applications/_form_field.html" with field=form.modality label="Modalidade do serviço solicitado" inline=True %}
 
@@ -57,11 +61,13 @@
                         <label class="has-whatsapp">{{ form.has_whatsapp }} Whatsapp</label>
                         {{ form.contact_phone }}
                     </div>
-                    {% if form.contact_phone.errors %}<div class="field-errors">{{ form.contact_phone.errors }}</div>{% endif %}
+                    {% if form.contact_phone.errors %}<div class="field-errors" id="error-contact_phone">{{ form.contact_phone.errors }}</div>{% endif %}
                 </div>
             </div>
 
             {% include "applications/_form_field.html" with field=form.tax_id label="CPF/CNPJ" %}
+
+            {% include "applications/_form_field.html" with field=form.is_foreigner_without_cpf label="Sou estrangeiro(a) e não possuo CPF brasileiro" inline=True %}
 
             {% include "applications/_form_field.html" with field=form.contact_email label="E-mail" %}
 
@@ -76,10 +82,11 @@
             <div class="form-block">
                 {{ form.catalog_options }}
                 <div class="catalog-other-field">
+                    <label for="{{ form.catalog_other_text.id_for_label }}" class="visually-hidden">Descreva a opção “Outro”</label>
                     {{ form.catalog_other_text }}
                 </div>
-                {% if form.catalog_options.errors %}<div class="field-errors">{{ form.catalog_options.errors }}</div>{% endif %}
-                {% if form.catalog_other_text.errors %}<div class="field-errors">{{ form.catalog_other_text.errors }}</div>{% endif %}
+                {% if form.catalog_options.errors %}<div class="field-errors" id="error-catalog_options">{{ form.catalog_options.errors }}</div>{% endif %}
+                {% if form.catalog_other_text.errors %}<div class="field-errors" id="error-catalog_other_text">{{ form.catalog_other_text.errors }}</div>{% endif %}
             </div>
 
             <hr class="form-section-divider">
@@ -118,7 +125,7 @@
                     {{ form.data_use_authorization_accepted }}
                     <span>{{ form.data_use_authorization_accepted.label }}</span>
                 </label>
-                {% if form.data_use_authorization_accepted.errors %}<div class="field-errors">{{ form.data_use_authorization_accepted.errors }}</div>{% endif %}
+                {% if form.data_use_authorization_accepted.errors %}<div class="field-errors" id="error-data_use_authorization_accepted">{{ form.data_use_authorization_accepted.errors }}</div>{% endif %}
                 <p class="text-muted">
                     Saiba como seus dados são tratados no
                     <a href="{% url 'privacy' %}">Aviso de Privacidade do CEA/IME-USP</a>.
@@ -132,7 +139,7 @@
                     {{ form.mentor_declaration_accepted }}
                     <span>{{ form.mentor_declaration_accepted.label }}</span>
                 </label>
-                {% if form.mentor_declaration_accepted.errors %}<div class="field-errors">{{ form.mentor_declaration_accepted.errors }}</div>{% endif %}
+                {% if form.mentor_declaration_accepted.errors %}<div class="field-errors" id="error-mentor_declaration_accepted">{{ form.mentor_declaration_accepted.errors }}</div>{% endif %}
             </div>
 
             <hr class="form-section-divider">
@@ -164,7 +171,7 @@
             <div class="form-block">
                 <label for="{{ form.attachments.id_for_label }}">10. Caso seja pertinente, anexe a esta ficha de inscrição algum plano de pesquisa, relatório, resumo ou trabalho publicado que se relacione com este projeto (máx. 8 MB total).</label>
                 {{ form.attachments }}
-                {% if form.attachments.errors %}<div class="field-errors">{{ form.attachments.errors }}</div>{% endif %}
+                {% if form.attachments.errors %}<div class="field-errors" id="error-attachments">{{ form.attachments.errors }}</div>{% endif %}
                 <p class="attachment-hint">Em caso de erro ao enviar, os arquivos precisam ser anexados novamente.</p>
             </div>
 
@@ -238,10 +245,56 @@
     listEl.className = 'attachment-list';
     hint.after(listEl);
 
+    var MAX_TOTAL_ATTACHMENT_SIZE = 8 * 1024 * 1024;
+    var ALLOWED_ATTACHMENT_EXTENSIONS = [
+        '.pdf', '.doc', '.docx', '.odt', '.rtf', '.txt',
+        '.xls', '.xlsx', '.ods', '.csv',
+        '.png', '.jpg', '.jpeg', '.gif', '.tiff', '.zip',
+    ];
+
     function formatSize(bytes) {
         if (bytes < 1024) return bytes + ' B';
-        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
-        return (bytes / 1048576).toFixed(1) + ' MB';
+        if (bytes < 1048576) return (bytes / 1024).toFixed(1).replace('.', ',') + ' KB';
+        return (bytes / 1048576).toFixed(1).replace('.', ',') + ' MB';
+    }
+
+    function validateAttachments(list) {
+        var total = 0;
+        for (var i = 0; i < list.length; i++) {
+            var file = list[i];
+            total += file.size;
+            var name = (file.name || '').toLowerCase();
+            var dot = name.lastIndexOf('.');
+            var extension = dot === -1 ? '' : name.slice(dot);
+            if (ALLOWED_ATTACHMENT_EXTENSIONS.indexOf(extension) === -1) {
+                return 'Tipo de arquivo não permitido. Envie apenas documentos (PDF, DOC, planilhas, imagens ou texto).';
+            }
+            if (file.type && /^(text\/html|application\/(javascript|x-javascript|x-msdownload|x-executable|x-sh|x-php))$/.test(file.type)) {
+                return 'Tipo de arquivo não permitido. Envie apenas documentos (PDF, DOC, planilhas, imagens ou texto).';
+            }
+        }
+        if (total > MAX_TOTAL_ATTACHMENT_SIZE) {
+            return 'O total de anexos excede o limite de 8 MB.';
+        }
+        return '';
+    }
+
+    var attachmentError = document.createElement('div');
+    attachmentError.className = 'field-errors';
+    attachmentError.id = 'error-attachments';
+    attachmentError.setAttribute('role', 'alert');
+    listEl.after(attachmentError);
+
+    function renderAttachmentError() {
+        var message = validateAttachments(files);
+        attachmentError.textContent = message;
+        input.setAttribute('aria-invalid', message ? 'true' : 'false');
+        if (message) {
+            input.setAttribute('aria-describedby', 'error-attachments');
+        } else {
+            input.removeAttribute('aria-describedby');
+        }
+        return message;
     }
 
     function render() {
@@ -276,6 +329,7 @@
         });
         input.value = '';
         render();
+        renderAttachmentError();
     });
 
     // Usa DataTransfer para devolver todos os arquivos acumulados ao input e
@@ -283,6 +337,12 @@
     // (fetch + document.write) reescrevia a página e podia travar o "Enviando…".
     form.addEventListener('submit', function (event) {
         if (event.defaultPrevented) return;
+        if (files.length > 0 && renderAttachmentError()) {
+            event.preventDefault();
+            attachmentError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            attachmentError.focus && attachmentError.focus();
+            return;
+        }
         if (files.length === 0) return;
         if (form.dataset.ceaValid === 'false') return;
         if (typeof DataTransfer === 'undefined') {
