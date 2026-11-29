@@ -7,7 +7,9 @@ from decimal import Decimal
 
 from django.test import TestCase
 
+from applications.models import ServiceApplication
 from applications.services import ApplicationSubmissionService
+from files.models import FileAsset
 from payments.models import FeeRequirement, FeeWaiver, PaymentInstrument
 from payments.services import (
     ManualPaymentService,
@@ -33,6 +35,12 @@ class FinancialCoreTests(TestCase):
             password="pass",
             role=User.Role.SECRETARIAT,
         )
+        self.refund_executor = User.objects.create_user(
+            username="p04-refund-exec",
+            email="p04-refund-exec@example.com",
+            password="pass",
+            role=User.Role.SECRETARIAT,
+        )
         self.term = AcademicTerm.objects.create(
             year=2040,
             period="first",
@@ -50,6 +58,22 @@ class FinancialCoreTests(TestCase):
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
         )
         self.waiver_service = FeeWaiverService()
+
+    def _make_eligible_for_refund(self) -> None:
+        self.application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.NOT_APPROVED
+        )
+        self.application.save(update_fields=["lifecycle_status", "updated_at"])
+        self.application.refresh_from_db()
+
+    def _receipt_asset(self) -> FileAsset:
+        return FileAsset.objects.create(
+            original_filename="comprovante.pdf",
+            storage_key=f"payment_receipt/{self.application.pk}/comprovante.pdf",
+            purpose=FileAsset.Purpose.PAYMENT_RECEIPT,
+            application=self.application,
+            uploaded_by=self.secretariat,
+        )
 
     # TST-PAY-101
     # Cobre: TS-FEE-010, CTN-001
@@ -155,6 +179,7 @@ class FinancialCoreTests(TestCase):
         ManualPaymentService().confirm_manual_payment(
             instrument=instrument, confirmed_by=self.secretariat
         )
+        self._make_eligible_for_refund()
         with self.assertRaises(PaymentDomainError):
             service.create_refund_request(
                 application=self.application,
@@ -172,13 +197,18 @@ class FinancialCoreTests(TestCase):
         ManualPaymentService().confirm_manual_payment(
             instrument=instrument, confirmed_by=self.secretariat
         )
+        self._make_eligible_for_refund()
         refund = service.create_refund_request(
             application=self.application,
             requested_by=self.secretariat,
             amount=Decimal("140.00"),
         )
         service.approve(refund_request=refund, approved_by=self.secretariat)
-        service.execute(refund_request=refund, executed_by=self.secretariat)
+        service.execute(
+            refund_request=refund,
+            executed_by=self.refund_executor,
+            receipt_file_asset=self._receipt_asset(),
+        )
         refund.refresh_from_db()
         self.application.refresh_from_db()
         self.assertEqual(refund.status, "executed")

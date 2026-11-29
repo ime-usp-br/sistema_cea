@@ -33,6 +33,7 @@ from base.env_guards import require_dev_or_test_env
 SIM_USERNAME = "sim_candidate"
 SIM_TEACHER_USERNAME = "sim_teacher"
 SIM_SECRETARIAT_USERNAME = "sim_secretariat"
+SIM_REFUND_APPROVER_USERNAME = "sim_refund_approver"
 SIM_PASSWORD = "sim-senha-123"  # noqa: S105 - credencial conhecida da simulação DEV
 
 _QR_PLACEHOLDER_PNG = base64.b64decode(
@@ -48,6 +49,7 @@ class Command(BaseCommand):
         self._candidate: Any = None
         self._teacher: Any = None
         self._secretariat: Any = None
+        self._refund_approver: Any = None
         self._application: Any = None
 
     def add_arguments(self, parser) -> None:
@@ -329,6 +331,12 @@ class Command(BaseCommand):
             User.Role.SECRETARIAT,
             "Secretaria de Simulação",
             "sim_secretariat@example.com",
+        )
+        self._refund_approver = self._get_or_create_user(
+            SIM_REFUND_APPROVER_USERNAME,
+            User.Role.SECRETARIAT,
+            "Segundo Aprovador de Simulação",
+            "sim_refund_approver@example.com",
         )
 
     def _get_or_create_user(
@@ -714,6 +722,9 @@ class Command(BaseCommand):
     def _action_refund(self, options: Any) -> Any:
         from decimal import Decimal
 
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from applications.cancellation import ApplicationCancellationService
         from payments.services import RefundRequestService
 
         application = self._require_application(options)
@@ -724,6 +735,15 @@ class Command(BaseCommand):
         if total_paid <= 0:
             raise CommandError("Nenhum valor pago para reembolsar.")
         service = RefundRequestService()
+        if not service.is_eligible(application):
+            # O reembolso só é elegível em not_approved/canceled/excesso; a
+            # simulação encerra formalmente a inscrição antes de devolver.
+            ApplicationCancellationService().cancel(
+                application=application,
+                actor=self._secretariat,
+                reason="Cancelamento para reembolso simulado.",
+            )
+            application.refresh_from_db()
         request = service.create_refund_request(
             application=application,
             requested_by=self._candidate,
@@ -731,7 +751,16 @@ class Command(BaseCommand):
             reason="Reembolso simulado.",
         )
         service.approve(refund_request=request, approved_by=self._secretariat)
-        service.execute(refund_request=request, executed_by=self._secretariat)
+        receipt = SimpleUploadedFile(
+            "comprovante-reembolso-simulado.txt",
+            b"Comprovante de devolucao simulado.\n",
+            content_type="text/plain",
+        )
+        service.execute(
+            refund_request=request,
+            executed_by=self._refund_approver,
+            receipt_file=receipt,
+        )
         application.refresh_from_db()
         self._print_event(f"Reembolso de R$ {total_paid:.2f} executado", application)
         return application

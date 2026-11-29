@@ -1,0 +1,38 @@
+{% extends "base/base.html" %}
+
+{% block title %}Executar reembolso{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+    {% include "base/_breadcrumbs.html" with current_page="Executar reembolso" %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Executar reembolso #{{ refund.pk }}</h1>
+        <p class="page-subtitle">Anexe o comprovante da devolução integral.</p>
+    </div>
+    <a href="{% url 'payments:refund_list' %}" class="btn btn-ghost">Voltar aos reembolsos</a>
+</div>
+
+<div class="card" style="max-width: 760px;">
+    <div class="card-body">
+        <dl class="detail-list">
+            <div><dt>Inscrição</dt><dd>{{ refund.application.protocol }}</dd></div>
+            <div><dt>Valor integral</dt><dd>R$ {{ refund.amount|floatformat:2 }}</dd></div>
+            <div><dt>Aprovado por</dt><dd>{{ refund.approved_by|default:"—" }}</dd></div>
+        </dl>
+        <form method="post" enctype="multipart/form-data" class="form">
+            {% csrf_token %}
+            {{ form.as_p }}
+            {% if form.non_field_errors %}
+                <div class="alert alert-error" role="alert">{{ form.non_field_errors }}</div>
+            {% endif %}
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Executar reembolso</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

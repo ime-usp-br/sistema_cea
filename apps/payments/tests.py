@@ -1,4 +1,5 @@
 import tempfile
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -16,6 +17,7 @@ from applications.services import ApplicationSubmissionService
 from audits.services import DatasetAuditService
 from bank_slips.models import BankSlipPaymentInstrument
 from bank_slips.services import BankSlipPaymentService
+from files.models import FileAsset
 from payments.models import (
     FeeRequirement,
     FeeWaiver,
@@ -67,6 +69,12 @@ class PaymentScenarioTests(TestCase):
             password="pass",
             role=User.Role.SECRETARIAT,
         )
+        self.refund_executor = User.objects.create_user(
+            username="refund_executor_pay",
+            email="refund_executor_pay@example.com",
+            password="pass",
+            role=User.Role.SECRETARIAT,
+        )
         self.term = AcademicTerm.objects.create(year=2026, period="first")
         self.fee_service = FeeCalculationService()
         self.payment_service = PaymentOrchestrationService()
@@ -92,6 +100,20 @@ class PaymentScenarioTests(TestCase):
             researcher_name="João Consulta",
             contact_email="joao@example.com",
         )
+
+    def make_receipt(self, application: ServiceApplication) -> FileAsset:
+        return FileAsset.objects.create(
+            original_filename="comprovante.pdf",
+            storage_key=f"payment_receipt/{application.pk}/{uuid.uuid4().hex}",
+            purpose=FileAsset.Purpose.PAYMENT_RECEIPT,
+            application=application,
+            uploaded_by=self.secretariat,
+        )
+
+    def make_eligible(self, application: ServiceApplication) -> None:
+        application.lifecycle_status = ServiceApplication.LifecycleStatus.NOT_APPROVED
+        application.save(update_fields=["lifecycle_status", "updated_at"])
+        application.refresh_from_db()
 
     def approve_project_audit(self, application: ServiceApplication) -> None:
         # Fluxo sequencial: o Projeto precisa pagar a taxa de inscrição antes
@@ -511,6 +533,7 @@ class PaymentScenarioTests(TestCase):
     def test_TS_REF_002_aprovacao_de_reembolso(self) -> None:
         application = self.create_consultation()
         self.create_and_pay_application_fee(application)
+        self.make_eligible(application)
         refund = self.refund_service.create_refund_request(
             application=application,
             requested_by=self.secretariat,
@@ -526,6 +549,7 @@ class PaymentScenarioTests(TestCase):
     def test_TS_REF_003_execucao_de_reembolso(self) -> None:
         application = self.create_consultation()
         self.create_and_pay_application_fee(application)
+        self.make_eligible(application)
         refund = self.refund_service.create_refund_request(
             application=application,
             requested_by=self.secretariat,
@@ -535,7 +559,9 @@ class PaymentScenarioTests(TestCase):
             refund_request=refund, approved_by=self.secretariat
         )
         self.refund_service.execute(
-            refund_request=refund, executed_by=self.secretariat
+            refund_request=refund,
+            executed_by=self.refund_executor,
+            receipt_file_asset=self.make_receipt(application),
         )
         refund.refresh_from_db()
         self.assertEqual(refund.status, RefundRequest.Status.EXECUTED)
@@ -562,6 +588,7 @@ class PaymentScenarioTests(TestCase):
     def test_TS_REF_005_reembolso_nao_pode_exceder_valor_pago(self) -> None:
         application = self.create_consultation()
         self.create_and_pay_application_fee(application)
+        self.make_eligible(application)
         with self.assertRaises(PaymentDomainError):
             self.refund_service.create_refund_request(
                 application=application,
@@ -574,6 +601,7 @@ class PaymentScenarioTests(TestCase):
         """O saldo reembolsável desconta pedidos já feitos (evita duplicidade)."""
         application = self.create_consultation()
         self.create_and_pay_application_fee(application)
+        self.make_eligible(application)
         with self.assertRaises(PaymentDomainError):
             self.refund_service.create_refund_request(
                 application=application,
@@ -600,6 +628,7 @@ class PaymentScenarioTests(TestCase):
     def test_TS_REF_011_devolucao_parcial_recusada_com_orientacao(self) -> None:
         application = self.create_consultation()
         self.create_and_pay_application_fee(application)
+        self.make_eligible(application)
         with self.assertRaisesMessage(PaymentDomainError, "integral"):
             self.refund_service.create_refund_request(
                 application=application,
@@ -616,6 +645,7 @@ class PaymentScenarioTests(TestCase):
 
     def test_TS_REF_005c_sem_pagamento_mensagem_clara(self) -> None:
         application = self.create_consultation()
+        self.make_eligible(application)
         self.assertEqual(
             self.refund_service.available_for_refund(application),
             Decimal("0.00"),

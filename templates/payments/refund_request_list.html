@@ -48,10 +48,20 @@
                                     <button type="submit" class="btn btn-sm btn-primary">Aprovar</button>
                                 </form>
                             {% elif refund.status == 'approved' %}
-                                <form method="post" action="{% url 'payments:refund_action' refund.pk 'execute' %}" style="display:inline">
+                                <a href="{% url 'payments:refund_action' refund.pk 'execute' %}" class="btn btn-sm btn-secondary">Executar</a>
+                            {% endif %}
+                            {% if refund.status == 'requested' or refund.status == 'approved' %}
+                                <form method="post" action="{% url 'payments:refund_action' refund.pk 'deny' %}" style="display:inline">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-sm btn-secondary">Executar</button>
+                                    <label for="denial-reason-{{ refund.pk }}" class="visually-hidden">Fundamento da negativa</label>
+                                    <textarea id="denial-reason-{{ refund.pk }}" name="denial_reason" rows="2" required placeholder="Fundamento da negativa"></textarea>
+                                    <button type="submit" class="btn btn-sm btn-danger">Negar</button>
                                 </form>
+                            {% endif %}
+                            {% if refund.status == 'denied' %}
+                                <span class="text-muted">Negado por {{ refund.denied_by|default:"—" }}: {{ refund.denial_reason|default:"—" }}</span>
+                            {% elif refund.status == 'executed' and refund.receipt_file_asset %}
+                                <span class="text-muted">Comprovante: {{ refund.receipt_file_asset.original_filename }}</span>
                             {% endif %}
                         </td>
                     </tr>

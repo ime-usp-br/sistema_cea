@@ -298,10 +298,12 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
         context["financial_rows"] = financial_rows
         slips.sort(key=lambda slip: slip.created_at, reverse=True)
         context["slips"] = slips
-        context["refund_available_amount"] = RefundRequestService().available_for_refund(
-            application
+        refund_service = RefundRequestService()
+        context["refund_available_amount"] = refund_service.available_for_refund(application)
+        context["can_request_refund"] = (
+            context["refund_available_amount"] > 0
+            and refund_service.is_eligible(application)
         )
-        context["can_request_refund"] = context["refund_available_amount"] > 0
         if user.is_superuser or user.role in {
             User.Role.SECRETARIAT,
             User.Role.ADMINISTRATOR,

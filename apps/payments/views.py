@@ -23,6 +23,8 @@ from .forms import (
     FeeWaiverForm,
     ManualPaymentConfirmationForm,
     PaymentMethodForm,
+    RefundDenialForm,
+    RefundReceiptForm,
     RefundRequestForm,
 )
 from .models import FeeRequirement, FeeWaiver, PaymentInstrument, RefundRequest
@@ -265,7 +267,9 @@ class RefundRequestListView(RoleRequiredMixin, View):
     template_name = "payments/refund_request_list.html"
 
     def get(self, request):
-        refunds = RefundRequest.objects.select_related("application").order_by("-created_at")
+        refunds = RefundRequest.objects.select_related(
+            "application", "denied_by", "receipt_file_asset"
+        ).order_by("-created_at")
         return render(request, self.template_name, {"refunds": refunds})
 
 
@@ -344,22 +348,75 @@ class RefundRequestCreateView(LoginRequiredMixin, View):
 
 
 class RefundActionView(RoleRequiredMixin, View):
-    """Secretaria aprova ou executa um reembolso (somente POST + CSRF)."""
+    """Secretaria aprova, nega ou executa um reembolso (somente POST + CSRF)."""
 
     allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+    receipt_template_name = "payments/refund_receipt_form.html"
 
     def get(self, request, refund_id: int, action: str):
         from django.http import HttpResponseNotAllowed
 
-        return HttpResponseNotAllowed(["POST"])
+        if action != "execute":
+            return HttpResponseNotAllowed(["POST"])
+        refund = get_object_or_404(RefundRequest, pk=refund_id)
+        if refund.status != RefundRequest.Status.APPROVED:
+            messages.error(
+                request,
+                "Apenas reembolsos aprovados podem ser executados.",
+            )
+            return redirect("payments:refund_list")
+        return render(
+            request,
+            self.receipt_template_name,
+            {"refund": refund, "form": RefundReceiptForm()},
+        )
 
     def post(self, request, refund_id: int, action: str):
         refund = get_object_or_404(RefundRequest, pk=refund_id)
         user = cast(User, request.user)
-        if action == "approve":
-            _refund_service.approve(refund_request=refund, approved_by=user)
-        elif action == "execute":
-            _refund_service.execute(refund_request=refund, executed_by=user)
+        try:
+            if action == "approve":
+                _refund_service.approve(refund_request=refund, approved_by=user)
+            elif action == "deny":
+                denial_form = RefundDenialForm(request.POST)
+                if not denial_form.is_valid():
+                    for error in denial_form.errors.get("denial_reason", []):
+                        messages.error(request, str(error))
+                    return redirect("payments:refund_list")
+                _refund_service.deny(
+                    refund_request=refund,
+                    denied_by=user,
+                    reason=denial_form.cleaned_data["denial_reason"],
+                )
+            elif action == "execute":
+                receipt_form = RefundReceiptForm(request.POST, request.FILES)
+                if not receipt_form.is_valid():
+                    return render(
+                        request,
+                        self.receipt_template_name,
+                        {"refund": refund, "form": receipt_form},
+                        status=400,
+                    )
+                _refund_service.execute(
+                    refund_request=refund,
+                    executed_by=user,
+                    receipt_file=receipt_form.cleaned_data["receipt_file"],
+                )
+            else:
+                from django.http import Http404
+
+                raise Http404("Ação de reembolso desconhecida.")
+        except PaymentDomainError as exc:
+            if action == "execute":
+                receipt_form = RefundReceiptForm(request.POST, request.FILES)
+                receipt_form.add_error(None, str(exc))
+                return render(
+                    request,
+                    self.receipt_template_name,
+                    {"refund": refund, "form": receipt_form},
+                    status=400,
+                )
+            messages.error(request, str(exc))
         return redirect("payments:refund_list")
 
 

@@ -294,11 +294,33 @@ class RefundRequest(models.Model):
         blank=True,
         related_name="refund_requests_executed",
     )
+    receipt_file_asset = models.ForeignKey(
+        "files.FileAsset",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="refund_requests",
+    )
+    denial_reason = models.TextField(null=True, blank=True)
+    denied_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="refund_requests_denied",
+    )
+    denied_at = models.DateTimeField(null=True, blank=True)
+    # Trava de unicidade da solicitação ativa (INV-002/RGN-004). O MariaDB 10.5
+    # não suporta índice parcial: o valor é ``application_id`` apenas enquanto a
+    # solicitação está ativa (requested/approved) e ``NULL`` quando encerrada.
+    active_refund_lock = models.BigIntegerField(null=True, blank=True, unique=True)
     approved_at = models.DateTimeField(null=True, blank=True)
     executed_at = models.DateTimeField(null=True, blank=True)
     note = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    ACTIVE_STATES = (Status.REQUESTED, Status.APPROVED)
 
     class Meta:
         db_table = "refund_requests"
@@ -312,10 +334,56 @@ class RefundRequest(models.Model):
                 condition=Q(amount__gte=Decimal("0.00")),
                 name="chk_refund_requests_amount",
             ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status="requested")
+                    | Q(status="approved", approved_at__isnull=False)
+                    | Q(
+                        status="executed",
+                        approved_at__isnull=False,
+                        executed_at__isnull=False,
+                        receipt_file_asset__isnull=False,
+                    )
+                    | Q(
+                        status="denied",
+                        denial_reason__isnull=False,
+                        denied_at__isnull=False,
+                    )
+                ),
+                name="chk_refund_requests_status_fields",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        status__in=["requested", "approved"],
+                        active_refund_lock=F("application_id"),
+                    )
+                    | (
+                        ~Q(status__in=["requested", "approved"])
+                        & Q(active_refund_lock__isnull=True)
+                    )
+                ),
+                name="chk_refund_requests_active_lock",
+            ),
         ]
 
     def __str__(self) -> str:
         return f"Reembolso #{self.pk} ({self.status})"
+
+    def save(self, *args, **kwargs):
+        """Mantém ``active_refund_lock`` coerente com o estado da solicitação.
+
+        A atribuição centralizada garante que qualquer caminho de escrita grave
+        a trava apenas enquanto a solicitação estiver ativa; o índice único e o
+        ``CheckConstraint`` são a garantia final no banco.
+        """
+        self.active_refund_lock = (
+            self.application_id if self.status in self.ACTIVE_STATES else None
+        )
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            kwargs["update_fields"] = {*update_fields, "active_refund_lock"}
+        super().save(*args, **kwargs)
 
 
 class FeeWaiver(models.Model):
