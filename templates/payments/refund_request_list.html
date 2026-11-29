@@ -38,7 +38,7 @@
                                 {{ refund.application.protocol }}
                             </a>
                         </td>
-                        <td>R$ {{ refund.amount }}</td>
+                        <td>R$ {{ refund.amount|floatformat:2 }}</td>
                         <td><span class="badge badge-warning">{{ refund.get_status_display }}</span></td>
                         <td>{{ refund.requested_by|default:"—" }}</td>
                         <td class="actions">

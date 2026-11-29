@@ -151,7 +151,7 @@ def test_E2E_N1_02_cadastro_bloqueia_login_ate_confirmar(
     page.fill("#id_username", email)
     page.fill("#id_password", "senha-forte-123")
     page.click("main button[type='submit']")
-    # A página de login usa <h2>; espera pela mensagem de bloqueio, não pelo título.
+    # A página de login usa <h1>; espera pela mensagem de bloqueio, não pelo título.
     expect(page.locator("body")).to_contain_text("Confirme seu e-mail")
 
 

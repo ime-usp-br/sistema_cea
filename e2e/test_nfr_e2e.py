@@ -13,20 +13,42 @@ def test_E2E_NFR_001_login_tem_landmarks_rotulos_e_foco(page: Page, login) -> No
     page.goto(f"{BASE_URL}/auth/login/")
     expect(page.locator("html")).to_have_attribute("lang", re.compile(r"pt"))
     expect(page.locator("main")).to_be_visible()
-    expect(page.locator("h1, h2").first).to_be_visible()
+    expect(page.locator("h1")).to_be_visible()
     assert page.locator("form label").count() >= 2
+
+    # O skip link é o primeiro elemento focável do documento.
     page.keyboard.press("Tab")
-    focused = page.evaluate("document.activeElement && document.activeElement.tagName")
-    assert focused in {"A", "BUTTON", "INPUT", "SELECT", "TEXTAREA"}
+    active = page.evaluate(
+        "({tag: document.activeElement && document.activeElement.tagName,"
+        " cls: document.activeElement && document.activeElement.className})"
+    )
+    assert active["tag"] == "A"
+    assert "skip-link" in active["cls"]
 
     login()
     page.goto(f"{BASE_URL}/inscricoes/nova/")
     expect(page.locator("main")).to_be_visible()
     expect(page.locator("h1").first).to_be_visible()
     assert page.locator("form label").count() >= 5
-    page.keyboard.press("Tab")
-    focused = page.evaluate("document.activeElement && document.activeElement.tagName")
-    assert focused in {"A", "BUTTON", "INPUT", "SELECT", "TEXTAREA"}
+    # O catálogo agrupado usa fieldset/legend (não span decorativo).
+    assert page.locator(".catalog-group legend").count() >= 1
+
+
+# Cobre: TS-NFR-001
+def test_E2E_NFR_001_dropdown_operavel_por_teclado(page: Page, login_as) -> None:
+    login_as("secretariat")
+    page.goto(f"{BASE_URL}/painel/")
+    toggle = page.locator(".nav-dropdown-toggle").first
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.focus()
+    page.keyboard.press("Enter")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    active = page.evaluate(
+        "document.activeElement && document.activeElement.tagName"
+    )
+    assert active in {"A", "BUTTON"}
+    page.keyboard.press("Escape")
+    expect(toggle).to_have_attribute("aria-expanded", "false")
 
 
 # Cobre: TS-NFR-002
@@ -42,6 +64,13 @@ def test_E2E_NFR_002_login_utilizavel_em_viewport_movel(page: Page, login) -> No
     login()
     page.goto(f"{BASE_URL}/painel/")
     expect(page.locator("main")).to_be_visible()
+    metrics = page.evaluate(
+        "({scroll: document.documentElement.scrollWidth, width: window.innerWidth})"
+    )
+    assert metrics["scroll"] <= metrics["width"] + 1
+
+    page.goto(f"{BASE_URL}/inscricoes/nova/")
+    expect(page.locator("#form-inscricao")).to_be_visible()
     metrics = page.evaluate(
         "({scroll: document.documentElement.scrollWidth, width: window.innerWidth})"
     )

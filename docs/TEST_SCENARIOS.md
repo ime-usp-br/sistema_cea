@@ -489,7 +489,9 @@ Os testes devem considerar as seguintes regras operacionais:
 **Prioridade:** P1
 
 **Resultado esperado:**
-- o nome do pesquisador deve ser completo e não pode conter números ou símbolos estranhos.
+- o nome do pesquisador deve ser completo e não pode conter números ou símbolos estranhos;
+- nomes Unicode legítimos (ex.: `Łukasz Żółć`) são aceitos igualmente no backend
+  e na validação client-side da ficha.
 
 ---
 
@@ -507,7 +509,9 @@ Os testes devem considerar as seguintes regras operacionais:
 **Prioridade:** P1
 
 **Resultado esperado:**
-- agência e conta com conteúdo não numérico são rejeitadas.
+- agência e conta com conteúdo não numérico são rejeitadas;
+- agência com mais de 10 dígitos e conta com mais de 20 dígitos são rejeitadas
+  no backend e no JS, com mensagem em pt-BR.
 
 ---
 
@@ -2817,9 +2821,22 @@ Os testes devem considerar as seguintes regras operacionais:
 **Prioridade:** P2
 
 **Resultado esperado:**
-- campos possuem rótulos;
-- erros associados aos campos;
-- fluxo principal navegável por teclado.
+- o *skip link* é o primeiro elemento focável do `<body>` e leva ao conteúdo principal;
+- a página de login possui `<h1>` e o fluxo principal é navegável por teclado
+  (incluindo abertura/fechamento de menus *dropdown* com `Enter`, `Espaço` e `Esc`);
+- campos possuem rótulos; erros são associados aos campos por `aria-invalid` e
+  `aria-describedby`, inclusive quando o formulário retorna do servidor, e o
+  foco vai para o sumário de erros;
+- o catálogo agrupado usa `<fieldset>/<legend>` e o campo “Outro” tem `<label>`
+  acessível; ações repetidas de tabela trazem o protocolo no `aria-label`;
+- fontes são self-hosted (Figtree, sem `fonts.googleapis.com`/`fonts.gstatic.com`)
+  e nenhum template renderizado contém “Python USP Starter Kit”;
+- contraste atende WCAG 2.1/2.2 AA no claro e no escuro (texto ≥ 4,5:1, bordas
+  de controles ≥ 3:1) e checkboxes têm alvo ≥ 24×24 px;
+- `.messages` é anunciado com `role="status"`/`aria-live="polite"`; o botão
+  “Copiar Pix” confirma a cópia em região `aria-live`;
+- `403/404/500` renderizam HTML próprio em pt-BR; `429` devolve HTML no
+  `/auth/login/` e JSON apenas no `/webhooks/pix/`.
 
 ---
 
@@ -2828,7 +2845,10 @@ Os testes devem considerar as seguintes regras operacionais:
 **Prioridade:** P2
 
 **Resultado esperado:**
-- telas principais utilizáveis em dispositivos menores.
+- telas principais (login, painel e ficha de inscrição) utilizáveis em
+  dispositivos menores, sem rolagem horizontal em viewport de 375 px;
+- tabelas continuam contidas em `.table-responsive` e menus não estouram a
+  largura da tela.
 
 ---
 

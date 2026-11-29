@@ -59,6 +59,20 @@ def test_E2E_VAL_003_nome_com_numero_ou_incompleto_e_rejeitado(
     expect(page.locator("body")).to_contain_text("completo")
 
 
+# Cobre: TS-VAL-003
+def test_E2E_VAL_003_nome_unicode_e_aceito(
+    page: Page, login, e2e_term, track_protocol
+) -> None:
+    _open_valid_project(page, login, e2e_term["id"])
+    page.fill('input[name="researcher_name"]', "Łukasz Żółć")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("main button[type='submit']")
+    expect(page).to_have_url(re.compile(r".*/inscricoes/\d{9}/$"))
+    protocol = page.url.rstrip("/").split("/")[-1]
+    track_protocol(protocol)
+    expect(page.locator("body")).to_contain_text("Łukasz Żółć")
+
+
 # Cobre: TS-VAL-004
 def test_E2E_VAL_004_confirmacao_de_email_obrigatoria(
     page: Page, login, e2e_term
@@ -92,6 +106,17 @@ def test_E2E_VAL_005_agencia_e_conta_so_numeros(
     _fill_receipt(page)
     page.fill('input[name="refund_branch_number"]', "12A3")
     _assert_form_error(page, "agência")
+
+    page.fill('input[name="refund_branch_number"]', "12345678901")
+    page.click("main button[type='submit']")
+    expect(page).to_have_url(re.compile(r".*/inscricoes/nova/$"))
+    expect(page.locator("body")).to_contain_text("10 dígitos")
+
+    page.fill('input[name="refund_branch_number"]', "1234")
+    page.fill('input[name="refund_bank_account_number"]', "1" * 21)
+    page.click("main button[type='submit']")
+    expect(page).to_have_url(re.compile(r".*/inscricoes/nova/$"))
+    expect(page.locator("body")).to_contain_text("20 dígitos")
 
 
 # Cobre: TS-VAL-006

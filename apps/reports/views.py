@@ -3,6 +3,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views import View
 
 from applications.models import ServiceApplication
+from base.errors import user_facing_error
 from base.pagination import PAGE_SIZE_CHOICES, paginate
 from terms.models import AcademicTerm
 from terms.utils import resolve_term
@@ -141,7 +142,12 @@ class FinancialReportSyncView(RoleRequiredMixin, View):
             synced = _service.sync_application_payments(application)
         except Exception as exc:  # noqa: BLE001 - falha de gateway devolvida como JSON
             return JsonResponse(
-                {"protocol": protocol, "error": str(exc)}, status=502
+                {
+                    "protocol": protocol,
+                    "error": "gateway_unavailable",
+                    "detail": user_facing_error(exc),
+                },
+                status=502,
             )
         return JsonResponse({"protocol": protocol, "synced": synced})
 

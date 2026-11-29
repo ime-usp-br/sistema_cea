@@ -123,6 +123,9 @@ class CreateApplicationView(LoginRequiredMixin, FormView):
             if not is_open
             else ""
         )
+        context["requires_tax_id"] = not bool(
+            getattr(self.request.user, "codpes", None)
+        )
         return context
 
     def get_form_kwargs(self):
@@ -180,6 +183,7 @@ class CreateApplicationView(LoginRequiredMixin, FormView):
         return redirect(reverse("applications:detail", args=[application.protocol]))
 
     def form_invalid(self, form):
+        form.apply_error_accessibility()
         return super().form_invalid(form)
 
 

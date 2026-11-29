@@ -258,6 +258,28 @@ class ApplicationForm(forms.Form):
             if latest_term:
                 self.fields["term"].initial = latest_term
 
+    def apply_error_accessibility(self) -> None:
+        """Marca campos inválidos para leitores de tela no retorno do servidor.
+
+        O HTML de erro permanece no template com ``id="error-<campo>"``; aqui
+        apenas ligamos ``aria-invalid``/``aria-describedby`` ao widget para que
+        o vínculo exista também quando o formulário volta do backend.
+        """
+        for name in self.errors:
+            if name == "__all__":
+                continue
+            field = self.fields.get(name)
+            if field is None:
+                continue
+            error_id = f"error-{name}"
+            field.widget.attrs["aria-invalid"] = "true"
+            described = str(field.widget.attrs.get("aria-describedby", "")).split()
+            if error_id not in described:
+                described.append(error_id)
+            field.widget.attrs["aria-describedby"] = " ".join(
+                item for item in described if item
+            )
+
     def clean_tax_id(self):
         value = self.cleaned_data.get("tax_id")
         if value:

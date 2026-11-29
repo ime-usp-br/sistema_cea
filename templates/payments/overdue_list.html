@@ -47,7 +47,7 @@
         <table class="table">
             <thead>
                 <tr>
-                    <th><input type="checkbox" id="selectAll" title="Selecionar todos"></th>
+                    <th><input type="checkbox" id="selectAll" title="Selecionar todos" aria-label="Selecionar todos os boletos vencidos"></th>
                     <th>Protocolo</th>
                     <th>Nome</th>
                     <th>E-mail</th>
@@ -62,7 +62,12 @@
                     <tr>
                         <td>
                             {% for slip in row.slips %}
-                                <input type="checkbox" name="slip_ids" value="{{ slip.pk }}" form="bulkForm" class="bulk-checkbox">
+                                <input type="checkbox" name="slip_ids" value="{{ slip.pk }}" form="bulkForm" class="bulk-checkbox"
+                                       id="slip-{{ slip.pk }}">
+                                <label class="visually-hidden" for="slip-{{ slip.pk }}">
+                                    Selecionar boleto vencido da inscrição {{ row.application.protocol }} —
+                                    {{ slip.payment_instrument.fee_requirement.get_fee_type_display }}
+                                </label>
                             {% endfor %}
                         </td>
                         <td>
@@ -92,6 +97,7 @@
                             {% for slip in row.slips %}
                                 <a href="{% url 'payments:manual_confirmation' slip.payment_instrument.pk %}"
                                    class="btn btn-sm btn-success"
+                                   aria-label="Confirmar pagamento manual da inscrição {{ row.application.protocol }} — {{ slip.payment_instrument.fee_requirement.get_fee_type_display }}"
                                    onclick="return confirm('Confirmar pagamento manual por depósito para {{ slip.payment_instrument.fee_requirement.get_fee_type_display }}?')">
                                     Confirmar {{ slip.payment_instrument.fee_requirement.get_fee_type_display }}
                                 </a>

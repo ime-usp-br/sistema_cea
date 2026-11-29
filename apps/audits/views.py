@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 
 from applications.models import ServiceApplication
+from base.errors import user_facing_error
 from users.mixins import RoleRequiredMixin
 from users.models import User
 
@@ -68,7 +69,7 @@ class DatasetSubmitView(LoginRequiredMixin, View):
                 note=form.cleaned_data.get("note") or None,
             )
         except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
-            form.add_error(None, str(exc))
+            form.add_error(None, str(exc) if isinstance(exc, DatasetAuditError) else user_facing_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -130,7 +131,7 @@ class AuditSelectionActionView(RoleRequiredMixin, View):
         except DatasetAuditError as exc:
             messages.error(request, str(exc))
         except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
-            messages.error(request, str(exc))
+            messages.error(request, str(exc) if isinstance(exc, DatasetAuditError) else user_facing_error(exc))
         else:
             messages.success(
                 request,
@@ -245,7 +246,7 @@ class SubmissionReviewView(RoleRequiredMixin, View):
                 note=form.cleaned_data.get("note") or None,
             )
         except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
-            form.add_error(None, str(exc))
+            form.add_error(None, str(exc) if isinstance(exc, DatasetAuditError) else user_facing_error(exc))
             return render(
                 request,
                 self.template_name,

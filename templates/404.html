@@ -1,0 +1,19 @@
+{% extends "base/base.html" %}
+
+{% block title %}Página não encontrada | Inscrições CEA{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 640px; margin: 0 auto;">
+    <div class="card-body text-center">
+        <h1 class="page-title">Página não encontrada</h1>
+        <p class="page-subtitle" style="margin: 0.75rem auto 1.5rem;">
+            O endereço informado não existe ou foi movido. Confira o link e tente
+            novamente.
+        </p>
+        <p>
+            <a href="{% url 'index' %}" class="btn btn-primary">Voltar ao início</a>
+        </p>
+    </div>
+</div>
+{% endblock %}

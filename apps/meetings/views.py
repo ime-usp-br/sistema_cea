@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 
 from applications.models import ServiceApplication
+from base.errors import user_facing_error
 from base.pagination import PAGE_SIZE_CHOICES, paginate
 from payments.billing import fee_status_label
 from payments.models import FeeRequirement
@@ -24,6 +25,7 @@ from .forms import (
 from .models import ConsultationMeeting, ProjectScreening
 from .services import (
     ConsultationMeetingService,
+    MeetingDomainError,
     ProjectScreeningService,
 )
 
@@ -332,7 +334,7 @@ class ScreeningScheduleView(RoleRequiredMixin, View):
                     place=data.get("place") or None,
                 )
         except Exception as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, str(exc) if isinstance(exc, MeetingDomainError) else user_facing_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -406,7 +408,7 @@ class ConsultationScheduleView(RoleRequiredMixin, View):
                     place=data.get("place") or None,
                 )
         except Exception as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, str(exc) if isinstance(exc, MeetingDomainError) else user_facing_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -499,7 +501,7 @@ class ScreeningDecisionView(RoleRequiredMixin, View):
                 teacher_feedback=form.cleaned_data["teacher_feedback"],
             )
         except Exception as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, str(exc) if isinstance(exc, MeetingDomainError) else user_facing_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -590,7 +592,7 @@ class ConsultationDecisionView(RoleRequiredMixin, View):
                 decision_note=form.cleaned_data.get("decision_note") or None,
             )
         except Exception as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, str(exc) if isinstance(exc, MeetingDomainError) else user_facing_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -628,7 +630,7 @@ class ConsultationDecisionView(RoleRequiredMixin, View):
                 teacher_feedback=form.cleaned_data["teacher_feedback"],
             )
         except Exception as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, str(exc) if isinstance(exc, MeetingDomainError) else user_facing_error(exc))
             return render(
                 request,
                 self.template_name,
