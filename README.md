@@ -12,8 +12,7 @@ seleção de projetos do Centro de Estatística Aplicada (CEA) do IME-USP.
   [`DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md),
   [`TEST_SCENARIOS.md`](docs/TEST_SCENARIOS.md) e
   [`AGENTS.md`](AGENTS.md).
-- **Reformulação normativa:** [`docs/IMPLEMENTATION_PLAN_2.md`](docs/IMPLEMENTATION_PLAN_2.md)
-  e decisões em [`docs/adr/`](docs/adr/README.md).
+- **Decisões de arquitetura:** [`docs/adr/`](docs/adr/README.md).
 
 ## 1. Princípios
 
