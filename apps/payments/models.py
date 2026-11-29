@@ -41,8 +41,10 @@ class FeeRequirement(models.Model):
                 name="chk_fee_requirements_fee_type",
             ),
             models.CheckConstraint(
-                condition=Q(is_waived=True)
-                | Q(amount=F("base_amount") + F("adjustment_amount")),
+                condition=(
+                    (Q(is_waived=False) & Q(amount=F("base_amount") + F("adjustment_amount")))
+                    | (Q(is_waived=True) & Q(amount=Decimal("0.00")))
+                ),
                 name="chk_fee_requirements_amount",
             ),
             models.CheckConstraint(
@@ -277,11 +279,13 @@ class RefundRequest(models.Model):
 
 
 class FeeWaiver(models.Model):
-    """Isenção formal de taxa, exclusiva do CEA (RN-028/AUD-SPEC-076).
+    """Isenção formal e integral de taxa, exclusiva do CEA (INV-001/RGN-003).
 
-    Registra autoridade, forma (percentual ou valor absoluto), justificativa e
-    responsável. A mesma isenção reaplicada à mesma taxa atualiza este registro
-    (idempotente), em vez de criar duplicatas.
+    Registra autoridade, valor integral dispensado, justificativa e responsável.
+    A mesma isenção reaplicada à mesma taxa atualiza este registro (idempotente),
+    em vez de criar duplicatas. Os campos ``percentage``/``amount`` permanecem
+    por compatibilidade histórica, mas novas concessões gravam exclusivamente
+    ``amount`` igual ao valor integral da taxa e ``percentage`` nulo.
     """
 
     class Authority(models.TextChoices):

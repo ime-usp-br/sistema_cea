@@ -236,7 +236,8 @@ class PaymentScenarioTests(TestCase):
         )
         fee.is_waived = True
         fee.waiver_reason = "Bolsa de estudo"
-        fee.save(update_fields=["is_waived", "waiver_reason"])
+        fee.amount = Decimal("0.00")
+        fee.save(update_fields=["is_waived", "waiver_reason", "amount"])
         fee.refresh_from_db()
 
         self.assertTrue(fee.is_waived)

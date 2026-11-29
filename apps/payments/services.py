@@ -27,7 +27,9 @@ class PaymentDomainError(ValueError):
     """Erro de domínio para o módulo financeiro."""
 
 
-def cancel_external_charge(instrument: PaymentInstrument) -> None:
+def cancel_external_charge(
+    instrument: PaymentInstrument, *, persist_local: bool = True
+) -> None:
     """Cancela (best-effort) a cobrança externa ativa no gateway.
 
     Paridade com o legado: quando um instrumento deixa de ser o ativo
@@ -40,6 +42,10 @@ def cancel_external_charge(instrument: PaymentInstrument) -> None:
     indisponível, o fluxo local não deve ser bloqueado. O estado local também é
     atualizado para ``CANCELED`` mantendo a consistência interna. Pix é ignorado
     aqui pois expira por validade no gateway.
+
+    ``persist_local=False`` executa apenas o I/O de gateway, sem tocar no banco:
+    é o padrão usado pela isenção para manter o I/O fora de
+    ``transaction.atomic()`` e gravar a baixa local na mesma transação da taxa.
     """
     from bank_slips.gateways import get_bank_slip_gateway
     from bank_slips.models import BankSlipPaymentInstrument
@@ -58,6 +64,8 @@ def cancel_external_charge(instrument: PaymentInstrument) -> None:
         return
     with contextlib.suppress(Exception):  # noqa: BLE001 - cancelamento best-effort
         get_bank_slip_gateway().cancelar_boleto(slip.bank_slip_reference)
+    if not persist_local:
+        return
     if instrument.state != PaymentInstrument.State.CANCELED:
         instrument.state = PaymentInstrument.State.CANCELED
         instrument.active_unique_fee_token = None

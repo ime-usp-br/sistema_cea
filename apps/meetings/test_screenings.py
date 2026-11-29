@@ -7,6 +7,7 @@ Projeto" na tela de Reuniões, conforme legado.
 from __future__ import annotations
 
 from datetime import date, time
+from decimal import Decimal
 
 from django.test import TestCase
 from django.urls import reverse
@@ -60,7 +61,8 @@ class MeetingsScreeningConsultationTests(TestCase):
         fee = application.fee_requirements.first()
         if fee is not None:
             fee.is_waived = True
-            fee.save(update_fields=["is_waived", "updated_at"])
+            fee.amount = Decimal("0.00")
+            fee.save(update_fields=["is_waived", "amount", "updated_at"])
         return ProjectScreeningService().schedule_screening(
             application=application,
             scheduled_by=self.secretariat,
@@ -91,7 +93,8 @@ class MeetingsScreeningConsultationTests(TestCase):
         fee = application.fee_requirements.first()
         if fee is not None:
             fee.is_waived = True
-            fee.save(update_fields=["is_waived", "updated_at"])
+            fee.amount = Decimal("0.00")
+            fee.save(update_fields=["is_waived", "amount", "updated_at"])
         return ConsultationMeetingService().schedule_consultation(
             application=application,
             scheduled_by=self.secretariat,

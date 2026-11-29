@@ -17,9 +17,15 @@ from terms.models import AcademicTerm
 from terms.utils import resolve_term
 from users.mixins import RoleRequiredMixin
 from users.models import User
+from users.permissions import assert_no_conflict_of_interest
 
-from .forms import ManualPaymentConfirmationForm, PaymentMethodForm, RefundRequestForm
-from .models import FeeRequirement, PaymentInstrument, RefundRequest
+from .forms import (
+    FeeWaiverForm,
+    ManualPaymentConfirmationForm,
+    PaymentMethodForm,
+    RefundRequestForm,
+)
+from .models import FeeRequirement, FeeWaiver, PaymentInstrument, RefundRequest
 from .services import (
     FeeSelectionService,
     ManualPaymentService,
@@ -29,6 +35,7 @@ from .services import (
     PendingPaymentService,
     RefundRequestService,
 )
+from .waiver import FeeWaiverService, WaiverError
 
 _fee_service = ModalityChangeService()
 _manual_service = ManualPaymentService()
@@ -36,6 +43,7 @@ _refund_service = RefundRequestService()
 _overdue_service = OverdueBillingService()
 _pending_service = PendingPaymentService()
 _fee_selection = FeeSelectionService()
+_waiver_service = FeeWaiverService()
 
 
 def _parse_fee_id(raw: object) -> int | None:
@@ -185,6 +193,63 @@ class ManualPaymentConfirmationView(RoleRequiredMixin, View):
                 status=400,
             )
         return redirect("payments:manual_confirmation", instrument_id=instrument.pk)
+
+
+class FeeWaiverView(RoleRequiredMixin, View):
+    """Secretaria concede isenção integral de uma taxa da inscrição (RGN-003)."""
+
+    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+    template_name = "payments/waiver_form.html"
+
+    def get_application(self, protocol: str) -> ServiceApplication:
+        return get_object_or_404(ServiceApplication, protocol=protocol)
+
+    def get(self, request, protocol: str):
+        application = self.get_application(protocol)
+        form = FeeWaiverForm(application=application)
+        return render(
+            request,
+            self.template_name,
+            {"application": application, "form": form},
+        )
+
+    def post(self, request, protocol: str):
+        application = self.get_application(protocol)
+        user = cast(User, request.user)
+        assert_no_conflict_of_interest(user, application=application)
+        form = FeeWaiverForm(request.POST, application=application)
+        if not form.is_valid():
+            return render(
+                request,
+                self.template_name,
+                {"application": application, "form": form},
+                status=400,
+            )
+        fee = get_object_or_404(
+            FeeRequirement,
+            pk=int(form.cleaned_data["fee_id"]),
+            application=application,
+        )
+        try:
+            _waiver_service.apply_waiver(
+                fee=fee,
+                authority=FeeWaiver.Authority.CEA,
+                justification=form.cleaned_data["justification"],
+                actor=user,
+            )
+        except WaiverError as exc:
+            form.add_error(None, str(exc))
+            return render(
+                request,
+                self.template_name,
+                {"application": application, "form": form},
+                status=400,
+            )
+        messages.success(
+            request,
+            f"Isenção integral concedida para a taxa {fee.get_fee_type_display()}.",
+        )
+        return redirect("applications:detail", protocol=application.protocol)
 
 
 class RefundRequestListView(RoleRequiredMixin, View):

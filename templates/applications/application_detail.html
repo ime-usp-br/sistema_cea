@@ -64,6 +64,7 @@
             {% endif %}
             {% if is_secretariat or is_admin %}
                 <a href="{% url 'applications:final_decision' object.protocol %}" class="btn btn-primary">Registrar Parecer Final</a>
+                <a href="{% url 'payments:waiver' object.protocol %}" class="btn btn-outline-primary">Conceder isenção</a>
                 <a href="{% url 'audits:selection' %}" class="btn btn-secondary">Seleção para auditoria</a>
                 <form method="post" action="{% url 'applications:modality_change' object.protocol %}" class="d-inline">
                     {% csrf_token %}

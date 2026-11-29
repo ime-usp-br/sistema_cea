@@ -4,6 +4,7 @@ from base.admin import ImmutableBusinessAdmin
 
 from .models import (
     FeeRequirement,
+    FeeWaiver,
     ManualPaymentConfirmation,
     PaymentInstrument,
     RefundRequest,
@@ -15,6 +16,26 @@ class PaymentInstrumentInline(admin.TabularInline):
     extra = 0
     can_delete = False
     readonly_fields = ("created_at", "updated_at")
+
+    def has_add_permission(self, request, obj=None) -> bool:
+        return False
+
+
+class FeeWaiverInline(admin.StackedInline):
+    """Trilha de isenção somente leitura na ficha da taxa."""
+
+    model = FeeWaiver
+    extra = 0
+    can_delete = False
+    readonly_fields = (
+        "authority",
+        "percentage",
+        "amount",
+        "justification",
+        "granted_by",
+        "granted_at",
+        "updated_at",
+    )
 
     def has_add_permission(self, request, obj=None) -> bool:
         return False
@@ -43,7 +64,7 @@ class FeeRequirementAdmin(ImmutableBusinessAdmin, admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
-    inlines = [PaymentInstrumentInline]
+    inlines = [PaymentInstrumentInline, FeeWaiverInline]
 
 
 @admin.register(PaymentInstrument)

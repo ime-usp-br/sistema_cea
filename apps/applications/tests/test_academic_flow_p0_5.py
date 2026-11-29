@@ -219,7 +219,8 @@ class AcademicFlowTests(TestCase):
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
         )
         app_fee.is_waived = True
-        app_fee.save(update_fields=["is_waived", "updated_at"])
+        app_fee.amount = Decimal("0.00")
+        app_fee.save(update_fields=["is_waived", "amount", "updated_at"])
         FinalDecisionService().record_final_decision(
             application=application,
             decided_by=self.secretariat,

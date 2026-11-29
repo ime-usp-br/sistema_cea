@@ -76,23 +76,94 @@ def cancel_open_charges(
     actor: Any = None,
     strict_bank_slip: bool = False,
     reason: str = "Cancelamento de cobrança em aberto.",
+    fees: list[FeeRequirement] | None = None,
+    cancel_external: bool = True,
+    expected_open_ids: list[int] | None = None,
 ) -> list[PaymentInstrument]:
     """Cancela instrumentos em aberto da inscrição.
 
     Com ``strict_bank_slip=True`` (Cancelamento/Lixeira), boletos pagos ou
     ambíguos abortam a operação via :class:`ChargeCancelError`.
+
+    ``fees`` restringe a baixa às taxas informadas (usado pela isenção, que
+    não pode afetar as demais cobranças da inscrição). ``cancel_external=False``
+    assume que o I/O de gateway já foi feito fora da transação e apenas grava a
+    baixa local — padrão adotado pelo :class:`FeeWaiverService`.
+
+    ``expected_open_ids`` ativa a baixa por comparação-e-troca (CAS): os IDs são
+    os instrumentos lidos como abertos antes da operação e cada linha só é
+    cancelada se ainda estiver em ``created``/``active``. Se uma confirmação de
+    pagamento concorrente mudou alguma linha, nenhuma baixa é aplicada e
+    :class:`ChargeCancelError` aborta a transação do chamador. É o mecanismo que
+    impede a isenção de sobrescrever pagamento confirmado (FIS-002).
     """
     canceled: list[PaymentInstrument] = []
+    from bank_slips.models import BankSlipPaymentInstrument
     from bank_slips.services import BankSlipPaymentService
 
-    fees = FeeRequirement.objects.filter(application=application).exclude(
-        is_canceled=True
-    )
-    for fee in fees:
-        instruments = fee.payment_instruments.filter(
-            state__in=[PaymentInstrument.State.CREATED, PaymentInstrument.State.ACTIVE]
+    if fees is None:
+        fee_iterable = list(
+            FeeRequirement.objects.filter(application=application).exclude(
+                is_canceled=True
+            )
         )
+    else:
+        fee_iterable = [fee for fee in fees if not fee.is_canceled]
+    for fee in fee_iterable:
+        if expected_open_ids is None:
+            instruments = list(
+                fee.payment_instruments.filter(
+                    state__in=[
+                        PaymentInstrument.State.CREATED,
+                        PaymentInstrument.State.ACTIVE,
+                    ]
+                )
+            )
+        else:
+            instruments = list(
+                PaymentInstrument.objects.filter(
+                    pk__in=expected_open_ids, fee_requirement=fee
+                )
+            )
         for instrument in instruments:
+            if expected_open_ids is not None:
+                now = timezone.now()
+                updated = PaymentInstrument.objects.filter(
+                    pk=instrument.pk,
+                    state__in=[
+                        PaymentInstrument.State.CREATED,
+                        PaymentInstrument.State.ACTIVE,
+                    ],
+                ).update(
+                    state=PaymentInstrument.State.CANCELED,
+                    active_unique_fee_token=None,
+                    updated_at=now,
+                )
+                if updated == 0:
+                    raise ChargeCancelError(
+                        "Confirmação de pagamento concorrente detectada durante "
+                        "a baixa da taxa isenta; a isenção foi abortada."
+                    )
+                instrument.state = PaymentInstrument.State.CANCELED
+                instrument.active_unique_fee_token = None
+                if instrument.method == PaymentInstrument.Method.BANK_SLIP:
+                    slip = _bank_slip_for(instrument)
+                    if (
+                        slip is not None
+                        and slip.bank_status
+                        != BankSlipPaymentInstrument.BankStatus.CANCELED
+                    ):
+                        slip.bank_status = BankSlipPaymentInstrument.BankStatus.CANCELED
+                        slip.cancellation_date = now.date()
+                        slip.save(
+                            update_fields=[
+                                "bank_status",
+                                "cancellation_date",
+                                "updated_at",
+                            ]
+                        )
+                canceled.append(instrument)
+                continue
             if instrument.method == PaymentInstrument.Method.BANK_SLIP:
                 slip = _bank_slip_for(instrument)
                 if slip is not None:
@@ -100,10 +171,20 @@ def cancel_open_charges(
                         _assert_bank_slip_cancellable(slip)
                         with contextlib.suppress(Exception):
                             BankSlipPaymentService().cancel_bank_slip(slip)
-                    else:
+                    elif cancel_external:
                         from .services import cancel_external_charge
 
                         cancel_external_charge(instrument)
+                    elif slip.bank_status != BankSlipPaymentInstrument.BankStatus.CANCELED:
+                        slip.bank_status = BankSlipPaymentInstrument.BankStatus.CANCELED
+                        slip.cancellation_date = timezone.now().date()
+                        slip.save(
+                            update_fields=[
+                                "bank_status",
+                                "cancellation_date",
+                                "updated_at",
+                            ]
+                        )
             if instrument.state in (
                 PaymentInstrument.State.CREATED,
                 PaymentInstrument.State.ACTIVE,
