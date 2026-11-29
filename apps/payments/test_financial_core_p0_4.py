@@ -52,8 +52,8 @@ class FinancialCoreTests(TestCase):
         self.waiver_service = FeeWaiverService()
 
     # TST-PAY-101
-    # Cobre: TS-FEE-010
-    def test_TST_PAY_101_isencao_percentual_incide_sobre_base(self) -> None:
+    # Cobre: TS-FEE-010, CTN-001
+    def test_TST_PAY_101_isencao_e_sempre_integral(self) -> None:
         self.fee.base_amount = Decimal("140.00")
         self.fee.adjustment_amount = Decimal("10.00")
         self.fee.amount = Decimal("150.00")
@@ -65,20 +65,40 @@ class FinancialCoreTests(TestCase):
             amount=self.fee.amount,
             active_unique_fee_token=self.fee.pk,
         )
+        with self.assertRaises(WaiverError):
+            self.waiver_service.apply_waiver(
+                fee=self.fee,
+                authority="cea",
+                justification="Projeto social",
+                actor=self.secretariat,
+                percentage=Decimal("50.00"),
+            )
+        with self.assertRaises(WaiverError):
+            self.waiver_service.apply_waiver(
+                fee=self.fee,
+                authority="cea",
+                justification="Projeto social",
+                actor=self.secretariat,
+                amount=Decimal("70.00"),
+            )
         waiver = self.waiver_service.apply_waiver(
             fee=self.fee,
             authority="cea",
             justification="Projeto social",
             actor=self.secretariat,
-            percentage=Decimal("50.00"),
         )
         self.fee.refresh_from_db()
         instrument.refresh_from_db()
         self.assertEqual(waiver.authority, FeeWaiver.Authority.CEA)
-        self.assertEqual(self.fee.amount, Decimal("80.00"))
+        self.assertIsNone(waiver.percentage)
+        self.assertEqual(waiver.amount, Decimal("150.00"))
+        self.assertEqual(self.fee.amount, Decimal("0.00"))
         self.assertTrue(self.fee.is_waived)
         self.assertEqual(instrument.state, PaymentInstrument.State.CANCELED)
         self.assertIsNone(instrument.active_unique_fee_token)
+        self.assertTrue(
+            self.application.events.filter(event_code="fee.waiver_applied").exists()
+        )
 
     # TST-PAY-102
     def test_TST_PAY_102_isencao_fora_do_cea_rejeitada(self) -> None:
@@ -110,17 +130,21 @@ class FinancialCoreTests(TestCase):
             authority="cea",
             justification="Primeira",
             actor=self.secretariat,
-            percentage=Decimal("10"),
         )
         self.waiver_service.apply_waiver(
             fee=self.fee,
             authority="cea",
             justification="Segunda",
             actor=self.secretariat,
-            percentage=Decimal("20"),
         )
+        self.fee.refresh_from_db()
+        waiver = FeeWaiver.objects.get(fee_requirement=self.fee)
         self.assertEqual(FeeWaiver.objects.filter(fee_requirement=self.fee).count(), 1)
-        self.assertEqual(FeeWaiver.objects.get(fee_requirement=self.fee).percentage, Decimal("20.00"))
+        self.assertEqual(waiver.justification, "Segunda")
+        self.assertIsNone(waiver.percentage)
+        self.assertEqual(waiver.amount, Decimal("140.00"))
+        self.assertEqual(self.fee.amount, Decimal("0.00"))
+        self.assertTrue(self.fee.is_waived)
 
     # TST-PAY-105
     def test_TST_PAY_105_reembolso_parcial_rejeitado(self) -> None:

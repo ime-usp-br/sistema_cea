@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     FeePaymentView,
+    FeeWaiverView,
     ManualPaymentConfirmationView,
     OverdueBillingListView,
     OverdueReminderView,
@@ -19,6 +20,11 @@ urlpatterns = [
         "pagamento/inscricao/<str:protocol>/",
         FeePaymentView.as_view(),
         name="fee_payment",
+    ),
+    path(
+        "inscricoes/<str:protocol>/isencao/",
+        FeeWaiverView.as_view(),
+        name="waiver",
     ),
     path(
         "pagamento/instrumento/<int:instrument_id>/confirmar-manual/",

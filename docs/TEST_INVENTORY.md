@@ -233,7 +233,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PAY-005 | `apps/payments/tests.py` | `test_TST_PAY_005_GAP_002b_permite_confirmar_manual_no_vencimento` |
 | TST-PAY-006 | `apps/payments/tests.py` | `test_TST_PAY_006_GAP_002c_permite_confirmar_manual_apos_vencimento` |
 | TST-PAY-007 | `apps/payments/tests.py` | `test_TST_PAY_007_projeto_com_taxa_de_projeto_paga_convertido_para_consulta_gera_excesso` |
-| TST-PAY-101 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_101_isencao_percentual_incide_sobre_base` |
+| TST-PAY-101 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_101_isencao_e_sempre_integral` |
 | TST-PAY-102 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_102_isencao_fora_do_cea_rejeitada` |
 | TST-PAY-103 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_103_isencao_maior_que_base_rejeitada` |
 | TST-PAY-104 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_104_isencao_reaplicada_atualiza_registro` |
@@ -242,6 +242,12 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PAY-107 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_107_confirmacao_manual_com_valor_divergente_rejeitada` |
 | TST-PAY-108 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_108_idempotencia_por_chave_de_intencao` |
 | TST-PAY-109 | `apps/payments/tests.py` | `test_pending_payment_service_sem_regressao_n_mais_1` |
+| TST-PAY-110 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_110_auditoria_estrita_aborta_e_grava_quarentena` |
+| TST-PAY-111 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_111_quarentena_flagra_waiver_sem_isencao` |
+| TST-PAY-112 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_112_migracao_rejeita_isencao_com_valor_residual` |
+| TST-PAY-113 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_113_migracao_rejeita_isencao_sem_registro` |
+| TST-PAY-114 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_114_migracao_aceita_dados_consistentes` |
+| TST-PAY-115 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_115_isencao_aborta_em_confirmacao_concorrente` |
 | TST-PIX-001 | `apps/pix/tests.py` | `test_webhook_endpoint_confirma_pagamento` |
 | TST-PIX-002 | `apps/pix/tests.py` | `test_webhook_endpoint_token_invalido_rejeitado` |
 | TST-PIX-003 | `apps/pix/tests.py` | `test_owner_pode_ver_a_pagina` |

@@ -1,0 +1,61 @@
+{% extends "base/base.html" %}
+
+{% block title %}Conceder isenção — {{ application.protocol }}{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+{% url 'applications:detail' application.protocol as parent_url %}
+{% include "base/_breadcrumbs.html" with current_page="Conceder isenção" parent_label=application.protocol parent_url=parent_url %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Conceder isenção integral — {{ application.protocol }}</h1>
+        <p class="page-subtitle">
+            A isenção é exclusiva da Secretaria/Administrador, sempre integral, e
+            exige motivo. A taxa isenta fica com valor R$ 0,00 e as cobranças em
+            aberto dessa taxa são canceladas.
+        </p>
+    </div>
+    <a href="{% url 'applications:detail' application.protocol %}" class="btn btn-ghost">Voltar à inscrição</a>
+</div>
+
+<div class="card" style="max-width: 760px;">
+    <div class="card-body">
+        <form method="post" class="form" novalidate>
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+                <div class="alert alert-error" role="alert">
+                    {{ form.non_field_errors }}
+                </div>
+            {% endif %}
+            <div class="form-row">
+                <label for="{{ form.fee_id.id_for_label }}">{{ form.fee_id.label }}</label>
+                {{ form.fee_id }}
+                {% if form.fee_id.errors %}
+                    <span class="field-error" id="{{ form.fee_id.id_for_label }}-error" role="alert">
+                        {{ form.fee_id.errors|join:" " }}
+                    </span>
+                {% endif %}
+            </div>
+            <div class="form-row">
+                <label for="{{ form.justification.id_for_label }}">{{ form.justification.label }}</label>
+                {{ form.justification }}
+                <small class="text-muted">{{ form.justification.help_text }}</small>
+                {% if form.justification.errors %}
+                    <span class="field-error" id="{{ form.justification.id_for_label }}-error" role="alert">
+                        {{ form.justification.errors|join:" " }}
+                    </span>
+                {% endif %}
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary"
+                        onclick="return confirm('Conceder isenção integral à taxa selecionada da inscrição {{ application.protocol }}?')">
+                    Conceder isenção
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
