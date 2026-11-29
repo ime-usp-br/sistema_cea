@@ -122,11 +122,8 @@ class TermTransferPendingTests(TestCase):
         fee = application.fee_requirements.get(
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
         )
-        instrument = PaymentInstrument.objects.create(
-            fee_requirement=fee,
-            method=PaymentInstrument.Method.PIX,
-            state=PaymentInstrument.State.PAID,
-            amount=fee.amount,
+        instrument = fee.payment_instruments.get(
+            state=PaymentInstrument.State.PAID
         )
         submission = DatasetAuditSubmission.objects.create(
             application=application,

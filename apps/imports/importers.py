@@ -425,10 +425,28 @@ class LegacyImporter:
                 FeeRequirement.objects.filter(pk=fee.pk).update(**fee_dates)
 
             used_ids: set[int] = set()
+            settled_imported = False
             for index, item in enumerate(items):
                 state = STATE_TO_INSTRUMENT.get(
                     item.get("state", "paid"), PaymentInstrument.State.CREATED
                 )
+                requires_refund = (
+                    state == PaymentInstrument.State.REQUIRES_REVIEW
+                )
+                review_reason_code = (
+                    "legacy_requires_review"
+                    if requires_refund
+                    else "duplicate"
+                )
+                if state in PaymentInstrument.SETTLED_STATES:
+                    if settled_imported:
+                        # INV-003: legado com mais de um quitado na mesma taxa
+                        # preserva o registro, mas isola o excedente em revisão.
+                        state = PaymentInstrument.State.REQUIRES_REVIEW
+                        requires_refund = True
+                        review_reason_code = "duplicate"
+                    else:
+                        settled_imported = True
                 instrument_amount = _decimal(
                     item.get("document_amount") or item.get("amount")
                 )
@@ -462,6 +480,7 @@ class LegacyImporter:
                         amount=instrument_amount,
                         paid_at=paid_at,
                         idempotency_key=key,
+                        requires_refund=requires_refund,
                     )
                 else:
                     instrument.fee_requirement = fee
@@ -470,6 +489,7 @@ class LegacyImporter:
                     instrument.amount = instrument_amount
                     instrument.paid_at = paid_at
                     instrument.idempotency_key = key
+                    instrument.requires_refund = requires_refund
                     instrument.save(
                         update_fields=[
                             "fee_requirement",
@@ -478,8 +498,24 @@ class LegacyImporter:
                             "amount",
                             "paid_at",
                             "idempotency_key",
+                            "requires_refund",
                             "updated_at",
                         ]
+                    )
+                if requires_refund:
+                    ApplicationEvent.objects.create(
+                        application=application,
+                        event_code="payment.requires_review",
+                        description=(
+                            "Instrumento legado em revisão importado; "
+                            "devolução obrigatória."
+                        ),
+                        metadata={
+                            "instrument_id": instrument.pk,
+                            "fee_requirement_id": fee.pk,
+                            "reason_code": review_reason_code,
+                            "requires_refund": True,
+                        },
                     )
                 used_ids.add(instrument.pk)
                 dates = self._dates_from_items([item])

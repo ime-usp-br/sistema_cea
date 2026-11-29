@@ -202,6 +202,7 @@ class BankSlipScenarioTests(TestCase):
         self.assertEqual(
             slip.payment_instrument.state, PaymentInstrument.State.REQUIRES_REVIEW
         )
+        self.assertTrue(slip.payment_instrument.requires_refund)
         self.assertNotEqual(application.payment_state, ServiceApplication.PaymentState.PAID)
 
     # ------------------------------------------------------------------
@@ -221,6 +222,43 @@ class BankSlipScenarioTests(TestCase):
         self.assertIsNotNone(slip.payment_date)
         self.assertEqual(application.payment_state, ServiceApplication.PaymentState.PAID)
         self.assertTrue(
+            application.events.filter(event_code="bank_slip.paid").exists()
+        )
+
+    # TST-BSL-022
+    def test_TST_BSL_022_boleto_tardio_vai_para_revisao(self) -> None:
+        application = self.create_consultation()
+        slip = self.generate_slip(application)
+        fee = slip.payment_instrument.fee_requirement
+        # Fixture: inscrição já encerrada quando o boleto é conciliado.
+        application.lifecycle_status = ServiceApplication.LifecycleStatus.CANCELED
+        application.save(update_fields=["lifecycle_status", "updated_at"])
+
+        with patch(
+            "bank_slips.gateways.BankSlipGateway.obter_situacao",
+            return_value="P",
+        ):
+            self.service.sync_bank_slip_status(slip)
+
+        slip.payment_instrument.refresh_from_db()
+        slip.refresh_from_db()
+        fee.refresh_from_db()
+        self.assertEqual(
+            slip.payment_instrument.state, PaymentInstrument.State.REQUIRES_REVIEW
+        )
+        self.assertTrue(slip.payment_instrument.requires_refund)
+        self.assertEqual(
+            slip.bank_status, BankSlipPaymentInstrument.BankStatus.PAID
+        )
+        self.assertEqual(slip.paid_amount, slip.document_amount)
+        self.assertEqual(fee.paid_amount, 0)
+        self.assertTrue(
+            application.events.filter(
+                event_code="payment.requires_review",
+                metadata__reason_code="application_closed",
+            ).exists()
+        )
+        self.assertFalse(
             application.events.filter(event_code="bank_slip.paid").exists()
         )
 

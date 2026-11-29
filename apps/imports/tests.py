@@ -130,8 +130,41 @@ class LegacyImportScenarioTests(TestCase):
             ).values_list("state", flat=True)
         )
         self.assertIn(PaymentInstrument.State.PAID, states)
-        self.assertIn(PaymentInstrument.State.MANUAL_CONFIRMED, states)
+        self.assertIn(PaymentInstrument.State.REQUIRES_REVIEW, states)
+        self.assertEqual(
+            PaymentInstrument.objects.filter(
+                fee_requirement__application=app
+            ).count(),
+            2,
+        )
+        review = PaymentInstrument.objects.get(
+            fee_requirement__application=app,
+            state=PaymentInstrument.State.REQUIRES_REVIEW,
+        )
+        self.assertTrue(review.requires_refund)
         self.assertEqual(app.payment_state, ServiceApplication.PaymentState.PAID)
+
+    # TST-IMP-021
+    def test_TST_IMP_021_legado_requires_review_preserva_devolucao(self):
+        record = dict(LEGACY_RECORD)
+        record["payments"] = [
+            {
+                "method": "bank_slip",
+                "state": "requires_review",
+                "amount": "80.00",
+                "reason": "Boleto em revisão importado",
+            }
+        ]
+        app = self.import_record(record)
+        instrument = PaymentInstrument.objects.get(fee_requirement__application=app)
+        self.assertEqual(instrument.state, PaymentInstrument.State.REQUIRES_REVIEW)
+        self.assertTrue(instrument.requires_refund)
+        self.assertTrue(
+            app.events.filter(
+                event_code="payment.requires_review",
+                metadata__instrument_id=instrument.pk,
+            ).exists()
+        )
 
     # TST-IMP-007
     def test_import_agrupa_boletos_substituidos_em_uma_taxa(self):

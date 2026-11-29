@@ -162,6 +162,54 @@ class PixScenarioTests(TestCase):
         pix.payment_instrument.refresh_from_db()
         self.assertEqual(pix.payment_instrument.state, PaymentInstrument.State.PAID)
 
+    # TST-PIX-018
+    def test_TST_PIX_018_segundo_pix_quitado_vai_para_revisao(self) -> None:
+        application = self.create_consultation()
+        fee = self.get_fee(application)
+        first = self.generate_pix(application)
+        self.service.process_webhook_payload(
+            raw_payload={
+                "idfpix": first.pix_reference,
+                "status": "Pago",
+                "valor": "140,00",
+            },
+            token="teste-token",
+        )
+        second_instrument = PaymentInstrument.objects.create(
+            fee_requirement=fee,
+            method=PaymentInstrument.Method.PIX,
+            state=PaymentInstrument.State.CANCELED,
+            amount=fee.amount,
+        )
+        PixPaymentInstrument.objects.create(
+            payment_instrument=second_instrument,
+            pix_reference="pix-duplicado-ctn",
+            qr_code_payload="payload-duplicado",
+            external_status="pago",
+        )
+        event = self.service.process_webhook_payload(
+            raw_payload={
+                "idfpix": "pix-duplicado-ctn",
+                "status": "Pago",
+                "valor": "140,00",
+            },
+            token="teste-token",
+        )
+        second_instrument.refresh_from_db()
+        fee.refresh_from_db()
+        self.assertTrue(event.processed)
+        self.assertEqual(
+            second_instrument.state, PaymentInstrument.State.REQUIRES_REVIEW
+        )
+        self.assertTrue(second_instrument.requires_refund)
+        self.assertEqual(fee.paid_amount, fee.amount)
+        self.assertTrue(
+            application.events.filter(
+                event_code="payment.requires_review",
+                metadata__instrument_id=second_instrument.pk,
+            ).exists()
+        )
+
     # ------------------------------------------------------------------
     # TS-PIX-004 — Webhook válido
     # ------------------------------------------------------------------
