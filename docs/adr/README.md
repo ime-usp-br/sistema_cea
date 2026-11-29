@@ -14,6 +14,7 @@ novo ADR que referencia e, quando aplicável, substitui o anterior.
 | [ADR-006](ADR-006-fluxo-academico-09-11-parecer-final-e-lixeira.md) | Fluxo acadêmico 09/11, Parecer Final e Lixeira | P0-5 | Aceito |
 | [ADR-007](ADR-007-celery-beat-outbox-e-observabilidade.md) | Celery beat, Outbox de notificações e observabilidade | P1-1 | Aceito |
 | [ADR-008](ADR-008-relatorios-performance-e-privacidade-lgpd.md) | Relatórios, paginação, performance e privacidade/LGPD | P1-3 | Aceito |
+| [ADR-009](ADR-009-deploy-imutavel-ghcr-e-paridade-homologacao.md) | Deploy imutável via GHCR e paridade de homologação | P1-4 | Aceito |
 
 ## Convenções
 

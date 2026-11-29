@@ -6,6 +6,11 @@ Docker Compose v2 + Portainer + Nginx Proxy Manager (NPM).
 A aplicação é a mesma nos três ambientes. Só mudam as variáveis configuradas
 na stack do Portainer.
 
+O deploy usa **imagem imutável** publicada no GHCR
+(`ghcr.io/ime-usp-br/sistema_cea:<git-sha>`). O compose de deploy não compila
+código: `APP_IMAGE` é obrigatória, e o rollback é feito por SHA/digest. O
+`beszel-agent` vive em um overlay opcional e não faz parte da stack principal.
+
 ---
 
 ## 1. Arquitetura
@@ -18,13 +23,16 @@ Nginx Proxy Manager (rede Docker externa `web`)
   │  http://sistema-cea-<APP_ENV>-web:${WEB_PORT}
   ▼
 Stack `sistema-cea-<env>` (Portainer)
-  ├─ web    (Gunicorn/runserver, rede default + web)
-  ├─ worker (Celery, rede default)
-  ├─ beat   (Celery beat único, rede default)
+  ├─ web    (imagem APP_IMAGE do GHCR; rede default + web)
+  ├─ worker (mesma imagem; Celery; rede default)
+  ├─ beat   (mesma imagem; Celery beat único; rede default)
   └─ redis  (broker/cache interno, rede default)
        │
        └── DB_HOST: db-<env>.<dominio>:<DB_PORT>  (banco EXTERNO, fora do Docker da app)
 ```
+
+O `beszel-agent`, quando usado, entra por overlay explícito
+(`docker-compose.monitoring.yml`) e não altera a stack principal.
 
 - O banco **não pertence** a esta stack nem a este repositório.
 - O banco é acessado por **domínio** (`DB_HOST`), nunca por serviço Compose.
@@ -47,7 +55,7 @@ banco nem acesso do banco à rede `web`.
 |---|---|---|---|---|---|
 | dev | `main` (branch atual) | `sistema-cea-dev` | `db-dev.<dominio>` | `dev.<dominio>` | `https://dev.<dominio>` |
 | homologação | `main` (branch atual) | `sistema-cea-homolog` | `db-homolog.<dominio>` | `homolog.<dominio>` | `https://homolog.<dominio>` |
-| produção | `main` (branch atual) | `sistema-cea-prod` | `db.<dominio>` | `<dominio>` | `https://<dominio>` |
+| produção | `main` (branch atual) | `sistema-cea-prod` | `db.<dominio>` | `cea.sistemas.ime.usp.br` | `https://cea.sistemas.ime.usp.br` |
 
 - Branch alvo: **`main`** (branch estável do repositório).
 - Não existe documento de mapeamento de branches; branches diferentes de
@@ -66,17 +74,56 @@ banco nem acesso do banco à rede `web`.
 | `DJANGO_ENV` | `development` | `production` | `production` |
 | `DEBUG` | `true` | `false` | `false` |
 | `DB_HOST` | `db-dev.<dominio>` | `db-homolog.<dominio>` | `db.<dominio>` |
+| `APP_URL` | `https://dev.<dominio>` | `https://homolog.<dominio>` | `https://cea.sistemas.ime.usp.br` |
+| `APP_IMAGE` | tag SHA local/GHCR | tag SHA do GHCR | tag SHA do GHCR |
 | `RUN_MIGRATIONS` | `true` | `true` | `true` |
 | `RUN_SEEDERS` | `true` | `false` | `false` |
 | `WARM_CACHE` | `false` | `true` | `true` |
+| `ALLOW_PAYMENT_SIMULATION` | `true` | `true` (com `DEBUG=False`) | `false` (proibido) |
 | `PAYMENT_GATEWAY_FAKE` | `false` | `false` | `false` |
 
 Mapeamento da variável nativa do Django:
 
 - `APP_ENV=dev` → `DJANGO_ENV=development`, `DEBUG=true`;
-- `APP_ENV=homolog` → `DJANGO_ENV=production`, `DEBUG=false`;
+- `APP_ENV=homolog` → `DJANGO_ENV=production`, `DEBUG=false` (o app recusa
+  subir com `DEBUG=true`, `ALLOWED_HOSTS=*` ou fallback SQLite);
 - `APP_ENV=prod` → `DJANGO_ENV=production`, `DEBUG=false` (o app recusa subir
-  com `DEBUG=true` ou `DJANGO_ENV≠production` em `APP_ENV=prod`).
+  com `DEBUG=true`, `DJANGO_ENV≠production` ou `ALLOW_PAYMENT_SIMULATION=true`).
+
+### Entrega imutável (GHCR)
+
+O workflow `.github/workflows/ci.yml` possui o job `build-and-push`, que só roda
+após `test` (ruff, mypy, pytest, cobertura) e apenas em `main` ou tags `v*`:
+
+- publica `ghcr.io/ime-usp-br/sistema_cea:<git-sha>`;
+- grava `LABEL org.opencontainers.image.revision=<git-sha>`;
+- usa cache do GitHub Actions e não roda em pull requests.
+
+No Portainer (`homolog`/`prod`), configure `APP_IMAGE` com a tag SHA publicada e
+**não** use `build:`. O compose principal exige `APP_IMAGE`; o único arquivo com
+`build:` é `docker-compose.local.yml`.
+
+```bash
+# pull/deploy da tag imutável
+APP_IMAGE=ghcr.io/ime-usp-br/sistema_cea:<sha> make pull
+APP_IMAGE=ghcr.io/ime-usp-br/sistema_cea:<sha> make up
+
+# rollback: informe o SHA (ou digest) anterior e faça novo pull/up
+APP_IMAGE=ghcr.io/ime-usp-br/sistema_cea:<sha-anterior> make pull
+APP_IMAGE=ghcr.io/ime-usp-br/sistema_cea:<sha-anterior> make up
+```
+
+O `GIT_SHA` também é enviado ao container e aparece no log de boot
+(`[entrypoint] ... GIT_SHA=...`). Para confirmar o digest efetivamente em
+execução:
+
+```bash
+docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+  sistema-cea-prod-web
+```
+
+Rollback de código é o redeploy de um SHA anterior. Rollback de migração não é
+automático: restaure o banco/backup compatível se a migração for incompatível.
 
 ---
 
@@ -91,8 +138,10 @@ Todas as chaves existem em todos os ambientes; apenas os valores mudam.
 | `DJANGO_ENV` | não | `development` | `production` | `production` | não | Nativo do Django |
 | `DEBUG` | sim | `true` | `false` | `false` | não | Proibido `true` em prod |
 | `SECRET_KEY` | sim | valor local | valor do ambiente | valor do ambiente | **sim** | Gerar por ambiente |
-| `ALLOWED_HOSTS` | sim | `dev.<dominio>` | `homolog.<dominio>` | `<dominio>` | não | Sem esquema |
-| `APP_URL` | não | `https://dev.<dominio>` | `https://homolog.<dominio>` | `https://<dominio>` | não | URL pública |
+| `ALLOWED_HOSTS` | sim | `dev.<dominio>` | `homolog.<dominio>` | `cea.sistemas.ime.usp.br` | não | Sem esquema |
+| `APP_URL` | não | `https://dev.<dominio>` | `https://homolog.<dominio>` | `https://cea.sistemas.ime.usp.br` | não | URL pública canônica |
+| `APP_IMAGE` | sim | build local | `ghcr.io/ime-usp-br/sistema_cea:<sha>` | `ghcr.io/ime-usp-br/sistema_cea:<sha>` | não | Imagem imutável; sem `build:` |
+| `GIT_SHA` | não | `unknown` | SHA publicado | SHA publicado | não | Log de boot/rastreabilidade |
 | `TZ` | não | `America/Sao_Paulo` | idem | idem | não | Fuso |
 | `WEB_PORT` | não | `8000` | `8000` | `8000` | não | Porta interna |
 | `DB_CONNECTION` | não | `mysql` | `mysql` | `mysql` | não | MariaDB (PyMySQL); PostgreSQL não suportado em homolog/prod |
@@ -109,8 +158,12 @@ Todas as chaves existem em todos os ambientes; apenas os valores mudam.
 | `REDIS_URL` | não | `redis://redis:6379/0` | idem | idem | não | Redis interno |
 | `BACKUP_DIR` | não | `/app/backups` | idem | idem | não | Volume persistente |
 | `BACKUP_RETENTION_DAYS` | não | `7` | `7` | `7` | não | Retenção local |
-| `CSRF_TRUSTED_ORIGINS` | não | `https://dev.<dominio>` | `https://homolog.<dominio>` | `https://<dominio>` | não | Obrigatório atrás de HTTPS |
+| `CSRF_TRUSTED_ORIGINS` | não | `https://dev.<dominio>` | `https://homolog.<dominio>` | `https://cea.sistemas.ime.usp.br` | não | Obrigatório atrás de HTTPS |
 | `SECURE_PROXY_SSL_HEADER` | não | `HTTP_X_FORWARDED_PROTO,https` | idem | idem | não | Confia no NPM |
+| `RATE_LIMIT_TRUST_X_FORWARDED_FOR` | não | `true` | `true` | `true` | não | IP real atrás do NPM; evita 429 M2M (`API-006`) |
+| `PIX_WEBHOOK_ALLOWED_IPS` | não | vazio | vazio/IP fixo | vazio/IP fixo | não | Allowlist opcional do webhook |
+| `ADMIN_CODPES` | não | conforme dev | conforme homolog | números USP | não | Promoção a Administrador |
+| `ALLOW_PAYMENT_SIMULATION` | não | `true` | `true` | `false` | não | Proibida em prod |
 | `SENHAUNICA_*` | depende | credenciais dev | credenciais homolog | credenciais prod | **sim** | OAuth USP |
 | `PIX_*` / `BANK_SLIP_*` | depende | dev | homolog | prod | **sim** | Gateways |
 | `MAIL_*` | depende | `MAIL_DRIVER=log` | SMTP real | SMTP real | **sim** | Notificações |
@@ -155,20 +208,25 @@ secret manager no futuro sem renomear variáveis.
    repositório (branch `main`).
 3. Configurar **todas** as variáveis no campo *Environment variables* da stack
    (não usar `.env` no servidor). Base: `.env.example`.
-4. Definir `DB_HOST` com o domínio do banco **daquele ambiente**.
-5. Configurar o Proxy Host no NPM (seção 5).
-6. Subir a stack e validar o healthcheck (`make health` ou
-   `docker inspect --format '{{.State.Health.Status}}' <container>`).
-7. Rodar/confirmar migrações (`RUN_MIGRATIONS=true` no boot ou `make migrate`).
-8. Smoke test: abrir a URL pública, login e uma rota autenticada.
-9. Registrar: nome da stack, ambiente, domínio, branch (`main`), imagem/tag
-   (`APP_IMAGE`) e data.
+4. Definir `APP_IMAGE` com a tag imutável `ghcr.io/ime-usp-br/sistema_cea:<sha>`
+   publicada pelo CI (o compose falha cedo se faltar; não há `build:`).
+5. Definir `DB_HOST` com o domínio do banco **daquele ambiente**.
+6. Em homolog/prod, usar `APP_URL`, `ALLOWED_HOSTS` e `CSRF_TRUSTED_ORIGINS`
+   do domínio canônico (`https://cea.sistemas.ime.usp.br` em produção).
+7. Configurar o Proxy Host no NPM (seção 5).
+8. Fazer `pull` da imagem, subir a stack e validar o healthcheck
+   (`make health` ou `docker inspect --format '{{.State.Health.Status}}' <container>`).
+9. Rodar/confirmar migrações (`RUN_MIGRATIONS=true` no boot ou `make migrate`).
+10. Smoke test: abrir a URL pública, login e uma rota autenticada.
+11. Registrar: nome da stack, ambiente, domínio, SHA/digest da imagem
+    (`APP_IMAGE`), `GIT_SHA` do log de boot e data.
 
 Observações:
 
 - O compose não tem `name` hardcoded; o nome da stack no Portainer é a
   identidade do projeto.
-- A stack não contém banco, não publica portas e não usa bind mount de código.
+- A stack não contém banco, não publica portas, não usa bind mount de código,
+  não tem `build:` e não inclui segredos/serviços do `beszel-agent`.
 
 ---
 
@@ -178,7 +236,7 @@ Para cada ambiente, criar um **Proxy Host**:
 
 | Campo | dev | homologação | produção |
 |---|---|---|---|
-| Domain Names | `dev.<dominio>` | `homolog.<dominio>` | `<dominio>` |
+| Domain Names | `dev.<dominio>` | `homolog.<dominio>` | `cea.sistemas.ime.usp.br` |
 | Scheme | `http` | `http` | `http` |
 | Forward Hostname | `sistema-cea-dev-web` | `sistema-cea-homolog-web` | `sistema-cea-prod-web` |
 | Forward Port | `${WEB_PORT}` (8000) | `${WEB_PORT}` | `${WEB_PORT}` |
@@ -186,11 +244,17 @@ Para cada ambiente, criar um **Proxy Host**:
 | Websockets Support | conforme necessidade | conforme necessidade | conforme necessidade |
 
 - TLS: certificado do ambiente, redirecionar HTTP→HTTPS, HSTS em homolog/prod.
+  Produção usa `https://cea.sistemas.ime.usp.br`.
 - `client_max_body_size`: compatível com uploads de anexos/PDF (ex.: `20m`,
   ajuste conforme o maior upload aceito).
 - Timeouts de proxy compatíveis com geração de PDF/relatórios.
-- Headers: o NPM envia `X-Forwarded-*`; a aplicação confia no proxy via
-  `SECURE_PROXY_SSL_HEADER` e `CSRF_TRUSTED_ORIGINS`.
+- Headers: o NPM deve enviar/sobrescrever `X-Forwarded-Proto` e
+  `X-Forwarded-For`. A aplicação confia no proxy via
+  `SECURE_PROXY_SSL_HEADER`, `CSRF_TRUSTED_ORIGINS` e
+  `RATE_LIMIT_TRUST_X_FORWARDED_FOR=True`. Sem essa confiança, o webhook M2M
+  do Pix pode sofrer 429 artificial por compartilhar o IP do proxy (`API-006`).
+- Se a USP informar o IP fixo do WSPIX, preencha `PIX_WEBHOOK_ALLOWED_IPS`
+  como defesa em profundidade. Vazio = aceita qualquer origem com token válido.
 - O NPM **não** expõe banco. O banco tem domínio e porta próprios.
 - Não aponte o Proxy Host para nome de container instável: use o alias
   `sistema-cea-<env>-web`.
@@ -296,14 +360,24 @@ make restore-db FILE=backups/... RESTORE_ARGS=--confirm-prod
 # ou RESTORE_CONFIRM=yes scripts/restore-db.sh arquivo.sql.gz --confirm-prod
 ```
 
-Política e continuidade:
+Política e continuidade (`DEC-048`):
 
+- **Escopo oficial:** a TI do IME-USP mantém backup diário/offsite do MariaDB
+  externo, do volume `media/` do host Docker (anexos, submissões, PDFs) e uma
+  cópia cifrada das variáveis do Portainer. Os scripts deste repositório
+  **complementam** (não substituem) o backup central.
 - **Retenção local:** `BACKUP_RETENTION_DAYS` (padrão 7 dias).
-- **RPO/RTO:** definidos pela infraestrutura central. O backup do projeto
-  **complementa** (e não substitui) o backup central da infra.
-- **Teste de restore:** trimestralmente, restore em um banco de homologação
-  descartável, valide contagens/consultas críticas e descarte o banco de teste.
-- O backup nunca é apagado pelo restore.
+- **RPO alvo:** até 24 h (último backup diário offsite). **RTO alvo:** até 4 h
+  para restaurar banco + `media/` + envs e validar o serviço, condicionado à
+  infraestrutura. Os valores são alvo do projeto; a confirmação formal é da TI.
+- **Ensaio de DR:** trimestralmente, restaurar o MariaDB e uma amostra de
+  `media/` em ambiente de homologação descartável; validar contagens, login,
+  download de anexo/comprovante, emissão de Pix/boleto em modo fake e descartar
+  o ambiente. Registrar data, duração, checksum e responsável.
+- **Verificação de integridade:** o backup gera `.sha256`; confira antes de
+  qualquer restore. O backup nunca é apagado pelo restore.
+- **`media/`:** como o volume não está no dump SQL, o restore de banco e o
+  restore do volume `media/` devem ser coordenados para o mesmo ponto no tempo.
 
 > Aviso: `make restore-db` monta o arquivo do host em `/restore` e executa o
 > script dentro do container. O arquivo precisa existir no host.
@@ -317,8 +391,10 @@ cp .env.example .env          # apenas local; o deploy usa o Portainer
 # edite DB_HOST/credenciais do ambiente de dev
 
 make config                   # valida a stack
-make prod-check               # anti-padrões (banco/portas/bind mounts)
-make up                       # sobe a stack
+make config-monitoring        # valida stack + overlay do beszel-agent
+make prod-check               # anti-padrões (banco/portas/bind/build/segredos)
+make pull                     # puxa APP_IMAGE imutável
+make up                       # sobe a stack sem build local
 make health
 make logs
 make test                     # pytest em stack isolada (banco efêmero)
@@ -331,6 +407,18 @@ Hot reload local (opcional, fora do contrato de deploy):
 ```bash
 make up-local                 # docker-compose.yml + docker-compose.local.yml
 ```
+
+Monitoramento opcional (fora da stack principal):
+
+```bash
+BESZEL_KEY=... BESZEL_TOKEN=... \
+  docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+```
+
+O `beszel-agent` não está no `docker-compose.yml`; `KEY`/`TOKEN` são exigidos
+como variáveis (`${BESZEL_KEY:?}` / `${BESZEL_TOKEN:?}`) e o estado fica em
+volume nomeado. O `prod-check` valida apenas a stack principal, que deve passar
+100% sem o overlay.
 
 `docker-compose.local.yml` é o **único** overlay de desenvolvimento com bind
 mount de código (porta em loopback). Não é usado no Portainer. O
@@ -369,9 +457,14 @@ Stacks de teste:
 | `502 Bad Gateway` no NPM | alias/rede errados | Confirmar alias `sistema-cea-<env>-web` e rede `web` |
 | Healthcheck `unhealthy` | app não iniciou (migração/erro) | `make logs`; verificar migrations/credenciais |
 | `CSRF verification failed` | origem HTTPS fora de `CSRF_TRUSTED_ORIGINS` | Ajustar a variável |
-| `DEBUG=true` recusado em prod | guard do settings | Definir `DEBUG=false` e `DJANGO_ENV=production` |
+| `DEBUG=true` recusado em homolog/prod | guard do settings | Definir `DEBUG=false` e `DJANGO_ENV=production` |
+| `ALLOW_PAYMENT_SIMULATION` recusada em prod | guard `DEC-049` | Desligar a flag; simulação só em dev/homolog |
+| `defina APP_IMAGE` no compose | imagem imutável obrigatória | Definir `APP_IMAGE=ghcr.io/...:<sha>` no Portainer |
+| `defina BESZEL_KEY/TOKEN` | overlay de monitoramento sem segredos | Definir as variáveis ou não usar o overlay |
+| Webhook Pix com 429 atrás do NPM | `RATE_LIMIT_TRUST_X_FORWARDED_FOR=False` | Definir `True` e garantir XFF do NPM (`API-006`) |
+| Webhook Pix com 403 | IP fora de `PIX_WEBHOOK_ALLOWED_IPS` | Ajustar allowlist ou esvaziar (token continua obrigatório) |
 | Backup falha com `mysqldump não encontrado` | rodando fora da imagem sem cliente | Rodar via `make backup-db` (container) |
-| `prod-check` acusa bind/porta | overlay local aplicado | Usar apenas `docker-compose.yml` |
+| `prod-check` acusa bind/porta/build/segredo | overlay local ou beszel no compose principal | Usar apenas `docker-compose.yml`; beszel no overlay |
 | `Error loading MySQLdb module` | imagem sem driver MySQL | Use a imagem deste repositório (inclui PyMySQL) |
 
 ---

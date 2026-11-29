@@ -419,6 +419,40 @@ class PixWebhookViewTests(TestCase):
         event = PixWebhookEvent.objects.get(pix_reference=pix.pix_reference)
         self.assertFalse(event.token_valid)
 
+    @override_settings(PIX_WEBHOOK_ALLOWED_IPS=frozenset({"203.0.113.10"}))
+    # TST-PIX-016
+    def test_webhook_recusa_ip_fora_da_allowlist(self) -> None:
+        pix = self.create_paid_pix()
+        response = self.client.post(
+            "/webhooks/pix/",
+            data={"idfpix": pix.pix_reference, "status": "Pago"},
+            content_type="application/json",
+            HTTP_X_TOKEN="teste-token",
+            REMOTE_ADDR="198.51.100.50",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(
+            PixWebhookEvent.objects.filter(pix_reference=pix.pix_reference).exists()
+        )
+
+    @override_settings(PIX_WEBHOOK_ALLOWED_IPS=frozenset({"203.0.113.10"}))
+    # TST-PIX-017
+    def test_webhook_aceita_ip_da_allowlist(self) -> None:
+        pix = self.create_paid_pix()
+        response = self.client.post(
+            "/webhooks/pix/",
+            data={"idfpix": pix.pix_reference, "status": "Pago", "valor": "140,00"},
+            content_type="application/json",
+            HTTP_X_TOKEN="teste-token",
+            REMOTE_ADDR="203.0.113.10",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            PixWebhookEvent.objects.filter(
+                pix_reference=pix.pix_reference, token_valid=True
+            ).exists()
+        )
+
 
 @override_settings(
     MEDIA_ROOT=tempfile.mkdtemp(prefix="cea-pix-media-"),

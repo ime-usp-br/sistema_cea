@@ -6,9 +6,16 @@
 #
 # Único overlay de desenvolvimento com bind mount de código; a porta publicada
 # fica restrita a loopback. O banco continua externo (DB_HOST por domínio).
+#
+# Este é o ÚNICO arquivo que mantém `build:`: a stack principal de deploy usa
+# apenas a imagem imutável publicada no GHCR (`APP_IMAGE`).
 
 services:
   web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: runtime
     volumes:
       - .:/app
       - media:/app/media
@@ -17,7 +24,20 @@ services:
       - "127.0.0.1:${WEB_PORT:-8000}:${WEB_PORT:-8000}"
 
   worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: runtime
     volumes:
       - .:/app
       - media:/app/media
       - backups:/app/backups
+
+  beat:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: runtime
+    volumes:
+      - .:/app
+      - media:/app/media

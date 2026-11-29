@@ -7,7 +7,9 @@
 #   - nenhuma porta publicada (`ports:`);
 #   - nenhum bind mount de código;
 #   - nenhum env_file obrigatório;
-#   - DB_HOST configurado como domínio, não como serviço Compose.
+#   - DB_HOST configurado como domínio, não como serviço Compose;
+#   - nenhum `build:` (imagem imutável via APP_IMAGE/GHCR);
+#   - nenhum serviço/segredo do beszel-agent (vai no overlay de monitoramento).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,6 +23,12 @@ fail() {
     FAIL=1
 }
 
+if [ -z "${APP_IMAGE:-}" ]; then
+    fail "APP_IMAGE não definido (use a tag imutável publicada no GHCR)."
+    echo "prod-check: FALHOU." >&2
+    exit 1
+fi
+
 config="$(docker compose -f "$COMPOSE_FILE" config)"
 
 services="$(docker compose -f "$COMPOSE_FILE" config --services)"
@@ -29,6 +37,22 @@ for forbidden in db mysql mariadb postgres postgresql; do
         fail "serviço de banco '${forbidden}' presente na stack de deploy."
     fi
 done
+
+if printf '%s\n' "$services" | grep -qx 'beszel-agent'; then
+    fail "beszel-agent está na stack principal (use docker-compose.monitoring.yml)."
+fi
+
+if printf '%s\n' "$config" | grep -Eq '^[[:space:]]+build:'; then
+    fail "a stack de deploy tem 'build:' (use somente APP_IMAGE/GHCR)."
+fi
+
+if printf '%s\n' "$config" | grep -Eiq 'BESZEL_(KEY|TOKEN)|ssh-ed25519'; then
+    fail "segredo do beszel-agent hardcoded na stack de deploy."
+fi
+
+if ! grep -Eq 'image:[[:space:]]+"\$\{APP_IMAGE:\?' "$COMPOSE_FILE"; then
+    fail "APP_IMAGE não é obrigatório na imagem da stack de deploy."
+fi
 
 if printf '%s\n' "$config" | grep -Eq '^[[:space:]]+ports:'; then
     fail "a stack de deploy publica portas (use expose)."
@@ -70,4 +94,4 @@ if [ "$FAIL" -ne 0 ]; then
     exit 1
 fi
 
-echo "prod-check: OK — sem banco, sem rede db, sem portas, sem bind mount e sem env_file."
+echo "prod-check: OK — sem banco, sem rede db, sem portas, sem bind mount, sem env_file, sem build e sem segredos do beszel-agent."

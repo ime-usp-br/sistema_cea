@@ -2,6 +2,8 @@ import json
 import logging
 from typing import cast
 
+from core.middleware import client_ip
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
@@ -29,6 +31,15 @@ _fee_selection = FeeSelectionService()
 @require_POST
 def pix_webhook(request: HttpRequest) -> HttpResponse:
     """POST /webhooks/pix/ — recebe entregas de webhook do gateway Pix."""
+    allowed_ips: frozenset[str] = getattr(
+        settings, "PIX_WEBHOOK_ALLOWED_IPS", frozenset()
+    )
+    if allowed_ips and client_ip(request) not in allowed_ips:
+        logger.warning(
+            "Webhook Pix recusado por IP não autorizado.",
+            extra={"client_ip": client_ip(request)},
+        )
+        return JsonResponse({"error": "origem não autorizada"}, status=403)
     token = request.headers.get("X-Token")
     try:
         payload = json.loads(request.body.decode("utf-8"))

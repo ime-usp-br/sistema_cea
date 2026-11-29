@@ -78,6 +78,22 @@ class SimulatePaymentViewTests(TestCase):
             ServiceApplication.LifecycleStatus.AWAITING_CONSULTATION_SCHEDULING,
         )
 
+    @override_settings(
+        APP_ENV="homolog",
+        DEBUG=False,
+        ALLOW_PAYMENT_SIMULATION=True,
+    )
+    # TST-DEPLOY-009
+    def test_simulacao_funciona_em_homolog_com_debug_false(self) -> None:
+        instrument = self._create_pix()
+        self.client.force_login(self.candidate)
+        response = self.client.post(
+            reverse("payments:simulate_payment", args=[instrument.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        instrument.refresh_from_db()
+        self.assertEqual(instrument.state, PaymentInstrument.State.PAID)
+
     @override_settings(ALLOW_PAYMENT_SIMULATION=False)
     def test_TS_PAY_013_rota_indisponivel_sem_debug(self) -> None:
         instrument = self._create_pix()
