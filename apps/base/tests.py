@@ -17,13 +17,13 @@ TEST_FUNC_RE = re.compile(r"^(\s*)(?:async\s+)?def (test_\w+)\(")
 TS_STRICT_RE = re.compile(r"^test_TS_[A-Z]+_\d{3}")
 CTN_STRICT_RE = re.compile(r"^test_CTN_\d{3}(?:_|$)")
 CTN_NAME_CAPTURE_RE = re.compile(r"test_(CTN_\d{3})(?:_|$)")
-TST_STRICT_RE = re.compile(r"^test_TST_[A-Z]+_\d{3}")
-TST_ID_RE = re.compile(r"\bTST-[A-Z]+-\d{3}\b")
-TST_COMMENT_RE = re.compile(r"#\s*TST-[A-Z]+-\d{3}")
+TST_STRICT_RE = re.compile(r"^test_TST(?:_[A-Z]+)+_\d{3}")
+TST_ID_RE = re.compile(r"\bTST(?:-[A-Z]+)+-\d{3}\b")
+TST_COMMENT_RE = re.compile(r"#\s*TST(?:-[A-Z]+)+-\d{3}")
 TS_NAME_CAPTURE_RE = re.compile(r"test_(TS_[A-Z]+_\d{3})")
-TST_NAME_CAPTURE_RE = re.compile(r"test_(TST_[A-Z]+_\d{3})")
+TST_NAME_CAPTURE_RE = re.compile(r"test_(TST(?:_[A-Z]+)+_\d{3})")
 COBRE_RE = re.compile(r"^\s*#\s*Cobre:\s*(.+)$")
-INVENTORY_ROW_RE = re.compile(r"^\| (TST-[A-Z]+-\d{3}) \|", re.MULTILINE)
+INVENTORY_ROW_RE = re.compile(r"^\| (TST(?:-[A-Z]+)+-\d{3}) \|", re.MULTILINE)
 
 
 

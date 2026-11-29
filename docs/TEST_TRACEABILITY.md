@@ -284,12 +284,12 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 |---|---|---|---|
 | CTN-001 | Isenção parcial é recusada e a integral zera a taxa | `apps/payments/test_ctn_waiver.py::test_CTN_001_isencao_parcial_recusada_e_integral_zera_taxa`<br>`apps/payments/test_financial_core_p0_4.py::test_TST_PAY_101_isencao_e_sempre_integral` | Coberto |
 | CTN-002 | Reembolso parcial é recusado e a execução é idempotente | — | Sem teste |
-| CTN-003 | Segundo pagamento quitado é isolado em revisão | — | Sem teste |
+| CTN-003 | Segundo pagamento quitado é isolado em revisão | `apps/payments/test_ctn_settlement.py::test_CTN_003_segundo_pagamento_quitado_e_isolado_em_revisao` | Coberto |
 | CTN-004 | Docente não registra Parecer e revisor não decide | — | Sem teste |
 | CTN-005 | Leitura docente é registrada | — | Sem teste |
 | CTN-006 | Isenção exige autoridade, motivo e ausência de conflito | `apps/payments/test_ctn_waiver.py::test_CTN_006_isencao_exige_autoridade_motivo_e_ausencia_de_conflito` | Coberto |
 | CTN-007 | Reembolso fora de estado elegível é recusado | — | Sem teste |
-| CTN-008 | Pagamento de taxa cancelada vai para revisão | — | Sem teste |
+| CTN-008 | Pagamento de taxa cancelada vai para revisão | `apps/payments/test_ctn_settlement.py::test_CTN_008_pagamento_de_taxa_cancelada_vai_para_revisao` | Coberto |
 | CTN-009 | Taxa de Projeto é emitida uma vez | — | Sem teste |
 | CTN-010 | Semestre vigente, janela e leva | — | Sem teste |
 | CTN-011 | Divergência sem ciência impede o Parecer | — | Sem teste |

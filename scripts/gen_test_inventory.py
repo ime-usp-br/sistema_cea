@@ -20,8 +20,8 @@ OUT = ROOT / "docs" / "TEST_INVENTORY.md"
 TEST_FUNC_RE = re.compile(r"^(\s*)(?:async\s+)?def (test_\w+)\(")
 TS_STRICT_RE = re.compile(r"^test_TS_[A-Z]+_\d{3}")
 CTN_STRICT_RE = re.compile(r"^test_CTN_\d{3}(?:_|$)")
-TST_NAME_RE = re.compile(r"^(test_TST_[A-Z]+_\d{3})")
-TST_RE = re.compile(r"\b(TST-[A-Z]+-\d{3})\b")
+TST_NAME_RE = re.compile(r"^(test_TST(?:_[A-Z]+)+_\d{3})")
+TST_RE = re.compile(r"\b(TST(?:-[A-Z]+)+-\d{3})\b")
 COBRE_RE = re.compile(r"^\s*#\s*Cobre:\s*(.+)$")
 
 

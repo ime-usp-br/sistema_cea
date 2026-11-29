@@ -127,11 +127,19 @@ class PaymentInstrument(models.Model):
         related_name="superseded_instruments",
     )
     active_unique_fee_token = models.BigIntegerField(null=True, blank=True, unique=True)
+    # Trava de unicidade do instrumento quitado (INV-003). Como o MariaDB 10.5
+    # não suporta índice parcial, o valor é ``fee_requirement_id`` apenas nos
+    # estados quitados e ``NULL`` nos demais; o índice único do campo garante no
+    # máximo um instrumento quitado por taxa.
+    settled_unique_lock = models.BigIntegerField(null=True, blank=True, unique=True)
+    requires_refund = models.BooleanField(default=False)
     idempotency_key = models.CharField(
         max_length=64, unique=True, null=True, blank=True
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    SETTLED_STATES = (State.PAID, State.MANUAL_CONFIRMED)
 
     class Meta:
         db_table = "payment_instruments"
@@ -174,10 +182,42 @@ class PaymentInstrument(models.Model):
                 ),
                 name="chk_payment_instruments_active_token",
             ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        state__in=["paid", "manual_confirmed"],
+                        settled_unique_lock__isnull=False,
+                        settled_unique_lock=F("fee_requirement_id"),
+                    )
+                    | Q(
+                        ~Q(state__in=["paid", "manual_confirmed"]),
+                        settled_unique_lock__isnull=True,
+                    )
+                ),
+                name="chk_payment_instruments_settled_lock",
+            ),
         ]
 
     def __str__(self) -> str:
         return f"{self.get_method_display()} #{self.pk} ({self.state})"
+
+    def save(self, *args, **kwargs):
+        """Mantém ``settled_unique_lock`` coerente com o estado do instrumento.
+
+        A atribuição centralizada evita que qualquer caminho de escrita (serviço,
+        importação ou fixture) grave um instrumento quitado sem a trava de
+        unicidade por taxa. O índice único e o ``CheckConstraint`` continuam
+        sendo a garantia final no banco.
+        """
+        self.settled_unique_lock = (
+            self.fee_requirement_id
+            if self.state in self.SETTLED_STATES
+            else None
+        )
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            kwargs["update_fields"] = {*update_fields, "settled_unique_lock"}
+        super().save(*args, **kwargs)
 
 
 class ManualPaymentConfirmation(models.Model):

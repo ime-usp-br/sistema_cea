@@ -174,13 +174,16 @@ class ReportScenarioTests(TestCase):
         amount: Decimal,
         payment_date: date,
         paid_at: datetime,
+        state: str = PaymentInstrument.State.PAID,
+        requires_refund: bool = False,
     ) -> PaymentInstrument:
         instrument = PaymentInstrument.objects.create(
             fee_requirement=fee,
             method=PaymentInstrument.Method.BANK_SLIP,
-            state=PaymentInstrument.State.PAID,
+            state=state,
             amount=amount,
             paid_at=paid_at,
+            requires_refund=requires_refund,
         )
         BankSlipPaymentInstrument.objects.create(
             payment_instrument=instrument,
@@ -230,6 +233,8 @@ class ReportScenarioTests(TestCase):
             amount=fee.amount,
             payment_date=date(2026, 2, 20),
             paid_at=datetime(2026, 2, 20, 10, tzinfo=UTC),
+            state=PaymentInstrument.State.REQUIRES_REVIEW,
+            requires_refund=True,
         )
         rows = self.service.build_financial_report_data(term=self.term)
         cell = rows[0]["fees"]["application_fee"]

@@ -53,6 +53,21 @@ class BankSlipPaymentService:
         created_by: Any = None,
     ) -> BankSlipPaymentInstrument:
         """Gera (ou reutiliza) um boleto ativo para uma taxa (TS-BSL-001/002)."""
+        if fee_requirement.is_canceled:
+            raise BankSlipDomainError(
+                "A taxa está cancelada e não permite gerar um novo boleto."
+            )
+        if fee_requirement.is_waived:
+            raise BankSlipDomainError(
+                "A taxa está isenta e não permite gerar um novo boleto."
+            )
+        if fee_requirement.payment_instruments.filter(
+            state=PaymentInstrument.State.REQUIRES_REVIEW
+        ).exists():
+            raise BankSlipDomainError(
+                "Há pagamento em revisão para esta taxa; nova cobrança está "
+                "bloqueada até a conclusão da revisão."
+            )
         if fee_requirement.is_paid:
             raise BankSlipDomainError(
                 "A taxa já foi paga e não permite gerar um novo boleto."
@@ -159,7 +174,7 @@ class BankSlipPaymentService:
         if status == "P":
             self._confirm_paid(slip)
         elif status == "V":
-            if instrument.state != PaymentInstrument.State.PAID:
+            if instrument.state not in PaymentInstrument.SETTLED_STATES:
                 self._mark_requires_review(slip)
         elif status == "C":
             self._mark_canceled(slip)
@@ -169,31 +184,51 @@ class BankSlipPaymentService:
 
     def _confirm_paid(self, slip: BankSlipPaymentInstrument) -> None:
         instrument = slip.payment_instrument
-        if instrument.state == PaymentInstrument.State.PAID:
+        if instrument.state in PaymentInstrument.SETTLED_STATES:
             return
         fee = instrument.fee_requirement
         application = fee.application
         now = timezone.now()
+        received = slip.document_amount or instrument.amount
         with transaction.atomic():
-            instrument.state = PaymentInstrument.State.PAID
-            instrument.paid_at = now
-            instrument.active_unique_fee_token = None
-            instrument.save(
-                update_fields=[
-                    "state",
-                    "paid_at",
-                    "active_unique_fee_token",
-                    "updated_at",
-                ]
+            # Classificação uniforme (INV-003/RGN-005): boleto tardio, de taxa
+            # cancelada ou duplicado vai para revisão com devolução obrigatória.
+            classification = self.orchestration.classify_settlement(
+                fee, instrument, received
             )
             slip.bank_status = BankSlipPaymentInstrument.BankStatus.PAID
-            slip.paid_amount = slip.document_amount or instrument.amount
+            slip.paid_amount = received
             slip.payment_date = now.date()
             slip.save(
                 update_fields=[
                     "bank_status",
                     "paid_amount",
                     "payment_date",
+                    "updated_at",
+                ]
+            )
+            if classification.requires_review:
+                record_application_event(
+                    application=application,
+                    event_code="bank_slip.requires_review",
+                    description=classification.reason,
+                    metadata={
+                        "bank_slip_reference": slip.bank_slip_reference,
+                        "reason_code": classification.reason_code,
+                        "requires_refund": True,
+                    },
+                )
+                return
+            instrument.state = PaymentInstrument.State.PAID
+            instrument.paid_at = now
+            instrument.active_unique_fee_token = None
+            instrument.requires_refund = False
+            instrument.save(
+                update_fields=[
+                    "state",
+                    "paid_at",
+                    "active_unique_fee_token",
+                    "requires_refund",
                     "updated_at",
                 ]
             )
@@ -224,8 +259,14 @@ class BankSlipPaymentService:
         with transaction.atomic():
             instrument.state = PaymentInstrument.State.REQUIRES_REVIEW
             instrument.active_unique_fee_token = None
+            instrument.requires_refund = True
             instrument.save(
-                update_fields=["state", "active_unique_fee_token", "updated_at"]
+                update_fields=[
+                    "state",
+                    "active_unique_fee_token",
+                    "requires_refund",
+                    "updated_at",
+                ]
             )
             slip.bank_status = BankSlipPaymentInstrument.BankStatus.VERIFY
             slip.save(update_fields=["bank_status", "updated_at"])

@@ -1,4 +1,5 @@
 import contextlib
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
@@ -324,10 +325,32 @@ class FeeCalculationService:
         )
 
 
-class PaymentOrchestrationService:
-    """Orquestra a criação de instrumentos de pagamento.
+@dataclass(frozen=True)
+class SettlementClassification:
+    """Resultado da classificação uniforme de um recebimento (INV-003/RGN-005)."""
 
-    Garante a regra de ouro: apenas UM instrumento ativo por taxa.
+    requires_review: bool
+    reason_code: str | None
+    reason: str | None
+    fee: FeeRequirement
+    instrument: PaymentInstrument
+
+
+_SETTLEMENT_REVIEW_REASONS: dict[str, str] = {
+    "fee_canceled": "Pagamento recebido para uma taxa cancelada — avaliar devolução.",
+    "fee_waived": "Pagamento recebido para uma taxa isenta — avaliar devolução.",
+    "application_deleted": "Pagamento recebido após exclusão da inscrição — avaliar devolução.",
+    "application_closed": "Pagamento tardio em inscrição encerrada — avaliar devolução.",
+    "duplicate": "A taxa já possuía instrumento quitado — pagamento em duplicidade exige devolução.",
+    "amount_mismatch": "Valor recebido diverge do valor da taxa — avaliar devolução.",
+}
+
+
+class PaymentOrchestrationService:
+    """Orquestra a criação e a classificação de instrumentos de pagamento.
+
+    Garante a regra de ouro: apenas UM instrumento ativo por taxa e, agora,
+    apenas UM instrumento quitado por taxa (INV-003).
     """
 
     def create_payment_instrument(
@@ -345,18 +368,50 @@ class PaymentOrchestrationService:
             ).first()
             if existing is not None:
                 return existing
-        if fee_requirement.is_paid:
-            raise PaymentDomainError(
-                "A taxa já foi paga e não pode ter novos instrumentos de pagamento."
-            )  # TS-PAY-006
         method_enum = PaymentInstrument.Method(method)
         with transaction.atomic():
+            # O lock da taxa serializa a criação com a classificação de
+            # recebimentos concorrentes (Pix, boleto e manual).
+            locked_fee = FeeRequirement.objects.select_for_update().get(
+                pk=fee_requirement.pk
+            )
+            locked_instruments = list(
+                locked_fee.payment_instruments.select_for_update().order_by("pk")
+            )
+            if locked_fee.is_canceled:
+                raise PaymentDomainError(
+                    "A taxa está cancelada e não pode receber nova cobrança."
+                )
+            if locked_fee.is_waived:
+                raise PaymentDomainError(
+                    "A taxa está isenta e não pode receber nova cobrança."
+                )
+            if any(
+                item.state == PaymentInstrument.State.REQUIRES_REVIEW
+                for item in locked_instruments
+            ):
+                raise PaymentDomainError(
+                    "Há pagamento em revisão para esta taxa; nova cobrança está "
+                    "bloqueada até a conclusão da revisão."
+                )
+            if any(
+                item.state in PaymentInstrument.SETTLED_STATES
+                for item in locked_instruments
+            ):
+                raise PaymentDomainError(
+                    "A taxa já foi paga e não pode ter novos instrumentos de pagamento."
+                )  # TS-PAY-006
             # Libera o token de instrumentos não pagos não ativos (TS-PAY-007).
-            self._release_stale_tokens(fee_requirement)
-            active = fee_requirement.payment_instruments.filter(
-                state=PaymentInstrument.State.ACTIVE
-            ).first()
-            token = active.active_unique_fee_token if active else fee_requirement.pk
+            self._release_stale_tokens(locked_instruments)
+            active = next(
+                (
+                    item
+                    for item in locked_instruments
+                    if item.state == PaymentInstrument.State.ACTIVE
+                ),
+                None,
+            )
+            token = active.active_unique_fee_token if active else locked_fee.pk
             if active is not None:
                 # Libera o token antes de criar o novo instrumento (TS-PAY-003/004).
                 active.active_unique_fee_token = None
@@ -365,7 +420,7 @@ class PaymentOrchestrationService:
                 fee_requirement=fee_requirement,
                 method=method_enum.value,
                 state=PaymentInstrument.State.ACTIVE,
-                amount=fee_requirement.amount,
+                amount=locked_fee.amount,
                 created_by=created_by,
                 active_unique_fee_token=token,
                 idempotency_key=idempotency_key,
@@ -388,24 +443,163 @@ class PaymentOrchestrationService:
         )
         return instrument
 
-    def _release_stale_tokens(self, fee_requirement: FeeRequirement) -> None:
-        stale_states = [
+    def classify_settlement(
+        self,
+        fee: FeeRequirement,
+        instrument: PaymentInstrument,
+        received_amount: Decimal,
+    ) -> SettlementClassification:
+        """Classifica um recebimento confirmado de forma uniforme.
+
+        Executa dentro de ``transaction.atomic()`` com lock da taxa e de todos
+        os instrumentos existentes. Quando o recebimento é tardio, de taxa
+        cancelada ou em duplicidade, o instrumento é isolado em
+        ``requires_review`` com ``requires_refund=True``; o chamador nunca deve
+        gravá-lo como quitado nesse caso.
+        """
+        received = Decimal(str(received_amount))
+        with transaction.atomic():
+            locked_fee = FeeRequirement.objects.select_for_update().get(pk=fee.pk)
+            locked_instruments = list(
+                locked_fee.payment_instruments.select_for_update().order_by("pk")
+            )
+            locked_instrument = next(
+                (item for item in locked_instruments if item.pk == instrument.pk),
+                None,
+            )
+            if locked_instrument is None:
+                raise PaymentDomainError(
+                    "O instrumento não pertence à taxa informada."
+                )
+            application = ServiceApplication.objects.get(
+                pk=locked_fee.application_id
+            )
+            settled_others = [
+                item
+                for item in locked_instruments
+                if item.pk != locked_instrument.pk
+                and item.state in PaymentInstrument.SETTLED_STATES
+            ]
+            reason_code = self._settlement_review_reason(
+                locked_fee, application, settled_others, received
+            )
+            if reason_code is None:
+                locked_instrument.requires_refund = False
+                return SettlementClassification(
+                    requires_review=False,
+                    reason_code=None,
+                    reason=None,
+                    fee=locked_fee,
+                    instrument=locked_instrument,
+                )
+            reason = _SETTLEMENT_REVIEW_REASONS[reason_code]
+            locked_instrument.state = PaymentInstrument.State.REQUIRES_REVIEW
+            locked_instrument.active_unique_fee_token = None
+            locked_instrument.requires_refund = True
+            locked_instrument.paid_at = timezone.now()
+            locked_instrument.save(
+                update_fields=[
+                    "state",
+                    "active_unique_fee_token",
+                    "requires_refund",
+                    "paid_at",
+                    "updated_at",
+                ]
+            )
+            record_application_event(
+                application=application,
+                event_code="payment.requires_review",
+                description=reason,
+                metadata={
+                    "reason_code": reason_code,
+                    "instrument_id": locked_instrument.pk,
+                    "fee_requirement_id": locked_fee.pk,
+                    "received_amount": str(received),
+                    "requires_refund": True,
+                },
+            )
+            # Mantém a instância do chamador coerente com o estado persistido.
+            instrument.state = locked_instrument.state
+            instrument.active_unique_fee_token = None
+            instrument.requires_refund = True
+            instrument.paid_at = locked_instrument.paid_at
+            return SettlementClassification(
+                requires_review=True,
+                reason_code=reason_code,
+                reason=reason,
+                fee=locked_fee,
+                instrument=locked_instrument,
+            )
+
+    @staticmethod
+    def _settlement_review_reason(
+        fee: FeeRequirement,
+        application: ServiceApplication,
+        settled_others: list[PaymentInstrument],
+        received: Decimal,
+    ) -> str | None:
+        if fee.is_canceled:
+            return "fee_canceled"
+        if fee.is_waived:
+            return "fee_waived"
+        if application.soft_deleted_at is not None:
+            return "application_deleted"
+        if application.lifecycle_status in (
+            ServiceApplication.LifecycleStatus.CANCELED,
+            ServiceApplication.LifecycleStatus.NOT_APPROVED,
+        ):
+            return "application_closed"
+        if settled_others:
+            return "duplicate"
+        if received != Decimal(fee.amount):
+            return "amount_mismatch"
+        return None
+
+    @staticmethod
+    def _release_stale_tokens(instruments: list[PaymentInstrument]) -> None:
+        stale_states = (
             PaymentInstrument.State.EXPIRED,
             PaymentInstrument.State.CANCELED,
             PaymentInstrument.State.SUPERSEDED,
             PaymentInstrument.State.FAILED,
             PaymentInstrument.State.REQUIRES_REVIEW,
-        ]
-        stale = fee_requirement.payment_instruments.filter(
-            state__in=stale_states, active_unique_fee_token__isnull=False
         )
-        for item in stale:
-            item.active_unique_fee_token = None
-            item.save(update_fields=["active_unique_fee_token", "updated_at"])
+        for item in instruments:
+            if (
+                item.state in stale_states
+                and item.active_unique_fee_token is not None
+            ):
+                item.active_unique_fee_token = None
+                item.save(update_fields=["active_unique_fee_token", "updated_at"])
 
 
 class ManualPaymentService:
     """Confirmação administrativa de pagamento manual."""
+
+    def __init__(
+        self, orchestration: PaymentOrchestrationService | None = None
+    ) -> None:
+        self.orchestration = orchestration or PaymentOrchestrationService()
+
+    def _record_manual_confirmation(
+        self,
+        *,
+        instrument: PaymentInstrument,
+        confirmed_by: Any,
+        received: Decimal,
+        note: str | None,
+        now: Any,
+    ) -> ManualPaymentConfirmation:
+        confirmation, _created = ManualPaymentConfirmation.objects.update_or_create(
+            payment_instrument=instrument,
+            defaults={
+                "confirmed_by": confirmed_by,
+                "confirmed_at": now,
+                "received_amount": received,
+                "note": note,
+            },
+        )
+        return confirmation
 
     def confirm_manual_payment(
         self,
@@ -415,22 +609,10 @@ class ManualPaymentService:
         note: str | None = None,
         received_amount: Decimal | None = None,
     ) -> ManualPaymentConfirmation:
-        if instrument.state in (
-            PaymentInstrument.State.PAID,
-            PaymentInstrument.State.MANUAL_CONFIRMED,
-        ):
+        if instrument.state in PaymentInstrument.SETTLED_STATES:
             raise PaymentDomainError(
                 "O instrumento já consta como pago e não pode ser confirmado novamente."
             )  # TS-MAN-004
-        if instrument.state not in (
-            PaymentInstrument.State.CREATED,
-            PaymentInstrument.State.ACTIVE,
-            PaymentInstrument.State.REQUIRES_REVIEW,
-            PaymentInstrument.State.FAILED,
-        ):
-            raise PaymentDomainError(
-                "O instrumento não pode ser confirmado manualmente no estado atual."
-            )
         fee = instrument.fee_requirement
         application = fee.application
         now = timezone.now()
@@ -439,15 +621,10 @@ class ManualPaymentService:
             if received_amount is None
             else Decimal(received_amount)
         )
-        if received != Decimal(instrument.amount):
-            if received < Decimal(instrument.amount):
-                raise PaymentDomainError(
-                    "O valor recebido é menor que o total da taxa; confirmação "
-                    "parcial não é permitida."
-                )
+        if received < Decimal(instrument.amount):
             raise PaymentDomainError(
-                "O valor recebido excede o total da taxa. Registre o excedente e "
-                "execute o reembolso integral (RN-028)."
+                "O valor recebido é menor que o total da taxa; confirmação "
+                "parcial não é permitida."
             )
         # Paridade com o Laravel (ApplicationController@confirmManualPayment):
         # a secretaria só pode confirmar o depósito de um boleto já vencido
@@ -461,6 +638,23 @@ class ManualPaymentService:
         if slip is not None and slip.due_date is not None and slip.due_date > timezone.localdate():
             raise PaymentDomainError("Este boleto ainda não está vencido")
         with transaction.atomic():
+            # Classificação uniforme: taxa cancelada, pagamento tardio ou
+            # duplicidade (inclusive valor acima da taxa) vai para revisão com
+            # devolução obrigatória, sem gravar quitação.
+            classification = self.orchestration.classify_settlement(
+                fee, instrument, received
+            )
+            if classification.requires_review:
+                confirmation = self._record_manual_confirmation(
+                    instrument=instrument,
+                    confirmed_by=confirmed_by,
+                    received=received,
+                    note=note,
+                    now=now,
+                )
+                refresh_payment_state(application)
+                application.save(update_fields=["payment_state", "updated_at"])
+                return confirmation
             # Paridade com o legado: ao confirmar pagamento manual, boleto/Pix
             # ativo na mesma taxa deve ser baixado no gateway para evitar
             # pagamento em duplicidade (Gap C). Inclui boletos SUPERSEDED, pois
@@ -476,21 +670,23 @@ class ManualPaymentService:
                 ],
             ).exclude(pk=instrument.pk):
                 cancel_external_charge(slip_instrument)
-            confirmation = ManualPaymentConfirmation.objects.create(
-                payment_instrument=instrument,
+            confirmation = self._record_manual_confirmation(
+                instrument=instrument,
                 confirmed_by=confirmed_by,
-                confirmed_at=now,
-                received_amount=received,
+                received=received,
                 note=note,
+                now=now,
             )
             instrument.state = PaymentInstrument.State.MANUAL_CONFIRMED
             instrument.paid_at = now
             instrument.active_unique_fee_token = None
+            instrument.requires_refund = False
             instrument.save(
                 update_fields=[
                     "state",
                     "paid_at",
                     "active_unique_fee_token",
+                    "requires_refund",
                     "updated_at",
                 ]
             )

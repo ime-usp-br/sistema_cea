@@ -192,6 +192,12 @@ class ManualPaymentConfirmationView(RoleRequiredMixin, View):
                 {"instrument": instrument, "form": form},
                 status=400,
             )
+        if instrument.state == PaymentInstrument.State.REQUIRES_REVIEW:
+            messages.warning(
+                request,
+                "Pagamento recebido foi classificado em revisão; a devolução é "
+                "obrigatória e novas cobranças da taxa estão bloqueadas.",
+            )
         return redirect("payments:manual_confirmation", instrument_id=instrument.pk)
 
 

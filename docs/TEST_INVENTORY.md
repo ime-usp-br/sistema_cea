@@ -122,6 +122,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-BSL-019 | `apps/bank_slips/tests.py` | `test_obter_detalhe_retorna_pares_chave_valor` |
 | TST-BSL-020 | `apps/bank_slips/tests.py` | `test_fake_gateway_cobre_emissao_status_pdf_cancelamento_e_detalhe` |
 | TST-BSL-021 | `apps/bank_slips/tests.py` | `test_gateway_real_e_padrao_sem_modo_simulado` |
+| TST-BSL-022 | `apps/bank_slips/tests.py` | `test_TST_BSL_022_boleto_tardio_vai_para_revisao` |
 | TST-DB-001 | `apps/base/test_settings_db.py` | `test_TST_DB_001_prod_sem_banco_nao_cai_em_sqlite` |
 | TST-DB-002 | `apps/base/test_settings_db.py` | `test_TST_DB_002_prod_com_postgres_falha_no_boot` |
 | TST-DB-003 | `apps/base/test_settings_db.py` | `test_TST_DB_003_homolog_com_postgres_falha_no_boot` |
@@ -180,6 +181,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-IMP-018 | `apps/imports/tests.py` | `test_view_claim_approve_manual` |
 | TST-IMP-019 | `apps/imports/tests.py` | `test_view_claim_queue_exibe_somente_pendentes` |
 | TST-IMP-020 | `apps/imports/tests.py` | `test_view_claim_request_exige_protocolo_de_nove_digitos` |
+| TST-IMP-021 | `apps/imports/tests.py` | `test_TST_IMP_021_legado_requires_review_preserva_devolucao` |
 | TST-MEET-001 | `apps/meetings/test_screenings.py` | `test_TST_MEET_001_TRIAGENS_filtra_por_semestre_atual_por_default` |
 | TST-MEET-002 | `apps/meetings/test_screenings.py` | `test_TST_MEET_002_REUNIOES_nao_tem_coluna_taxa_projeto` |
 | TST-MEET-003 | `apps/meetings/test_screenings.py` | `test_TST_MEET_003_TRIAGENS_exibe_taxa_projeto_para_secretaria` |
@@ -248,6 +250,8 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PAY-113 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_113_migracao_rejeita_isencao_sem_registro` |
 | TST-PAY-114 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_114_migracao_aceita_dados_consistentes` |
 | TST-PAY-115 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_115_isencao_aborta_em_confirmacao_concorrente` |
+| TST-PAY-CONC-001 | `apps/payments/test_ctn_settlement.py` | `test_TST_PAY_CONC_001_dois_pagamentos_simultaneos_preservam_paid_amount` |
+| TST-PAY-CONC-002 | `apps/payments/test_ctn_settlement.py` | `test_TST_PAY_CONC_002_quitado_sem_lock_e_rejeitado_pelo_banco` |
 | TST-PIX-001 | `apps/pix/tests.py` | `test_webhook_endpoint_confirma_pagamento` |
 | TST-PIX-002 | `apps/pix/tests.py` | `test_webhook_endpoint_token_invalido_rejeitado` |
 | TST-PIX-003 | `apps/pix/tests.py` | `test_owner_pode_ver_a_pagina` |
@@ -265,6 +269,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PIX-015 | `apps/pix/tests.py` | `test_gateway_real_e_padrao_sem_modo_simulado` |
 | TST-PIX-016 | `apps/pix/tests.py` | `test_webhook_recusa_ip_fora_da_allowlist` |
 | TST-PIX-017 | `apps/pix/tests.py` | `test_webhook_aceita_ip_da_allowlist` |
+| TST-PIX-018 | `apps/pix/tests.py` | `test_TST_PIX_018_segundo_pix_quitado_vai_para_revisao` |
 | TST-REP-001 | `apps/reports/tests.py` | `test_views_requerem_permissao_secretaria` |
 | TST-REP-002 | `apps/reports/tests.py` | `test_views_disponiveis_para_secretaria_e_admin` |
 | TST-REP-017 | `apps/reports/tests.py` | `test_relatorio_financeiro_sem_regressao_n_mais_1` |
@@ -274,6 +279,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-SEC-104 | `apps/users/test_security_hardening.py` | `test_TST_SEC_104_docente_nao_baixa_comprovante` |
 | TST-SEC-105 | `apps/users/test_security_hardening.py` | `test_TST_SEC_105_reembolso_exige_post_com_csrf` |
 | TST-SEC-106 | `apps/users/test_security_hardening.py` | `test_TST_SEC_106_comandos_dev_bloqueados_em_prod` |
+| TST-SET-002 | `apps/payments/test_ctn_settlement.py` | `test_TST_SET_002_pagamento_manual_acima_do_valor_vai_para_revisao` |
 | TST-TERM-001 | `apps/terms/test_current.py` | `test_TST_TERM_001_CURRENT_ordena_por_ano_desc_segundo_dentro_do_ano` |
 | TST-TERM-002 | `apps/terms/test_current.py` | `test_TST_TERM_002_CURRENT_regressao_first_nao_eh_atual_quando_segundo_existe` |
 | TST-TERM-003 | `apps/terms/test_current.py` | `test_TST_TERM_003_RESOLVE_lhe_term_e_semester_id` |

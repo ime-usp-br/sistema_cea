@@ -98,6 +98,21 @@ class PixPaymentService:
         created_by: Any = None,
     ) -> PixPaymentInstrument:
         """Gera (ou reutiliza) um Pix ativo para uma taxa (TS-PIX-001/002)."""
+        if fee_requirement.is_canceled:
+            raise PixPaymentDomainError(
+                "A taxa está cancelada e não permite gerar um novo Pix."
+            )
+        if fee_requirement.is_waived:
+            raise PixPaymentDomainError(
+                "A taxa está isenta e não permite gerar um novo Pix."
+            )
+        if fee_requirement.payment_instruments.filter(
+            state=PaymentInstrument.State.REQUIRES_REVIEW
+        ).exists():
+            raise PixPaymentDomainError(
+                "Há pagamento em revisão para esta taxa; nova cobrança está "
+                "bloqueada até a conclusão da revisão."
+            )
         if fee_requirement.is_paid:
             raise PixPaymentDomainError(
                 "A taxa já foi paga e não permite gerar um novo Pix."
@@ -235,7 +250,10 @@ class PixPaymentService:
             return event  # TS-PIX-008
 
         status = str(raw_payload.get("status", "")).lower()
-        if pix.payment_instrument.state == PaymentInstrument.State.PAID:
+        if pix.payment_instrument.state in (
+            *PaymentInstrument.SETTLED_STATES,
+            PaymentInstrument.State.REQUIRES_REVIEW,
+        ):
             event.processed = True
             event.save(update_fields=["processed"])
             return event  # TS-PIX-006 (idempotência)
@@ -264,60 +282,47 @@ class PixPaymentService:
         fee = instrument.fee_requirement
         application = fee.application
         now = timezone.now()
-        late_statuses = {
-            ServiceApplication.LifecycleStatus.CANCELED,
-            ServiceApplication.LifecycleStatus.NOT_APPROVED,
-        }
-        if (
-            application.soft_deleted_at is not None
-            or application.lifecycle_status in late_statuses
-        ):
-            with transaction.atomic():
-                instrument.state = PaymentInstrument.State.REQUIRES_REVIEW
-                instrument.active_unique_fee_token = None
-                instrument.paid_at = now
-                instrument.save(
-                    update_fields=[
-                        "state",
-                        "active_unique_fee_token",
-                        "paid_at",
-                        "updated_at",
-                    ]
-                )
-                pix.paid_at = now
-                pix.external_status = "pago"
-                pix.save(update_fields=["paid_at", "external_status", "updated_at"])
-                event.processed = True
-                event.error_message = (
-                    "Pagamento tardio em inscrição cancelada/excluída — avaliar devolução."
-                )
-                event.save(update_fields=["processed", "error_message"])
-                record_application_event(
-                    application=application,
-                    event_code="payment.late_in_canceled_or_deleted",
-                    description=event.error_message,
-                    metadata={
-                        "pix_reference": pix.pix_reference,
-                        "amount": str(amount),
-                        "paid_at": now.isoformat(),
-                    },
-                )
-            return
         with transaction.atomic():
+            # Classificação uniforme (INV-003/RGN-005): taxa cancelada,
+            # inscrição encerrada/excluída ou duplicidade vai para revisão.
+            classification = self.orchestration.classify_settlement(
+                fee, instrument, amount
+            )
+            pix.paid_at = now
+            pix.external_status = "pago"
+            pix.save(update_fields=["paid_at", "external_status", "updated_at"])
+            if classification.requires_review:
+                event.processed = True
+                event.error_message = classification.reason
+                event.save(update_fields=["processed", "error_message"])
+                if classification.reason_code in (
+                    "application_closed",
+                    "application_deleted",
+                ):
+                    record_application_event(
+                        application=application,
+                        event_code="payment.late_in_canceled_or_deleted",
+                        description=classification.reason,
+                        metadata={
+                            "pix_reference": pix.pix_reference,
+                            "amount": str(amount),
+                            "paid_at": now.isoformat(),
+                        },
+                    )
+                return
             instrument.state = PaymentInstrument.State.PAID
             instrument.paid_at = now
             instrument.active_unique_fee_token = None
+            instrument.requires_refund = False
             instrument.save(
                 update_fields=[
                     "state",
                     "paid_at",
                     "active_unique_fee_token",
+                    "requires_refund",
                     "updated_at",
                 ]
             )
-            pix.paid_at = now
-            pix.external_status = "pago"
-            pix.save(update_fields=["paid_at", "external_status", "updated_at"])
             refresh_payment_state(application)
             advance_lifecycle_after_application_fee(application)
             application.save(
@@ -356,8 +361,14 @@ class PixPaymentService:
         with transaction.atomic():
             instrument.state = PaymentInstrument.State.REQUIRES_REVIEW
             instrument.active_unique_fee_token = None
+            instrument.requires_refund = True
             instrument.save(
-                update_fields=["state", "active_unique_fee_token", "updated_at"]
+                update_fields=[
+                    "state",
+                    "active_unique_fee_token",
+                    "requires_refund",
+                    "updated_at",
+                ]
             )
             pix.external_status = "requires_review"
             pix.save(update_fields=["external_status", "updated_at"])
@@ -380,7 +391,11 @@ class PixPaymentService:
         # docs/PIX.md: consultar devolve "Concluído"; o webhook usa "Pago".
         # Aceitamos as duas grafias para não depender da variação do gateway.
         if status in {"pago", "concluído", "concluido"} and (
-            pix.payment_instrument.state != PaymentInstrument.State.PAID
+            pix.payment_instrument.state
+            not in (
+                *PaymentInstrument.SETTLED_STATES,
+                PaymentInstrument.State.REQUIRES_REVIEW,
+            )
         ):
             amount = parse_ptbr_amount(data.get("valor"))
             event = PixWebhookEvent.objects.create(
@@ -402,7 +417,10 @@ class PixPaymentService:
             raise PixPaymentDomainError(
                 "Simulação de pagamento só é permitida em desenvolvimento."
             )
-        if pix.payment_instrument.state == PaymentInstrument.State.PAID:
+        if pix.payment_instrument.state in (
+            *PaymentInstrument.SETTLED_STATES,
+            PaymentInstrument.State.REQUIRES_REVIEW,
+        ):
             return
         event = PixWebhookEvent.objects.create(
             pix_reference=pix.pix_reference,
@@ -465,7 +483,10 @@ class PixPaymentService:
                 .filter(pix_reference=ref)
                 .first()
             )
-            if pix is None or pix.payment_instrument.state == PaymentInstrument.State.PAID:
+            if pix is None or pix.payment_instrument.state in (
+                *PaymentInstrument.SETTLED_STATES,
+                PaymentInstrument.State.REQUIRES_REVIEW,
+            ):
                 continue
             amount = parse_ptbr_amount(item.get("valor"))
             event = PixWebhookEvent.objects.create(

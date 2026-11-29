@@ -201,8 +201,21 @@ class ReportService:
     def _select_instrument(
         self, instruments: list[PaymentInstrument]
     ) -> tuple[PaymentInstrument | None, list[PaymentInstrument]]:
-        """Prioriza o instrumento quitado; em duplicidade, o mais recente."""
-        paid = [item for item in instruments if item.state in PAID_STATES]
+        """Prioriza o instrumento quitado; em duplicidade, o mais recente.
+
+        Recebimentos isolados em ``requires_review`` com devolução obrigatória
+        também representam dinheiro recebido: entram na contagem de duplicidade
+        e no total recebido (INV-003/RGN-005).
+        """
+        paid = [
+            item
+            for item in instruments
+            if item.state in PAID_STATES
+            or (
+                item.state == PaymentInstrument.State.REQUIRES_REVIEW
+                and item.requires_refund
+            )
+        ]
         if paid:
             paid.sort(key=self._paid_sort_key, reverse=True)
             return paid[0], paid
