@@ -1,0 +1,62 @@
+{% extends "base/base.html" %}
+
+{% block title %}Logs de leitura{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+    {% include "base/_breadcrumbs.html" with current_page="Logs de leitura" %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Logs de leitura docente</h1>
+        <p class="page-subtitle">
+            Trilha somente leitura do monitoramento de acesso (RGN-002). Nomes e
+            e-mails não são exibidos.
+        </p>
+    </div>
+</div>
+
+{% include "base/_pagination.html" with page_obj=page_obj %}
+
+{% if logs %}
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Logs de leitura docente">
+        <table class="table">
+            <caption class="visually-hidden">Logs de leitura docente</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Ator (ID)</th>
+                    <th scope="col">Tipo de objeto</th>
+                    <th scope="col">Objeto</th>
+                    <th scope="col">Caminho</th>
+                    <th scope="col">Data</th>
+                    <th scope="col">Origem</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                    <tr>
+                        <td>{{ log.actor_id }}</td>
+                        <td>{{ log.object_type }}</td>
+                        <td>{{ log.object_id }}</td>
+                        <td>{{ log.path }}</td>
+                        <td>{{ log.created_at|date:"d/m/Y H:i" }}</td>
+                        <td>
+                            {% if log.anonymized_at %}
+                                Anonimizada
+                            {% else %}
+                                Pseudonimizada
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% else %}
+    <div class="empty-state">
+        <p>Não há registros de leitura.</p>
+    </div>
+{% endif %}
+{% endblock %}

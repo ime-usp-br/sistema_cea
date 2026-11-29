@@ -110,6 +110,12 @@
             registradas em log de auditoria com usuário, data, formato, filtro e volume,
             e células são sanitizadas contra injeção de fórmulas.
         </p>
+        <p>
+            A leitura de inscrições, filas e PDFs por docentes é registrada em trilha de
+            auditoria com ator, objeto, data e origem pseudonimizada (hash de IP e
+            user-agent). Esses registros são mantidos por até 180 dias — entre 90 e 365
+            dias — e as origens pseudonimizadas são anonimizadas após 30 dias.
+        </p>
     </div>
 </div>
 {% endblock %}

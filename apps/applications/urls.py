@@ -12,6 +12,7 @@ from .views import (
     ApplicationRestoreView,
     CandidateDashboardView,
     CreateApplicationView,
+    DataAccessLogListView,
     EventListView,
     FinalDecisionListView,
     FinalDecisionView,
@@ -31,6 +32,11 @@ urlpatterns = [
         name="restore",
     ),
     path("inscricoes/historico/", EventListView.as_view(), name="event_list"),
+    path(
+        "inscricoes/logs-leitura/",
+        DataAccessLogListView.as_view(),
+        name="read_log_list",
+    ),
     path(
         "parecer/",
         FinalDecisionListView.as_view(),

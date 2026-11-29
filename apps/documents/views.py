@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import FileResponse, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404
 
+from applications.access_log import record_read_access
 from applications.models import ServiceApplication
 from meetings.models import ProjectScreening
 from payments.models import PaymentInstrument
@@ -55,6 +56,13 @@ def application_full_pdf(request: HttpRequest, protocol: str) -> HttpResponse:
     user = request.user
     if not _can_full_pdf(user):
         return HttpResponse(status=403)
+    record_read_access(
+        actor=user,
+        request=request,
+        object_type="service_application_pdf",
+        object_id=application.pk,
+        path=request.path,
+    )
     # Docente vê a ficha completa sem CPF, dados bancários, recibo ou taxas.
     can_view_financial = bool(
         getattr(user, "is_superuser", False)
@@ -78,6 +86,13 @@ def application_firstpage_pdf(request: HttpRequest, protocol: str) -> HttpRespon
     user = request.user
     if not _can_firstpage_pdf(user):
         return HttpResponse(status=403)
+    record_read_access(
+        actor=user,
+        request=request,
+        object_type="service_application_pdf",
+        object_id=application.pk,
+        path=request.path,
+    )
     can_view_financial = bool(
         user.is_superuser
         or (
@@ -112,6 +127,13 @@ def application_attachment_download(
     application = attachment.application
     if not _can_access_owner_or_staff(application, user):
         return HttpResponse(status=403)
+    record_read_access(
+        actor=user,
+        request=request,
+        object_type="application_attachment",
+        object_id=attachment.pk,
+        path=request.path,
+    )
     asset = attachment.file_asset
     try:
         handle = default_storage.open(asset.storage_key, "rb")
