@@ -7,11 +7,13 @@ from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from applications.models import ServiceApplication
 from applications.services import ApplicationSubmissionService
 from audits.services import DatasetAuditService
 from bank_slips.models import BankSlipPaymentInstrument
+from files.models import FileAsset
 from payments.models import PaymentInstrument, RefundRequest
 from reports.models import FinancialExportAuditLog
 from reports.services import ReportService
@@ -396,11 +398,24 @@ class ReportScenarioTests(TestCase):
     def test_TS_REP_015_relatorio_exibe_devolucao_e_saldo_liquido(self):
         app = self.create_project()
         self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
+        receipt = FileAsset.objects.create(
+            original_filename="comprovante.pdf",
+            storage_key=f"payment_receipt/{app.pk}/comprovante.pdf",
+            purpose=FileAsset.Purpose.PAYMENT_RECEIPT,
+            application=app,
+            uploaded_by=self.secretariat,
+        )
+        executed_at = timezone.now()
         RefundRequest.objects.create(
             application=app,
             status=RefundRequest.Status.EXECUTED,
             amount=Decimal("30.00"),
             reason="Desistência",
+            receipt_file_asset=receipt,
+            approved_by=self.secretariat,
+            approved_at=executed_at,
+            executed_by=self.secretariat,
+            executed_at=executed_at,
         )
         row = self.service.build_financial_report_data(term=self.term)[0]
         self.assertEqual(row["refund_status"], "Executado")

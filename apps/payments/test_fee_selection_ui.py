@@ -282,6 +282,11 @@ class FeeSelectionUITests(TestCase):
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
         )
         self._pay_fee(application, app_fee)
+        application.refresh_from_db()
+        application.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.NOT_APPROVED
+        )
+        application.save(update_fields=["lifecycle_status", "updated_at"])
         response = self.client.post(
             reverse("payments:refund_create", args=[application.protocol]),
             {"amount": "80.00", "reason": "Desistência."},

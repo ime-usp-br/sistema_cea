@@ -1,14 +1,21 @@
 import contextlib
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from typing import Any
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 
 from applications.events import record_application_event
 from applications.models import ServiceApplication
+from files.models import FileAsset
+from files.services import (
+    create_temporary_file_asset,
+    delete_temp_upload,
+    finalize_pending_file_asset,
+)
 
 from .models import (
     FeeRequirement,
@@ -724,6 +731,26 @@ class RefundRequestService:
         RefundRequest.Status.APPROVED,
         RefundRequest.Status.EXECUTED,
     )
+    ELIGIBLE_LIFECYCLE_STATUSES = (
+        ServiceApplication.LifecycleStatus.NOT_APPROVED,
+        ServiceApplication.LifecycleStatus.CANCELED,
+    )
+
+    def is_eligible(self, application: ServiceApplication) -> bool:
+        """Elegibilidade de RGN-004: não aprovado, cancelado ou excesso pago."""
+        if application.lifecycle_status in self.ELIGIBLE_LIFECYCLE_STATUSES:
+            return True
+        return application.fee_requirements.filter(
+            payment_instruments__requires_refund=True
+        ).exists()
+
+    def _assert_eligible(self, application: ServiceApplication) -> None:
+        if self.is_eligible(application):
+            return
+        raise PaymentDomainError(
+            "O reembolso só é permitido para inscrições não aprovadas, "
+            "canceladas ou com pagamento em excesso comprovado."
+        )
 
     def available_for_refund(self, application: ServiceApplication) -> Decimal:
         """Valor ainda reembolsável (pago menos reembolsos já solicitados)."""
@@ -747,34 +774,52 @@ class RefundRequestService:
         reason: str | None = None,
         payment_instrument: PaymentInstrument | None = None,
     ) -> RefundRequest:
-        available = self.available_for_refund(application)
-        if available <= 0:
-            raise PaymentDomainError(
-                "Não há valor pago disponível para reembolso nesta inscrição."
-            )
-        amount = Decimal(amount)
-        if amount != available:
-            raise PaymentDomainError(
-                "O reembolso deve ser integral: o valor disponível é "
-                f"R$ {available:.2f} e reembolsos parciais não são permitidos "
-                "(RN-028)."
-            )
         with transaction.atomic():
-            refund = RefundRequest.objects.create(
-                application=application,
-                payment_instrument=payment_instrument,
-                status=RefundRequest.Status.REQUESTED,
-                amount=amount,
-                reason=reason,
-                requested_by=requested_by,
+            locked_application = ServiceApplication.objects.select_for_update().get(
+                pk=application.pk
             )
+            self._assert_eligible(locked_application)
+            if RefundRequest.objects.filter(
+                application=locked_application,
+                status__in=RefundRequest.ACTIVE_STATES,
+            ).exists():
+                raise PaymentDomainError(
+                    "Já existe uma solicitação de reembolso ativa para esta inscrição."
+                )
+            available = self.available_for_refund(locked_application)
+            if available <= 0:
+                raise PaymentDomainError(
+                    "Não há valor pago disponível para reembolso nesta inscrição."
+                )
+            amount = Decimal(amount)
+            if amount != available:
+                raise PaymentDomainError(
+                    "O reembolso deve ser integral: o valor disponível é "
+                    f"R$ {available:.2f} e reembolsos parciais não são permitidos "
+                    "(RN-028)."
+                )
+            try:
+                with transaction.atomic():
+                    refund = RefundRequest.objects.create(
+                        application=locked_application,
+                        payment_instrument=payment_instrument,
+                        status=RefundRequest.Status.REQUESTED,
+                        amount=amount,
+                        reason=reason,
+                        requested_by=requested_by,
+                    )
+            except IntegrityError as exc:
+                raise PaymentDomainError(
+                    "Já existe uma solicitação de reembolso ativa para esta inscrição."
+                ) from exc
             record_application_event(
-                application=application,
+                application=locked_application,
                 event_code="refund.requested",
                 actor=requested_by,
                 description=f"Solicitação de reembolso de R$ {amount:.2f}.",
                 metadata={"refund_request_id": refund.pk, "amount": str(amount)},
             )
+        refund.refresh_from_db()
         return refund
 
     def approve(
@@ -784,16 +829,88 @@ class RefundRequestService:
         approved_by: Any,
         note: str | None = None,
     ) -> RefundRequest:
-        if refund_request.status != RefundRequest.Status.REQUESTED:
-            raise PaymentDomainError("Apenas reembolsos solicitados podem ser aprovados.")
         with transaction.atomic():
-            refund_request.status = RefundRequest.Status.APPROVED
-            refund_request.approved_by = approved_by
-            refund_request.approved_at = timezone.now()
-            refund_request.note = note or refund_request.note
-            refund_request.save(
-                update_fields=["status", "approved_by", "approved_at", "note", "updated_at"]
+            locked = RefundRequest.objects.select_for_update().get(
+                pk=refund_request.pk
             )
+            if locked.status != RefundRequest.Status.REQUESTED:
+                raise PaymentDomainError(
+                    "Apenas reembolsos solicitados podem ser aprovados."
+                )
+            locked.status = RefundRequest.Status.APPROVED
+            locked.approved_by = approved_by
+            locked.approved_at = timezone.now()
+            locked.note = note or locked.note
+            locked.save(
+                update_fields=[
+                    "status",
+                    "approved_by",
+                    "approved_at",
+                    "note",
+                    "updated_at",
+                ]
+            )
+            record_application_event(
+                application=locked.application,
+                event_code="refund.approved",
+                actor=approved_by,
+                description=f"Reembolso de R$ {locked.amount:.2f} aprovado.",
+                metadata={"refund_request_id": locked.pk, "amount": str(locked.amount)},
+            )
+        refund_request.refresh_from_db()
+        return refund_request
+
+    def deny(
+        self,
+        *,
+        refund_request: RefundRequest,
+        denied_by: Any,
+        reason: str,
+        note: str | None = None,
+    ) -> RefundRequest:
+        reason = (reason or "").strip()
+        if not reason:
+            raise PaymentDomainError(
+                "O fundamento da negativa de reembolso é obrigatório."
+            )
+        with transaction.atomic():
+            locked = RefundRequest.objects.select_for_update().get(
+                pk=refund_request.pk
+            )
+            if locked.status == RefundRequest.Status.DENIED:
+                refund_request.refresh_from_db()
+                return refund_request
+            if locked.status == RefundRequest.Status.EXECUTED:
+                raise PaymentDomainError(
+                    "Reembolsos já executados não podem ser negados."
+                )
+            locked.status = RefundRequest.Status.DENIED
+            locked.denial_reason = reason
+            locked.denied_by = denied_by
+            locked.denied_at = timezone.now()
+            locked.note = note or locked.note
+            locked.save(
+                update_fields=[
+                    "status",
+                    "denial_reason",
+                    "denied_by",
+                    "denied_at",
+                    "note",
+                    "updated_at",
+                ]
+            )
+            record_application_event(
+                application=locked.application,
+                event_code="refund.denied",
+                actor=denied_by,
+                description=f"Reembolso de R$ {locked.amount:.2f} negado: {reason}",
+                metadata={
+                    "refund_request_id": locked.pk,
+                    "amount": str(locked.amount),
+                    "denial_reason": reason,
+                },
+            )
+        refund_request.refresh_from_db()
         return refund_request
 
     def execute(
@@ -802,43 +919,129 @@ class RefundRequestService:
         refund_request: RefundRequest,
         executed_by: Any,
         note: str | None = None,
+        amount: Decimal | None = None,
+        receipt_file: Any | None = None,
+        receipt_file_asset: FileAsset | None = None,
     ) -> RefundRequest:
-        if refund_request.status != RefundRequest.Status.APPROVED:
-            raise PaymentDomainError("Apenas reembolsos aprovados podem ser executados.")
-        with transaction.atomic():
-            locked = (
-                RefundRequest.objects.select_for_update()
-                .select_related("application")
-                .get(pk=refund_request.pk)
-            )
-            if locked.status == RefundRequest.Status.EXECUTED:
-                return locked
-            if locked.status != RefundRequest.Status.APPROVED:
-                raise PaymentDomainError(
-                    "Apenas reembolsos aprovados podem ser executados."
+        temp_key: str | None = None
+        try:
+            with transaction.atomic():
+                # A inscrição é relida sob trava antes de qualquer decisão: a
+                # solicitação pode ter sido executada por outra conexão desde
+                # que o chamador carregou a instância.
+                application = ServiceApplication.objects.select_for_update().get(
+                    pk=refund_request.application_id
                 )
-            application = locked.application
-            total_paid = self._total_paid(application)
-            if Decimal(locked.amount) != Decimal(total_paid):
-                raise PaymentDomainError(
-                    "O reembolso deve ser integral (RN-028)."
+                locked = RefundRequest.objects.select_for_update().get(
+                    pk=refund_request.pk
                 )
-            locked.status = RefundRequest.Status.EXECUTED
-            locked.executed_by = executed_by
-            locked.executed_at = timezone.now()
-            locked.note = note or locked.note
-            locked.save(
-                update_fields=["status", "executed_by", "executed_at", "note", "updated_at"]
-            )
-            application.payment_state = ServiceApplication.PaymentState.REFUNDED
-            application.save(update_fields=["payment_state", "updated_at"])
-            record_application_event(
-                application=application,
-                event_code="refund.executed",
-                actor=executed_by,
-                description=f"Reembolso integral de R$ {locked.amount:.2f} executado.",
-                metadata={"refund_request_id": locked.pk, "amount": str(locked.amount)},
-            )
+                if locked.status == RefundRequest.Status.EXECUTED:
+                    refund_request.refresh_from_db()
+                    return refund_request
+                if locked.status != RefundRequest.Status.APPROVED:
+                    raise PaymentDomainError(
+                        "Apenas reembolsos aprovados podem ser executados."
+                    )
+                if amount is not None and Decimal(amount) != Decimal(locked.amount):
+                    raise PaymentDomainError(
+                        "O reembolso deve ser integral: devoluções parciais não "
+                        "são permitidas."
+                    )
+                executed_by_id = getattr(executed_by, "pk", None)
+                if locked.approved_by_id is None:
+                    raise PaymentDomainError(
+                        "A execução exige aprovação prévia registrada."
+                    )
+                if locked.approved_by_id == executed_by_id:
+                    raise PaymentDomainError(
+                        "A execução exige um segundo aprovador distinto do "
+                        "aprovador da solicitação."
+                    )
+                if (
+                    locked.requested_by_id is not None
+                    and locked.requested_by_id == executed_by_id
+                ):
+                    raise PaymentDomainError(
+                        "O solicitante do reembolso não pode executar a própria "
+                        "devolução."
+                    )
+                if receipt_file is None and receipt_file_asset is None:
+                    raise PaymentDomainError(
+                        "O comprovante de devolução é obrigatório para executar "
+                        "o reembolso."
+                    )
+                other = RefundRequest.objects.filter(
+                    application=application,
+                    status__in=self.ACTIVE_REFUND_STATUSES,
+                ).exclude(pk=locked.pk)
+                if other.exists():
+                    raise PaymentDomainError(
+                        "Há outra solicitação de reembolso ativa ou executada "
+                        "que consome o saldo desta inscrição."
+                    )
+                total_paid = self._total_paid(application)
+                if Decimal(locked.amount) != Decimal(total_paid):
+                    raise PaymentDomainError(
+                        "O reembolso deve ser integral (RN-028)."
+                    )
+                asset = receipt_file_asset
+                if (
+                    receipt_file is None
+                    and asset is not None
+                    and (
+                        asset.purpose != FileAsset.Purpose.PAYMENT_RECEIPT
+                        or asset.application_id != application.pk
+                    )
+                ):
+                    raise PaymentDomainError(
+                        "O comprovante informado não pertence a esta inscrição."
+                    )
+                if receipt_file is not None:
+                    asset, temp_key = create_temporary_file_asset(
+                        application=application,
+                        uploaded_by=executed_by,
+                        uploaded_file=receipt_file,
+                        purpose=FileAsset.Purpose.PAYMENT_RECEIPT,
+                    )
+                locked.status = RefundRequest.Status.EXECUTED
+                locked.receipt_file_asset = asset
+                locked.executed_by = executed_by
+                locked.executed_at = timezone.now()
+                locked.note = note or locked.note
+                locked.save(
+                    update_fields=[
+                        "status",
+                        "receipt_file_asset",
+                        "executed_by",
+                        "executed_at",
+                        "note",
+                        "updated_at",
+                    ]
+                )
+                if temp_key is not None and asset is not None:
+                    transaction.on_commit(
+                        partial(finalize_pending_file_asset, asset.pk)
+                    )
+                application.payment_state = ServiceApplication.PaymentState.REFUNDED
+                application.save(update_fields=["payment_state", "updated_at"])
+                record_application_event(
+                    application=application,
+                    event_code="refund.executed",
+                    actor=executed_by,
+                    description=(
+                        f"Reembolso integral de R$ {locked.amount:.2f} executado."
+                    ),
+                    metadata={
+                        "refund_request_id": locked.pk,
+                        "amount": str(locked.amount),
+                        "receipt_file_asset_id": (
+                            str(asset.pk) if asset is not None else None
+                        ),
+                    },
+                )
+        except Exception:
+            delete_temp_upload(temp_key)
+            raise
         refund_request.refresh_from_db()
         return refund_request
 

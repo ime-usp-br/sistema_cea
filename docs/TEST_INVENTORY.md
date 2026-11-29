@@ -270,6 +270,9 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PIX-016 | `apps/pix/tests.py` | `test_webhook_recusa_ip_fora_da_allowlist` |
 | TST-PIX-017 | `apps/pix/tests.py` | `test_webhook_aceita_ip_da_allowlist` |
 | TST-PIX-018 | `apps/pix/tests.py` | `test_TST_PIX_018_segundo_pix_quitado_vai_para_revisao` |
+| TST-REF-CONC-001 | `apps/payments/test_ctn_refund.py` | `test_TST_REF_CONC_001_duas_solicitacoes_integrais_concorrentes` |
+| TST-REF-CONC-002 | `apps/payments/test_ctn_refund.py` | `test_TST_REF_CONC_002_duas_execucoes_intercaladas_sem_reler_estado` |
+| TST-REF-UPLOAD-001 | `apps/payments/test_ctn_refund.py` | `test_TST_REF_UPLOAD_001_falha_apaga_temporario` |
 | TST-REP-001 | `apps/reports/tests.py` | `test_views_requerem_permissao_secretaria` |
 | TST-REP-002 | `apps/reports/tests.py` | `test_views_disponiveis_para_secretaria_e_admin` |
 | TST-REP-017 | `apps/reports/tests.py` | `test_relatorio_financeiro_sem_regressao_n_mais_1` |

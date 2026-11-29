@@ -42,6 +42,31 @@ class RefundRequestForm(forms.Form):
     reason = forms.CharField(widget=forms.Textarea, required=False, label="Motivo")
 
 
+class RefundDenialForm(forms.Form):
+    """Secretaria registra a negativa de uma solicitação de reembolso."""
+
+    denial_reason = forms.CharField(
+        widget=forms.Textarea(attrs={"rows": 3}),
+        label="Fundamento da negativa",
+        help_text="Obrigatório. A negativa fica registrada com autor e data.",
+    )
+
+    def clean_denial_reason(self) -> str:
+        reason = (self.cleaned_data.get("denial_reason") or "").strip()
+        if not reason:
+            raise forms.ValidationError("Informe o fundamento da negativa.")
+        return reason
+
+
+class RefundReceiptForm(forms.Form):
+    """Secretaria anexa o comprovante e executa a devolução integral."""
+
+    receipt_file = forms.FileField(
+        label="Comprovante de devolução",
+        help_text="Obrigatório. Anexe o comprovante da devolução integral.",
+    )
+
+
 class FeeWaiverForm(forms.Form):
     """Secretaria concede isenção integral de uma taxa da inscrição."""
 

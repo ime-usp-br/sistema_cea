@@ -414,6 +414,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "users.tasks.cleanup_expired_auth_data_task",
         "schedule": 86400.0,
     },
+    "cleanup-refund-receipt-uploads": {
+        "task": "payments.tasks.cleanup_refund_receipt_uploads_task",
+        "schedule": 3600.0,
+    },
     "retry-pending-notifications": {
         "task": "notifications.tasks.retry_pending_notification_dispatches_task",
         "schedule": 600.0,
