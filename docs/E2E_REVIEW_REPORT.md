@@ -3,6 +3,11 @@
 Data: 2026-11-23
 Base: inspeção estática da suíte, três execuções na stack isolada e cruzamento com `docs/TEST_SCENARIOS.md`.
 
+> **Atualização 2026-11-29 (P2-2):** o catálogo passou a **220 cenários**
+> (`TS-ACAD-009`, `TS-FEE-011`, `TS-REF-011`, `TS-PIX-012`); a suíte E2E de
+> navegador permanece 93/93. Os números “216” e “55/93” abaixo são históricos
+> da Fase 0.
+>
 > **Atualização 2026-11-25:** a revisão crítica encontrou uma falha determinística de
 > timezone em `_admin_create_term` (container E2E em UTC, app em `America/Sao_Paulo`),
 > que foi corrigida com `TZ=America/Sao_Paulo` e data do app. Após a correção, a

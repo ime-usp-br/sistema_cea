@@ -15,7 +15,7 @@ class Command(BaseCommand):
         "0003_seed_catalog_options."
     )
 
-    E2E_PASSWORD = "e2e-senha-123"
+    E2E_PASSWORD = "e2e-senha-123"  # noqa: S105 - credencial conhecida da suíte E2E
 
     E2E_USERNAME = "e2e_candidate"
     E2E_EMAIL = "e2e_candidate@example.com"

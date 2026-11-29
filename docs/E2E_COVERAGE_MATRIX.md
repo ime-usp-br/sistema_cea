@@ -3,6 +3,14 @@
 Data da linha de base: 2026-11-23
 Escopo: suíte de navegador em `e2e/`, stack `docker-compose.e2e.yml` e catálogo de `docs/TEST_SCENARIOS.md`.
 
+> **Atualização 2026-11-29 (P2-2):** o catálogo CSV passou a **220 entradas**,
+> incluindo `TS-ACAD-009` (pagamento tardio após cancelamento),
+> `TS-FEE-011` (isenção sem crédito/saldo), `TS-REF-011` (devolução parcial
+> recusada) e `TS-PIX-012` (Verificação Ativa). Esses quatro são cobertos por
+> unidade/integração; a suíte E2E de navegador permanece 93/93. O gate de CI
+> agora inclui cobertura por risco e `pip-audit`. A rastreabilidade global em
+> `docs/TEST_TRACEABILITY.md` cobre **270 cenários** (269 com teste).
+>
 > **Atualização 2026-11-28 (P1-1):** a stack E2E cobre também o Outbox de
 > notificações (eager), healthchecks `/health/live|ready` e anexos por
 > `FileAsset` resolvidos no worker. `run_e2e.sh` passou a falhar o gate quando o
@@ -21,18 +29,18 @@ Escopo: suíte de navegador em `e2e/`, stack `docker-compose.e2e.yml` e catálog
 > frentes (core, flows e NFR) passaram: **93/93 testes E2E**. O nightly agora inclui
 > `test_nfr_e2e.py` e executa com `pytest-randomly`; as execuções randomizadas também
 > passaram (31 no core e 62 em flows+NFR). A rastreabilidade unitária foi para
-> **216/216 cenários** em `docs/TEST_TRACEABILITY.md`; a tabela abaixo permanece como
+> **270 cenários** em `docs/TEST_TRACEABILITY.md` (269 cobertos); a tabela abaixo permanece como
 > diagnóstico histórico da linha de base e deve ser lida junto do catálogo atualizado.
 
 Arquivos de apoio:
 
-- `docs/e2e_scenario_catalog.csv` — os 216 cenários `TS-*` com camada-alvo, evidência E2E e status.
+- `docs/e2e_scenario_catalog.csv` — as 220 entradas `TS-*` do catálogo E2E com camada-alvo, evidência e status.
 - `docs/e2e_route_coverage.csv` — as 72 rotas não-admin com status de cobertura.
 - `docs/E2E_REVIEW_REPORT.md` — achados de revisão, riscos e decisões pendentes.
 
 ## 1. Definição de cobertura
 
-A suíte E2E não precisa executar os 216 cenários técnicos no navegador. Cada cenário recebe uma camada:
+A suíte E2E não precisa executar as 220 entradas do catálogo no navegador. Cada cenário recebe uma camada:
 
 | Camada | Significado |
 |---|---|
@@ -195,9 +203,9 @@ Admin: apenas a criação de período em `/admin/terms/academicterm/add/` é exe
 
 ## 9. Encerramento do plano
 
-- 216/216 cenários classificados: 141 com cobertura automatizada (E2E direto ou combinado com unidade) e 75 por unidade/integração.
-- P0: 86 cobertos e 15 de unidade; **0 lacunas e 0 parciais**.
-- Suíte E2E: 93 testes, 1052,49 s; unidade: 508 testes.
+- 270 cenários no `TEST_TRACEABILITY.md` (269 cobertos); o catálogo E2E tem 220 entradas: 141 com cobertura automatizada e 79 por unidade/integração.
+- P0 do catálogo: 86 cobertos e 19 de unidade; **0 lacunas e 0 parciais**.
+- Suíte E2E: 93 testes; unidade: suíte completa inventariada em `docs/TEST_INVENTORY.md`.
 - Nightly dividido em shards `core` e `flows`; PR limitado ao P0.
 - Matriz de rotas, catálogo, rastreabilidade e relatório de revisão atualizados.
 - Observação: `LEVANTAMENTO_PROCESSOS_E2E.md` permanece histórico e não é fonte de verdade para cobertura.

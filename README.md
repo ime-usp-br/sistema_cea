@@ -139,9 +139,17 @@ descartável).
 
 **CI**
 
-- `ci.yml`: lint, tipos e suíte completa sobre MariaDB 10.5.21.
-- `e2e.yml`: job `P0` por PR e suíte completa (shards `core`/`flows`) em
+- `ci.yml`: Ruff (`S`/`DJ`), MyPy, suíte completa sobre MariaDB 10.5.21,
+  gate de cobertura por risco (módulos críticos + diff), `pip-audit` e
+  `manage.py check --deploy` com variáveis de produção.
+- `e2e.yml`: job `P0` em PR **e em push para `main`** (modo host, sem socket
+  Docker no runner) e suíte completa (shards `core`/`flows`) em
   nightly/manual; artefatos em `e2e-artifacts/` e `test-results/`.
+- Actions e imagens base são pinadas por SHA/tag exata; `docs/`, `e2e/` e
+  testes ficam fora da imagem `runtime` (ver `docker/Dockerfile.test`).
+- Ensaio de cutover/DR e auditoria de cobertura por risco:
+  [`docs/CUTOVER_DR.md`](docs/CUTOVER_DR.md) e
+  [`docs/COBERTURA_POR_RISCO.md`](docs/COBERTURA_POR_RISCO.md).
 
 ## 6. Segurança
 

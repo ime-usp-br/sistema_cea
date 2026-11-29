@@ -1,5 +1,11 @@
 # Plano de Implementação: Inscrições CEA
 
+> **Arquivo histórico/concluído.** O roteiro vigente da Reformulação Normativa
+> (09/11/2026) está em [`IMPLEMENTATION_PLAN_2.md`](IMPLEMENTATION_PLAN_2.md).
+> As fases abaixo registram a construção original (Starter Kit). O stack atual
+> é **Python 3.14 + Django 5.2 LTS + MariaDB 10.5.21 + Redis + Celery**, sem
+> PostgreSQL e sem `accounts` (o app é `users`).
+
 ## 🎯 Objetivo
 Este documento serve como o roteiro principal (GPS) para a construção do sistema **Inscrições CEA**. 
 Agentes de IA devem consultar este arquivo para entender o estado atual do projeto, marcar as tarefas concluídas com `[x]` e prosseguir de forma incremental.
@@ -16,9 +22,9 @@ Agentes de IA devem consultar este arquivo para entender o estado atual do proje
 ## 🚀 Fases do Projeto
 
 ### Fase 1: Fundação e Setup (✅ Concluído via Starter Kit)
-- [x] Configuração do Docker (Web, Postgres, Redis, Celery).
-- [x] Configuração de Linters e Tipagem (Ruff, MyPy no `pyproject.toml`).
-- [x] Módulo `accounts`: Custom User Model (`users.User`).
+- [x] Configuração do Docker (Web, MariaDB 10.5.21 externo, Redis, Celery/beat).
+- [x] Configuração de Linters e Tipagem (Ruff `S`/`DJ`, MyPy no `pyproject.toml`).
+- [x] App `users`: Custom User Model (`users.User`).
 - [x] Autenticação Híbrida: Login local (HTML/Form) e rota base para Senha Única USP.
 
 ### Fase 2: Complemento de Identidade e Períodos Letivos
@@ -79,3 +85,22 @@ Agentes de IA devem consultar este arquivo para entender o estado atual do proje
 
 ## 📈 Status Atual
 **Progresso Geral:** O **Roadmap está 100% CONCLUÍDO!** Todas as 9 fases foram implementadas e validadas.
+
+### Reformulação Normativa 09/11/2026 (P0-1–P2-2)
+
+| Etapa | Entrega | Status |
+|---|---|---|
+| P0-1 | MariaDB 10.5.21, ADR-001/002, remoção de PostgreSQL/SQLite | ✅ |
+| P0-2 | Auth USP (OAuth 1.0a), Admin blindado, `ADMIN_CODPES` | ✅ |
+| P0-3 | Schema canônico, estados e constraints MariaDB | ✅ |
+| P0-4 | Financeiro: isenção CEA, reembolso integral, Pix/boleto, webhook | ✅ |
+| P0-5 | Fluxo acadêmico 09/11, Parecer Final, Lixeira/cancelamento | ✅ |
+| P1-1 | Celery beat, outbox, health, observabilidade | ✅ |
+| P1-2 | Importação legada idempotente e resgate em 2 fatores | ✅ |
+| P1-3 | Relatórios/LGPD/performance e privacidade | ✅ |
+| P1-4 | Entrega imutável GHCR, paridade homolog, overlay beszel | ✅ |
+| P2-1 | WCAG AA, coerência UI-backend e páginas de erro | ✅ |
+| P2-2 | Hardening CI/Docker, cobertura por risco, docs e cutover/DR | ✅ |
+
+Documentos de encerramento: [`COBERTURA_POR_RISCO.md`](COBERTURA_POR_RISCO.md)
+e [`CUTOVER_DR.md`](CUTOVER_DR.md).

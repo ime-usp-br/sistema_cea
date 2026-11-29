@@ -33,7 +33,7 @@ from base.env_guards import require_dev_or_test_env
 SIM_USERNAME = "sim_candidate"
 SIM_TEACHER_USERNAME = "sim_teacher"
 SIM_SECRETARIAT_USERNAME = "sim_secretariat"
-SIM_PASSWORD = "sim-senha-123"
+SIM_PASSWORD = "sim-senha-123"  # noqa: S105 - credencial conhecida da simulação DEV
 
 _QR_PLACEHOLDER_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="

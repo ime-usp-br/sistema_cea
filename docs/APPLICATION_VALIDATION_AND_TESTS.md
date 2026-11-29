@@ -84,3 +84,48 @@ Crie/atualize a suíte em `apps/applications/tests/test_application_form.py` e a
 
 ### 2.3 Teste de Regressão com Amostragem Representativa
 - Crie um teste de integração que simule a submissão de payloads contendo combinações representativas de inscrições para garantir compatibilidade com o histórico processado.
+
+---
+
+## 3. Regras Pós-Submissão (Reformulação 09/11)
+
+Estas regras não pertencem ao formulário, mas à máquina de estados e aos
+serviços de domínio; a suíte deve cobri-las explicitamente.
+
+### 3.1 Fluxo acadêmico 09/11
+- Projeto pago/isento entra em seleção por levas (`TS-ACAD-001`) e só então em
+  `awaiting_dataset_submission`.
+- O Parecer Final é soberano e exclusivo do docente (`TS-ACAD-002/003`):
+  divergência da auditoria gera `final_decision_divergence_alert` e evento;
+  segundo parecer é recusado.
+- `approved_as_consultation` encerra submissões vigentes e gera complemento de
+  R$ 60,00 de forma idempotente, salvo taxa isenta (`TS-FEE-005`, `DEC-051`).
+- Transferência de semestre preserva `lifecycle_status`, `dataset_audit_state`
+  e o histórico de auditoria; `transferred` não é destino novo (`TS-ACAD-008`).
+
+### 3.2 Cancelamento e Lixeira
+- Candidato só cancela `awaiting_payment` sem pagamento confirmado
+  (`TS-ACAD-004`).
+- Secretaria cancela inscrições em andamento/aprovadas, cancelando cobranças
+  abertas e agendamentos; a inscrição permanece visível como `canceled`.
+- Pix tardio em inscrição cancelada não reabre o fluxo: instrumento vira
+  `requires_review` e evento `payment.late_in_canceled_or_deleted` é gravado
+  (`TS-ACAD-009`).
+- Lixeira exige ausência de pagamento confirmado, `requires_review`, devolução
+  ativa e Pix válido (`TS-ACAD-005`).
+
+### 3.3 Isenção e devolução
+- Isenção é exclusiva da Secretaria/Administrador, com motivo obrigatório e
+  sem conflito de interesse (`TS-FEE-010/011`): `amount = 0,00`, sem crédito de
+  modalidade e sem saldo reembolsável; boleto aberto é cancelado.
+- Reembolso é administrativo e **integral** (`TS-REF-010/011`): devolução
+  parcial é recusada com orientação, sem criar `RefundRequest`.
+- Pagamento manual registra `received_amount`; valor divergente é recusado
+  (`TS-MAN-010`).
+
+### 3.4 Verificação Ativa do Pix
+- Webhook é idempotente e registra `processing_state`.
+- Eventos pendentes são reprocessados com `?verificar=1` na rotina diária,
+  sem duplicar pagamento (`TS-PIX-012`).
+- Token inválido, valor divergente e Pix desconhecido são rejeitados ou
+  marcados `requires_review` (`TS-PIX-005/007/008`).

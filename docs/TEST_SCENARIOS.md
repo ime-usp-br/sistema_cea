@@ -858,6 +858,22 @@ Os testes devem considerar as seguintes regras operacionais:
 - lifecycle e `dataset_audit_state` preservados;
 - submissões e revisões históricas permanecem.
 
+## TS-ACAD-009 — Pagamento tardio após cancelamento
+
+**Prioridade:** P0
+
+**Pré-condição:**
+- inscrição cancelada pela Secretaria com cobrança aberta;
+- webhook Pix chega depois do cancelamento com valor correto.
+
+**Resultado esperado:**
+- `lifecycle_status` permanece `canceled` (não reabre a inscrição);
+- instrumento Pix vira `requires_review` com alerta
+  "Pagamento tardio em inscrição cancelada/excluída — avaliar devolução";
+- evento `payment.late_in_canceled_or_deleted` registra valor e momento;
+- a devolução é tratada administrativamente após a revisão do instrumento
+  (`requires_review`), sem reabrir a inscrição.
+
 ---
 
 # 8. Cenários de taxas e regras financeiras
@@ -967,6 +983,23 @@ Os testes devem considerar as seguintes regras operacionais:
 - `amount = 0.00` ou cobrança não gerada;
 - motivo registrado.
 
+## TS-FEE-011 — Isenção não gera crédito nem saldo reembolsável
+
+**Prioridade:** P0
+
+**Pré-condição:**
+- taxa ainda não paga;
+- Secretaria concede isenção CEA com motivo e percentual ou valor absoluto.
+
+**Resultado esperado:**
+- `FeeWaiver.authority = cea`, motivo e responsável registrados;
+- `amount = 0.00`, preservando `base_amount` e
+  `amount = base_amount + adjustment_amount`;
+- nenhuma cobrança ativa permanece e boleto aberto é cancelado;
+- `modality_credit_amount` não é gerado e não há saldo reembolsável;
+- evento `fee.waiver_applied` registrado com ator e motivo;
+- taxa paga não pode receber isenção (erro de domínio).
+
 ---
 
 # 9. Cenários de orquestração de pagamento
@@ -1017,9 +1050,11 @@ Os testes devem considerar as seguintes regras operacionais:
 - boleto ativo não pago.
 
 **Resultado esperado:**
-- boleto marcado como `superseded`;
-- tentativa de cancelamento externo se status `E`;
-- Pix ativo criado.
+- boleto anterior marcado como `superseded` (sem `active_unique_fee_token`);
+- Pix ativo criado, mantendo um único instrumento ativo por taxa;
+- a baixa externa do boleto substituído ocorre no cancelamento formal ou na
+  confirmação manual de pagamento (`cancel_open_charges`/`cancel_external_charge`);
+- o boleto substituído continua monitorado pela reconciliação até a baixa.
 
 ---
 
@@ -1291,6 +1326,21 @@ Os testes devem considerar as seguintes regras operacionais:
 - endpoints de PDF e QR Code retornam conteúdo válido;
 - arquivos podem ser armazenados como `FileAsset` quando necessário.
 
+## TS-PIX-012 — Verificação Ativa de webhook pendente
+
+**Prioridade:** P0
+
+**Pré-condição:**
+- `PixWebhookEvent` com `processed=False` e `processing_state` em
+  `received`, `verification_pending` ou `failed`;
+- Pix ativo correspondente ainda não confirmado.
+
+**Resultado esperado:**
+- rotina diária reprocessa o evento chamando o gateway com `?verificar=1`;
+- pagamento confirmado é conciliado sem duplicar instrumento/evento;
+- falha de um evento não interrompe os demais (DLQ/retry);
+- eventos já `processed=True` não são reenviados.
+
 ---
 
 # 11. Cenários boleto
@@ -1489,12 +1539,14 @@ Os testes devem considerar as seguintes regras operacionais:
 - inscrição é rejeitada.
 
 **Passos:**
-1. secretaria cria solicitação de reembolso.
+1. candidato solicita o reembolso da própria inscrição (UI autenticada);
+2. Secretaria/Administrador decide a solicitação, sem conflito de interesse.
 
 **Resultado esperado:**
-- `refund_requests` criada;
+- `refund_requests` criada com `requested_by` = candidato;
 - `status = requested`;
-- valor calculado corretamente.
+- valor calculado corretamente (saldo integral disponível);
+- candidato não acessa a fila administrativa de reembolsos.
 
 ---
 
@@ -3028,6 +3080,21 @@ O sistema será considerado aderente quando:
 - reembolso parcial é recusado;
 - execução usa lock, muda `payment_state` para `refunded` e registra evento;
 - reexecução não duplica efeitos.
+
+## TS-REF-011 — Devolução parcial recusada com orientação
+
+**Prioridade:** P0
+
+**Pré-condição:**
+- inscrição com pagamento confirmado de R$ 140,00;
+- solicitação de devolução de valor menor que o saldo pago.
+
+**Resultado esperado:**
+- `create_refund_request` recusa o valor parcial com mensagem
+  "O reembolso deve ser integral" (RN-028);
+- nenhuma `RefundRequest` é criada e o saldo permanece intacto;
+- solicitação do valor integral (ou do saldo remanescente) é aceita;
+- reexecução da devolução não duplica efeitos.
 
 ---
 

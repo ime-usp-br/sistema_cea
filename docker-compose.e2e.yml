@@ -107,7 +107,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
 
   # Faker oficial da USPdev para o handshake OAuth1 da Senha Única.
   # Nunca é exposto fora da rede interna do compose.

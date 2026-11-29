@@ -19,7 +19,7 @@ from django.db import IntegrityError
 class Command(BaseCommand):
     help = "Cria um candidato E2E isolado e emite JSON (somente DEBUG)."
 
-    DEFAULT_PASSWORD = "e2e-senha-123"
+    DEFAULT_PASSWORD = "e2e-senha-123"  # noqa: S105 - credencial conhecida da suíte E2E
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument(

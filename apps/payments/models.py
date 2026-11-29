@@ -59,6 +59,9 @@ class FeeRequirement(models.Model):
             ),
         ]
 
+    def __str__(self) -> str:
+        return f"{self.get_fee_type_display()} R$ {self.amount}"
+
     @property
     def is_paid(self) -> bool:
         if self.is_canceled:
@@ -76,9 +79,6 @@ class FeeRequirement(models.Model):
             or Decimal("0.00")
         )
         return Decimal(str(total))
-
-    def __str__(self) -> str:
-        return f"{self.get_fee_type_display()} R$ {self.amount}"
 
 
 class PaymentInstrument(models.Model):

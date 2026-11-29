@@ -352,6 +352,34 @@ class PixScenarioTests(TestCase):
         content = b"".join(cast(Any, response).streaming_content)
         self.assertTrue(content)
 
+    # ------------------------------------------------------------------
+    # TS-PIX-012 — Verificação Ativa de webhook pendente
+    # ------------------------------------------------------------------
+
+    def test_TS_PIX_012_verificacao_ativa_reprocessa_evento_pendente(self) -> None:
+        from pix.tasks import reconcile_completed_pix_task
+
+        application = self.create_consultation()
+        pix = self.generate_pix(application)
+        PixWebhookEvent.objects.create(
+            pix_reference=pix.pix_reference,
+            raw_payload={"idfpix": pix.pix_reference},
+            token_valid=True,
+            processed=False,
+            processing_state=PixWebhookEvent.ProcessingState.VERIFICATION_PENDING,
+        )
+        with (
+            patch.object(
+                PixPaymentService, "reconcile_completed_pix", return_value=0
+            ),
+            patch.object(PixPaymentService, "check_pix_status") as check,
+        ):
+            result = reconcile_completed_pix_task.run()
+        self.assertEqual(result, 0)
+        check.assert_called_once()
+        _pix, kwargs = check.call_args
+        self.assertTrue(kwargs.get("verify"))
+
 
 @override_settings(
     MEDIA_ROOT=tempfile.mkdtemp(prefix="cea-pix-media-"),
@@ -385,6 +413,49 @@ class PixWebhookViewTests(TestCase):
                 created_by=self.candidate,
             )
         return pix
+
+    def test_TS_ACAD_009_pagamento_tardio_em_inscricao_cancelada(self) -> None:
+        from applications.cancellation import ApplicationCancellationService
+
+        pix = self.create_paid_pix()
+        application = pix.payment_instrument.fee_requirement.application
+        secretariat = User.objects.create_user(
+            username="secretariat_late_pix",
+            email="secretariat_late_pix@example.com",
+            password="pass",
+            role=User.Role.SECRETARIAT,
+        )
+        ApplicationCancellationService().cancel(
+            application=application,
+            actor=secretariat,
+            reason="Cancelamento antes do webhook.",
+        )
+        response = self.client.post(
+            "/webhooks/pix/",
+            data={
+                "idfpix": pix.pix_reference,
+                "status": "Pago",
+                "valor": "140,00",
+            },
+            content_type="application/json",
+            HTTP_X_TOKEN="teste-token",
+        )
+        self.assertEqual(response.status_code, 200)
+        application.refresh_from_db()
+        pix.payment_instrument.refresh_from_db()
+        self.assertEqual(
+            application.lifecycle_status,
+            ServiceApplication.LifecycleStatus.CANCELED,
+        )
+        self.assertEqual(
+            pix.payment_instrument.state,
+            PaymentInstrument.State.REQUIRES_REVIEW,
+        )
+        self.assertTrue(
+            application.events.filter(
+                event_code="payment.late_in_canceled_or_deleted"
+            ).exists()
+        )
 
     # TST-PIX-001
     def test_webhook_endpoint_confirma_pagamento(self) -> None:

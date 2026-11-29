@@ -43,7 +43,7 @@ services:
   app:
     build:
       context: .
-      dockerfile: docker/Dockerfile
+      dockerfile: docker/Dockerfile.test
       target: test
     image: sistema-cea-app:test
     environment: *test-environment
@@ -74,7 +74,7 @@ services:
       - default
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

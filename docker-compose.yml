@@ -205,7 +205,7 @@ services:
 
   # Broker/cache interno da aplicação. Não é banco de dados e não é exposto.
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
     restart: unless-stopped
     command: ["redis-server", "--save", "60", "1", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     volumes:
