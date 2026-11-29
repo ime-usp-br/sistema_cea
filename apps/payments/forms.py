@@ -58,13 +58,21 @@ class RefundDenialForm(forms.Form):
         return reason
 
 
-class RefundReceiptForm(forms.Form):
-    """Secretaria anexa o comprovante e executa a devolução integral."""
+class RefundExecutionForm(forms.Form):
+    """Executa a devolução integral; o valor nunca é um campo editável.
+
+    A confirmação com valor e protocolo acontece na interface (DTC-001); o
+    formulário aceita apenas o comprovante exigido por RGN-004.
+    """
 
     receipt_file = forms.FileField(
         label="Comprovante de devolução",
         help_text="Obrigatório. Anexe o comprovante da devolução integral.",
     )
+
+
+# Nome histórico preservado para compatibilidade com chamadas existentes.
+RefundReceiptForm = RefundExecutionForm
 
 
 class FeeWaiverForm(forms.Form):

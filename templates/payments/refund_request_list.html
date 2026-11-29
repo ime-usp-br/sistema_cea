@@ -16,6 +16,10 @@
     <a href="{% url 'applications:dashboard' %}" class="btn btn-ghost">Voltar ao painel</a>
 </div>
 
+{% if refund_error %}
+    <div class="alert alert-error" role="alert">{{ refund_error }}</div>
+{% endif %}
+
 {% if refunds %}
     <div class="table-responsive">
         <table class="table">
@@ -48,7 +52,13 @@
                                     <button type="submit" class="btn btn-sm btn-primary">Aprovar</button>
                                 </form>
                             {% elif refund.status == 'approved' %}
-                                <a href="{% url 'payments:refund_action' refund.pk 'execute' %}" class="btn btn-sm btn-secondary">Executar</a>
+                                <form method="post" action="{% url 'payments:refund_action' refund.pk 'execute' %}" enctype="multipart/form-data" class="refund-execute" style="display:inline" onsubmit="return confirm('Confirmar a execução do reembolso integral de R$ {{ refund.amount|floatformat:2 }} referente à inscrição {{ refund.application.protocol }}? Esta ação é definitiva.');">
+                                    {% csrf_token %}
+                                    <span class="text-muted readonly-value">Valor integral: R$ {{ refund.amount|floatformat:2 }}</span>
+                                    <label for="receipt-file-{{ refund.pk }}" class="visually-hidden">Comprovante de devolução</label>
+                                    <input type="file" id="receipt-file-{{ refund.pk }}" name="receipt_file" required>
+                                    <button type="submit" class="btn btn-sm btn-secondary">Executar</button>
+                                </form>
                             {% endif %}
                             {% if refund.status == 'requested' or refund.status == 'approved' %}
                                 <form method="post" action="{% url 'payments:refund_action' refund.pk 'deny' %}" style="display:inline">

@@ -11,6 +11,7 @@ from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import close_old_connections
 from django.test import TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
 
 from applications.models import ApplicationEvent, ServiceApplication
 from applications.services import ApplicationSubmissionService
@@ -200,6 +201,40 @@ class RefundEligibilityTests(TestCase):
         self.assertIsNone(refund.receipt_file_asset_id)
         self.assertEqual(FileAsset.objects.filter(application=self.application).count(), 0)
         self.assertEqual(_list_temp_uploads(), [])
+
+    def test_CTN_019_execucao_confirma_valor_e_protocolo_e_trata_erro(self) -> None:
+        refund = self._approved_request()
+        self.client.force_login(self.executor)
+
+        response = self.client.get(reverse("payments:refund_list"))
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        confirm_start = html.index("confirm(")
+        confirm_call = html[confirm_start : html.index(");", confirm_start)]
+        self.assertIn("R$ 140,00", confirm_call)
+        self.assertIn(refund.application.protocol, confirm_call)
+        self.assertNotIn('name="amount"', html)
+        self.assertNotIn('name="refund_amount"', html)
+        self.assertIn('name="receipt_file"', html)
+
+        with patch(
+            "payments.views._refund_service.execute",
+            side_effect=PaymentDomainError(
+                "Falha simulada na execução do reembolso integral."
+            ),
+        ):
+            response = self.client.post(
+                reverse("payments:refund_action", args=[refund.pk, "execute"]),
+                {"receipt_file": _receipt("comprovante-execucao.pdf")},
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(
+            response, "Falha simulada na execução do reembolso integral.", status_code=400
+        )
+        self.assertContains(response, "confirm(", status_code=400)
+        refund.refresh_from_db()
+        self.assertEqual(refund.status, RefundRequest.Status.APPROVED)
 
     def test_CTN_007_reembolso_fora_de_estado_elegivel_e_recusado(self) -> None:
         self.application.lifecycle_status = (

@@ -24,7 +24,7 @@ from .forms import (
     ManualPaymentConfirmationForm,
     PaymentMethodForm,
     RefundDenialForm,
-    RefundReceiptForm,
+    RefundExecutionForm,
     RefundRequestForm,
 )
 from .models import FeeRequirement, FeeWaiver, PaymentInstrument, RefundRequest
@@ -260,6 +260,12 @@ class FeeWaiverView(RoleRequiredMixin, View):
         return redirect("applications:detail", protocol=application.protocol)
 
 
+def _refund_list_queryset():
+    return RefundRequest.objects.select_related(
+        "application", "denied_by", "receipt_file_asset", "approved_by"
+    ).order_by("-created_at")
+
+
 class RefundRequestListView(RoleRequiredMixin, View):
     """Secretaria lista solicitações de reembolso."""
 
@@ -267,10 +273,9 @@ class RefundRequestListView(RoleRequiredMixin, View):
     template_name = "payments/refund_request_list.html"
 
     def get(self, request):
-        refunds = RefundRequest.objects.select_related(
-            "application", "denied_by", "receipt_file_asset"
-        ).order_by("-created_at")
-        return render(request, self.template_name, {"refunds": refunds})
+        return render(
+            request, self.template_name, {"refunds": _refund_list_queryset()}
+        )
 
 
 class RefundRequestCreateView(LoginRequiredMixin, View):
@@ -352,6 +357,17 @@ class RefundActionView(RoleRequiredMixin, View):
 
     allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
     receipt_template_name = "payments/refund_receipt_form.html"
+    list_template_name = "payments/refund_request_list.html"
+
+    def render_execution_error(self, request, error: str):
+        """Re-renderiza a lista com mensagem local, sem propagar erro 500."""
+        messages.error(request, error)
+        return render(
+            request,
+            self.list_template_name,
+            {"refunds": _refund_list_queryset(), "refund_error": error},
+            status=400,
+        )
 
     def get(self, request, refund_id: int, action: str):
         from django.http import HttpResponseNotAllowed
@@ -368,7 +384,7 @@ class RefundActionView(RoleRequiredMixin, View):
         return render(
             request,
             self.receipt_template_name,
-            {"refund": refund, "form": RefundReceiptForm()},
+            {"refund": refund, "form": RefundExecutionForm()},
         )
 
     def post(self, request, refund_id: int, action: str):
@@ -389,7 +405,7 @@ class RefundActionView(RoleRequiredMixin, View):
                     reason=denial_form.cleaned_data["denial_reason"],
                 )
             elif action == "execute":
-                receipt_form = RefundReceiptForm(request.POST, request.FILES)
+                receipt_form = RefundExecutionForm(request.POST, request.FILES)
                 if not receipt_form.is_valid():
                     return render(
                         request,
@@ -408,14 +424,7 @@ class RefundActionView(RoleRequiredMixin, View):
                 raise Http404("Ação de reembolso desconhecida.")
         except PaymentDomainError as exc:
             if action == "execute":
-                receipt_form = RefundReceiptForm(request.POST, request.FILES)
-                receipt_form.add_error(None, str(exc))
-                return render(
-                    request,
-                    self.receipt_template_name,
-                    {"refund": refund, "form": receipt_form},
-                    status=400,
-                )
+                return self.render_execution_error(request, str(exc))
             messages.error(request, str(exc))
         return redirect("payments:refund_list")
 
