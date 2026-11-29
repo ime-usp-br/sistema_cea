@@ -34,7 +34,24 @@
     <div class="card-body">
         <form method="post" class="form">
             {% csrf_token %}
-            {{ form.as_p }}
+            {% if segregation_conflict %}
+                <div class="alert alert-warning" role="alert">
+                    <strong>Atenção:</strong> você revisou a auditoria desta inscrição.
+                    A segregação de funções exige que outro usuário registre o Parecer
+                    Final. Para decidir mesmo assim, informe um aprovador superior
+                    distinto e o motivo da exceção.
+                </div>
+            {% endif %}
+            {% include "applications/_form_field.html" with field=form.decision %}
+            {% include "applications/_form_field.html" with field=form.note %}
+            {% include "applications/_form_field.html" with field=form.acknowledge_divergence inline=True %}
+            {% if segregation_conflict %}
+                <fieldset>
+                    <legend>Exceção nominal de segregação</legend>
+                    {% include "applications/_form_field.html" with field=form.exception_approved_by %}
+                    {% include "applications/_form_field.html" with field=form.exception_reason %}
+                </fieldset>
+            {% endif %}
             {% if form.non_field_errors %}
                 <div class="alert alert-error">{{ form.non_field_errors }}</div>
             {% endif %}

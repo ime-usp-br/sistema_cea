@@ -219,6 +219,14 @@ class ServiceApplication(models.Model):
         related_name="final_decisions_recorded",
     )
     final_decision_divergence_alert = models.BooleanField(default=False)
+    final_decision_exception_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="final_decision_exceptions_approved",
+    )
+    final_decision_exception_reason = models.TextField(null=True, blank=True)
 
     legacy_contact_email = models.CharField(max_length=255, null=True, blank=True)
     legacy_contact_tax_id = models.CharField(max_length=20, null=True, blank=True)

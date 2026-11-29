@@ -1,4 +1,5 @@
 import os
+from typing import cast
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -6,6 +7,7 @@ from django.forms.models import ModelChoiceIterator
 from django.utils import timezone
 
 from terms.models import AcademicTerm
+from users.models import User
 
 from .models import CatalogOption, ServiceApplication
 from .validators import (
@@ -510,6 +512,34 @@ class FinalDecisionForm(forms.Form):
         required=False,
         label="Estou ciente do alerta de divergência em relação à auditoria",
     )
+    exception_approved_by = forms.ModelChoiceField(
+        queryset=User.objects.none(),
+        required=False,
+        label="Aprovador superior da exceção de segregação",
+        help_text=(
+            "Obrigatório somente quando você revisou a auditoria desta inscrição."
+        ),
+    )
+    exception_reason = forms.CharField(
+        widget=forms.Textarea(attrs={"rows": 2}),
+        required=False,
+        label="Motivo da exceção de segregação",
+    )
+
+    def __init__(self, *args, actor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        from django.db.models import Q
+
+        candidates = User.objects.filter(
+            Q(is_superuser=True) | Q(role=User.Role.ADMINISTRATOR),
+            is_active=True,
+        ).order_by("full_name", "username")
+        if actor is not None:
+            candidates = candidates.exclude(pk=actor.pk)
+        approver_field = cast(
+            forms.ModelChoiceField, self.fields["exception_approved_by"]
+        )
+        approver_field.queryset = candidates
 
 
 class ApplicationContactUpdateForm(forms.ModelForm):
