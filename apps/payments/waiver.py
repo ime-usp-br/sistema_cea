@@ -17,6 +17,7 @@ from django.db import transaction
 
 from applications.events import record_application_event
 
+from .charges import cancel_open_charges
 from .models import FeeRequirement, FeeWaiver
 
 
@@ -72,6 +73,11 @@ class FeeWaiverService:
             new_amount = Decimal("0.00")
 
         with transaction.atomic():
+            cancel_open_charges(
+                fee.application,
+                actor=actor,
+                reason="Isenção CEA concede baixa das cobranças em aberto.",
+            )
             waiver, _created = FeeWaiver.objects.update_or_create(
                 fee_requirement=fee,
                 defaults={

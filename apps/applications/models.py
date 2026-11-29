@@ -235,7 +235,7 @@ class ServiceApplication(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     objects = ServiceApplicationManager()
-    all_objects = models.Manager()
+    all_objects = models.Manager()  # noqa: DJ012 - `objects` deve ser o manager padrão
 
     class Meta:
         db_table = "service_applications"

@@ -46,8 +46,21 @@ exclude = [
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "W"]
-ignore = []
+# S (bandit) e DJ (flake8-django) entram no hardening final de CI (P2-2).
+select = ["E", "F", "I", "UP", "B", "SIM", "W", "S", "DJ"]
+# DJ001 é intencional: o schema canônico usa NULL em campos textuais para
+# distinguir "não informado" de string vazia (retenção/importação legada).
+ignore = ["DJ001"]
+
+[tool.ruff.lint.per-file-ignores]
+# Suíte de testes usa assert e credenciais sintéticas por definição; comandos
+# externos são sempre caminhos fixos do repositório.
+"**/tests.py" = ["S101", "S105", "S106", "S107", "S108", "S311", "S603", "S607", "S608"]
+"**/test_*.py" = ["S101", "S105", "S106", "S107", "S108", "S311", "S603", "S607", "S608"]
+"**/tests/**" = ["S101", "S105", "S106", "S107", "S108", "S311", "S603", "S607", "S608"]
+"e2e/**" = ["S101", "S105", "S106", "S108", "S310", "S603", "S607", "S608"]
+"**/factories.py" = ["S101", "S105", "S106", "S311"]
+"scripts/*.py" = ["S108", "S603", "S607"]
 
 [tool.ruff.format]
 quote-style = "double"

@@ -215,3 +215,7 @@ TS-NAV-004,Breadcrumbs em todas as páginas,P2,Unidade,apps/applications/tests/t
 TS-NAV-005,Links de retorno consistentes,P2,Unidade,apps/applications/tests/test_navigation_flow.py::test_TS_NAV_005_links_de_retorno_consistentes,Unidade,Coberto por teste de unidade/integração.
 TS-NAV-006,Relatórios ligam às inscrições,P2,Unidade,apps/applications/tests/test_navigation_flow.py::test_TS_NAV_006_relatorios_ligam_as_inscricoes,Unidade,Coberto por teste de unidade/integração.
 TS-NAV-007,Instrumentos ligam a boleto/Pix/recibo,P2,Unidade,apps/applications/tests/test_navigation_flow.py::test_TS_NAV_007_instrumentos_ligam_ao_boleto_pix_e_recibo,Unidade,Coberto por teste de unidade/integração.
+TS-ACAD-009,Pagamento tardio após cancelamento,P0,Unidade,apps/pix/tests.py::test_TS_ACAD_009_pagamento_tardio_em_inscricao_cancelada,Unidade,Coberto por teste de unidade/integração (requires_review + evento).
+TS-FEE-011,Isenção não gera crédito nem saldo reembolsável,P0,Unidade,apps/payments/test_financial_core_p0_4.py::test_TST_PAY_104_isenção_reaplicada_atualiza_registro,Unidade,Coberto por teste de unidade/integração.
+TS-REF-011,Devolução parcial recusada com orientação,P0,Unidade,apps/payments/tests.py::test_TS_REF_011_devolucao_parcial_recusada_com_orientacao,Unidade,Coberto por teste de unidade/integração.
+TS-PIX-012,Verificação Ativa de webhook pendente,P0,Unidade,apps/pix/tests.py::test_TS_PIX_012_verificacao_ativa_reprocessa_evento_pendente,Unidade,Coberto por task de reconciliação com verificar=True.

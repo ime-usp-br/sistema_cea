@@ -568,6 +568,23 @@ class PaymentScenarioTests(TestCase):
                 amount=Decimal("140.00"),
             )
 
+    def test_TS_REF_011_devolucao_parcial_recusada_com_orientacao(self) -> None:
+        application = self.create_consultation()
+        self.create_and_pay_application_fee(application)
+        with self.assertRaisesMessage(PaymentDomainError, "integral"):
+            self.refund_service.create_refund_request(
+                application=application,
+                requested_by=self.secretariat,
+                amount=Decimal("100.00"),
+            )
+        self.assertEqual(
+            RefundRequest.objects.filter(application=application).count(), 0
+        )
+        self.assertEqual(
+            self.refund_service.available_for_refund(application),
+            Decimal("140.00"),
+        )
+
     def test_TS_REF_005c_sem_pagamento_mensagem_clara(self) -> None:
         application = self.create_consultation()
         self.assertEqual(

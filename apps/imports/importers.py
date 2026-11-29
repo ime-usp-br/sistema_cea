@@ -734,7 +734,7 @@ class LegacyImporter:
 
     def _resolve_attachment_path(self, legacy_path: str) -> Path:
         """Resolve o caminho legado garantindo que não escape do root (RN-039)."""
-        assert self.attachments_root is not None
+        assert self.attachments_root is not None  # noqa: S101 - invariante do importador
         root = Path(self.attachments_root).resolve()
         candidate = Path(legacy_path)
         resolved = (candidate if candidate.is_absolute() else root / candidate).resolve()
@@ -755,7 +755,7 @@ class LegacyImporter:
         if not legacy_path:
             report.missing_files.append("?")
             return None
-        assert self.attachments_root is not None
+        assert self.attachments_root is not None  # noqa: S101 - invariante do importador
         full_path = self._resolve_attachment_path(str(legacy_path))
         if not full_path.exists():
             report.missing_files.append(str(legacy_path))  # TS-IMP-008

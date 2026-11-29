@@ -158,6 +158,7 @@ class DatabaseSettingsBootTests(SimpleTestCase):
 class DeployParitySettingsBootTests(SimpleTestCase):
     """Paridade homolog/prod e flag explícita de simulação (P1-4)."""
 
+    # Cobre: TS-SEC-012
     # TST-DEPLOY-001
     def test_TST_DEPLOY_001_homolog_com_debug_true_falha_no_boot(self) -> None:
         result = _run_settings({**_DEPLOY_ENV, "DEBUG": "True"})

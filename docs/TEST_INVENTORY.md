@@ -136,6 +136,10 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-DEPLOY-007 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_007_build_so_existe_no_overlay_local` |
 | TST-DEPLOY-008 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_008_ci_publica_imagem_imutavel_no_ghcr` |
 | TST-DEPLOY-009 | `apps/payments/test_simulate_payment_view.py` | `test_simulacao_funciona_em_homolog_com_debug_false` |
+| TST-DEPLOY-010 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_010_imagem_runtime_exclui_docs_e2e_e_testes` |
+| TST-DEPLOY-011 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_011_tags_de_imagem_base_estao_pinadas` |
+| TST-DEPLOY-012 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_012_ci_tem_auditoria_coverage_gate_e_deploy_check` |
+| TST-DEPLOY-013 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_013_e2e_roda_em_push_main_sem_socket_no_pr` |
 | TST-DOC-001 | `apps/documents/tests.py` | `test_render_application_full_pdf_generates_bytes` |
 | TST-DOC-002 | `apps/documents/tests.py` | `test_render_payment_receipt_pdf_generates_bytes` |
 | TST-DOC-003 | `apps/documents/tests.py` | `test_render_screening_summary_pdf_generates_bytes` |
@@ -226,6 +230,10 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PAY-005 | `apps/payments/tests.py` | `test_TST_PAY_005_GAP_002b_permite_confirmar_manual_no_vencimento` |
 | TST-PAY-006 | `apps/payments/tests.py` | `test_TST_PAY_006_GAP_002c_permite_confirmar_manual_apos_vencimento` |
 | TST-PAY-007 | `apps/payments/tests.py` | `test_TST_PAY_007_projeto_com_taxa_de_projeto_paga_convertido_para_consulta_gera_excesso` |
+| TST-PAY-101 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_101_isencao_percentual_incide_sobre_base` |
+| TST-PAY-102 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_102_isencao_fora_do_cea_rejeitada` |
+| TST-PAY-103 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_103_isencao_maior_que_base_rejeitada` |
+| TST-PAY-104 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_104_isencao_reaplicada_atualiza_registro` |
 | TST-PAY-105 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_105_reembolso_parcial_rejeitado` |
 | TST-PAY-106 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_106_reembolso_integral_executa_e_muda_estado` |
 | TST-PAY-107 | `apps/payments/test_financial_core_p0_4.py` | `test_TST_PAY_107_confirmacao_manual_com_valor_divergente_rejeitada` |

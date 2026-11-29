@@ -10,6 +10,13 @@ Makefile
 tmp
 media
 staticfiles
+docs
+e2e
+**/tests/
+**/tests.py
+**/test_*.py
+**/factories.py
+**/conftest.py
 .pytest_cache
 .mypy_cache
 .ruff_cache

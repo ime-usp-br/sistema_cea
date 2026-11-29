@@ -255,3 +255,17 @@ docker compose exec web mypy apps/imports
 - `--update` nunca apaga `FeeRequirement`, `PaymentInstrument`,
   `ApplicationEvent` ou `FileAsset` e preserva inscrições já movimentadas no
   portal (`owner != None`, `RefundRequest`, eventos/pagamentos novos).
+
+## Ensaio de cutover e DR
+
+O ensaio completo (dump real, restore em banco descartável, `media/` e
+checklist dos 7 critérios da Seção 12) está em
+[`CUTOVER_DR.md`](CUTOVER_DR.md). Ordem recomendada:
+
+1. `import_legacy_sql --dry-run` sobre o dump real, sem `--update`;
+2. conferir contagens/status mapeados e ausência de `Arquivo ausente`
+   inesperado;
+3. carga efetiva com `--update` em ambiente descartável;
+4. restore de banco + `media/` do mesmo ponto no tempo;
+5. validar login, ficha, anexo, comprovante, Pix/boleto fake e relatórios;
+6. registrar data, duração, responsável e checksums, e descartar o ambiente.

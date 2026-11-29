@@ -103,6 +103,12 @@ No Portainer (`homolog`/`prod`), configure `APP_IMAGE` com a tag SHA publicada e
 **não** use `build:`. O compose principal exige `APP_IMAGE`; o único arquivo com
 `build:` é `docker-compose.local.yml`.
 
+O CI (`ci.yml`) publica apenas depois de Ruff (`S`/`DJ`), MyPy, pytest,
+gate de cobertura por risco (`scripts/check_coverage_gate.py`), `pip-audit` e
+`manage.py check --deploy`. A imagem `runtime` usa `docker/Dockerfile` e o
+`.dockerignore` exclui `docs/`, `e2e/` e testes; a suíte usa
+`docker/Dockerfile.test`. Actions e imagens base são pinadas por SHA/tag exata.
+
 ```bash
 # pull/deploy da tag imutável
 APP_IMAGE=ghcr.io/ime-usp-br/sistema_cea:<sha> make pull
@@ -373,7 +379,9 @@ Política e continuidade (`DEC-048`):
 - **Ensaio de DR:** trimestralmente, restaurar o MariaDB e uma amostra de
   `media/` em ambiente de homologação descartável; validar contagens, login,
   download de anexo/comprovante, emissão de Pix/boleto em modo fake e descartar
-  o ambiente. Registrar data, duração, checksum e responsável.
+  o ambiente. Registrar data, duração, checksum e responsável. O roteiro
+  completo (dry-run do legado, restore, smoke e checklist dos 7 critérios)
+  está em [`../CUTOVER_DR.md`](../CUTOVER_DR.md).
 - **Verificação de integridade:** o backup gera `.sha256`; confira antes de
   qualquer restore. O backup nunca é apagado pelo restore.
 - **`media/`:** como o volume não está no dump SQL, o restore de banco e o

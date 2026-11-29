@@ -69,6 +69,7 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-ACAD-006 | Conversão de modalidade simétrica | `apps/applications/tests/test_academic_flow_p0_5.py::test_TS_ACAD_006_conversao_cancela_taxa_de_projeto_nao_paga` | Coberto |
 | TS-ACAD-007 | Taxa cancelada não bloqueia fluxo | `apps/applications/tests/test_academic_flow_p0_5.py::test_TS_ACAD_007_taxa_cancelada_nao_entra_no_payment_state` | Coberto |
 | TS-ACAD-008 | Transferência preserva auditoria | `apps/applications/tests/test_academic_flow_p0_5.py::test_TS_ACAD_008_transferencia_preserva_auditoria_e_nao_usa_transferred` | Coberto |
+| TS-ACAD-009 | Pagamento tardio após cancelamento | `apps/pix/tests.py::test_TS_ACAD_009_pagamento_tardio_em_inscricao_cancelada` | Coberto |
 | TS-FEE-001 | Taxa de inscrição de Projeto | `apps/payments/tests.py::test_TS_FEE_001_taxa_de_projeto_apos_auditoria_aprovada`<br>`e2e/test_full_journeys_e2e.py::test_E2E_PROJECT_001_jornada_completa_ate_aprovado_como_projeto`<br>`e2e/test_journeys_e2e.py::test_E2E_N3_04_projeto_paga_taxa_de_projeto_pela_ui` | Coberto |
 | TS-FEE-002 | Taxa de Consulta na submissão | `apps/payments/tests.py::test_TS_FEE_002_taxa_de_consulta_na_submissao`<br>`e2e/test_backoffice_e2e.py::test_E2E_REP_001_004_005_relatorio_financeiro_e_exportacoes`<br>`e2e/test_full_journeys_e2e.py::test_E2E_CONSULTATION_001_jornada_completa_com_boleto` | Coberto |
 | TS-FEE-003 | Taxa de projeto sem crédito | `apps/payments/tests.py::test_TS_FEE_003_taxa_de_projeto_sem_credito` | Coberto |
@@ -77,6 +78,7 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-FEE-006 | Projeto não pago aprovado como Consulta | `apps/payments/tests.py::test_TS_FEE_006_projeto_nao_pago_convertido_em_consulta` | Coberto |
 | TS-FEE-007 | Valor final consistente | `apps/payments/tests.py::test_TS_FEE_007_valor_final_consistente` | Coberto |
 | TS-FEE-008 | Isenção de taxa | `apps/payments/tests.py::test_TS_FEE_008_isencao_de_taxa` | Coberto |
+| TS-FEE-011 | Isenção não gera crédito nem saldo reembolsável | `apps/payments/test_financial_core_p0_4.py::test_TST_PAY_104_isencao_reaplicada_atualiza_registro` | Coberto |
 | TS-PAY-001 | Candidato escolhe Pix | `apps/applications/tests/test_journey_pagamento_auditoria.py::test_TS_PAY_001_pagina_de_pagamento_exibe_taxa_e_aceita_pix`<br>`apps/payments/tests.py::test_TS_PAY_001_candidato_escolhe_pix`<br>`e2e/test_journeys_e2e.py::test_E2E_N3_01_pagar_taxa_de_inscricao_por_pix` | Coberto |
 | TS-PAY-002 | Candidato escolhe boleto | `apps/applications/tests/test_journey_pagamento_auditoria.py::test_TS_PAY_002_pagina_de_pagamento_aceita_boleto`<br>`apps/payments/tests.py::test_TS_PAY_002_candidato_escolhe_boleto`<br>`e2e/test_full_journeys_e2e.py::test_E2E_CONSULTATION_001_jornada_completa_com_boleto`<br>`e2e/test_payments_e2e.py::test_E2E_BSL_001_boleto_pela_ui_pdf_e_confirmacao` | Coberto |
 | TS-PAY-003 | Troca de Pix para boleto | `apps/payments/tests.py::test_TS_PAY_003_troca_de_pix_para_boleto`<br>`e2e/test_payments_e2e.py::test_E2E_PAY_003_004_005_troca_de_instrumento_mantem_um_ativo` | Coberto |
@@ -106,6 +108,7 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-PIX-009 | Reconciliação com listarConcluidos | `apps/pix/tests.py::test_TS_PIX_009_reconciliacao_confirma_pagamentos`<br>`apps/pix/tests.py::test_TS_PIX_009_periodo_maior_que_30_dias_rejeitado`<br>`apps/pix/tests.py::test_TS_PIX_009_listarconcluidos_usa_dtaini_dtafim` | Coberto |
 | TS-PIX-010 | Simulação de pagamento em desenvolvimento | `apps/applications/tests/test_journey_pagamento_auditoria.py::test_TS_PIX_010_jornada_pix_simulacao_servico_avanca_fluxo`<br>`apps/pix/tests.py::test_TS_PIX_010_simulacao_apenas_em_dev`<br>`e2e/test_payments_e2e.py::test_E2E_PIX_003_consulta_de_status_confirma_pagamento` | Coberto |
 | TS-PIX-011 | PDF e QR Code | `apps/pix/tests.py::test_TS_PIX_011_qrcode_asset_criado` | Coberto |
+| TS-PIX-012 | Verificação Ativa de webhook pendente | `apps/pix/tests.py::test_TS_PIX_012_verificacao_ativa_reprocessa_evento_pendente` | Coberto |
 | TS-BSL-001 | Geração de boleto registrado | `apps/applications/tests/test_journey_pagamento_auditoria.py::test_TS_BSL_001_jornada_payload_respeita_contrato`<br>`apps/bank_slips/tests.py::test_TS_BSL_001_geracao_boleto_registrado`<br>`apps/bank_slips/tests.py::test_TS_BSL_001_headers_soap`<br>`e2e/test_payments_e2e.py::test_E2E_BSL_001_boleto_pela_ui_pdf_e_confirmacao`<br>`e2e/test_remaining_processes_e2e.py::test_E2E_BSL_ADMIN_001_gerar_e_regenerar_boleto_pela_secretaria` | Coberto |
 | TS-BSL-002 | Dados obrigatórios do boleto | `apps/bank_slips/tests.py::test_TS_BSL_002_dados_obrigatorios`<br>`apps/bank_slips/tests.py::test_TS_BSL_002b_informacoes_boleto_sacado_no_payload` | Coberto |
 | TS-BSL-003 | Consulta de situação | `apps/bank_slips/tests.py::test_TS_BSL_003_situacao_convertida` | Coberto |
@@ -244,10 +247,10 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-SEC-006 | Rate limiting | `e2e/test_security_e2e.py::test_E2E_SEC_006_login_rate_limit` | Coberto |
 | TS-SEC-007 | Upload malicioso | `apps/applications/tests/test_application_form.py::test_TS_SEC_007_rejeita_html_e_conteudo_executavel` | Coberto |
 | TS-SEC-008 | Permissões de admin da Secretaria e Administrador | `apps/users/test_admin_permissions.py::test_TS_SEC_008_secretaria_acessa_semestres_e_emails`<br>`apps/users/test_admin_permissions.py::test_TS_SEC_008_secretaria_nao_acessa_usuarios`<br>`apps/users/test_admin_permissions.py::test_TS_SEC_008_admin_acessa_tudo` | Coberto |
-| TS-SEC-009 | Downloads financeiros por objeto | — | Sem teste |
-| TS-SEC-010 | Escrita somente por POST com CSRF | — | Sem teste |
-| TS-SEC-011 | Comandos de desenvolvimento bloqueados | — | Sem teste |
-| TS-SEC-012 | Boot endurecido em homolog/prod | — | Sem teste |
+| TS-SEC-009 | Downloads financeiros por objeto | `apps/documents/tests.py::test_ficha_outro_candidato_nao_pode_baixar` | Coberto |
+| TS-SEC-010 | Escrita somente por POST com CSRF | `apps/users/test_security_hardening.py::test_TST_SEC_105_reembolso_exige_post_com_csrf` | Coberto |
+| TS-SEC-011 | Comandos de desenvolvimento bloqueados | `apps/users/test_security_hardening.py::test_TST_SEC_106_comandos_dev_bloqueados_em_prod` | Coberto |
+| TS-SEC-012 | Boot endurecido em homolog/prod | `apps/base/test_settings_db.py::test_TST_DEPLOY_001_homolog_com_debug_true_falha_no_boot` | Coberto |
 | TS-NFR-001 | Acessibilidade básica | `apps/base/test_ui_wcag.py::test_TS_NFR_001_skip_link_primeiro_focavel_e_sem_fontes_externas`<br>`apps/base/test_ui_wcag.py::test_TS_NFR_001_base_tem_messages_aria_live_e_fontes_locais`<br>`apps/base/test_ui_wcag.py::test_TS_NFR_001_login_tem_h1`<br>`apps/base/test_ui_wcag.py::test_TS_NFR_001_catalogo_usa_legend_e_rotulo_outro`<br>`apps/base/test_ui_wcag.py::test_TS_NFR_001_erro_servidor_marca_aria_e_resumo`<br>`apps/base/test_ui_wcag.py::test_TS_NFR_001_paginas_404_403_500_sao_html_proprio`<br>`apps/base/test_ui_wcag.py::test_TS_NFR_001_acoes_repetidas_tem_aria_label_com_protocolo`<br>`e2e/test_nfr_e2e.py::test_E2E_NFR_001_login_tem_landmarks_rotulos_e_foco`<br>`e2e/test_nfr_e2e.py::test_E2E_NFR_001_dropdown_operavel_por_teclado` | Coberto |
 | TS-NFR-002 | Responsividade | `e2e/test_nfr_e2e.py::test_E2E_NFR_002_login_utilizavel_em_viewport_movel` | Coberto |
 | TS-NFR-003 | Logs estruturados | `apps/base/test_logging.py::test_TS_NFR_003_formatter_emite_json_com_contexto`<br>`apps/base/test_logging.py::test_TS_NFR_003_logging_configurado_com_formatter_json` | Coberto |
@@ -261,9 +264,10 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-NAV-005 | Links de retorno consistentes | `apps/applications/tests/test_navigation_flow.py::test_TS_NAV_005_links_de_retorno_consistentes` | Coberto |
 | TS-NAV-006 | Relatórios ligam às inscrições | `apps/applications/tests/test_navigation_flow.py::test_TS_NAV_006_relatorios_ligam_as_inscricoes` | Coberto |
 | TS-NAV-007 | Instrumentos ligam a boleto/Pix/recibo | `apps/applications/tests/test_navigation_flow.py::test_TS_NAV_007_instrumentos_ligam_ao_boleto_pix_e_recibo` | Coberto |
-| TS-FEE-010 | Isenção exclusiva do CEA | — | Sem teste |
-| TS-REF-010 | Reembolso integral e idempotente | — | Sem teste |
-| TS-MAN-010 | Valor efetivamente recebido | — | Sem teste |
+| TS-FEE-010 | Isenção exclusiva do CEA | `apps/payments/test_financial_core_p0_4.py::test_TST_PAY_101_isencao_percentual_incide_sobre_base` | Coberto |
+| TS-REF-010 | Reembolso integral e idempotente | `apps/payments/test_financial_core_p0_4.py::test_TST_PAY_106_reembolso_integral_executa_e_muda_estado` | Coberto |
+| TS-REF-011 | Devolução parcial recusada com orientação | `apps/payments/tests.py::test_TS_REF_011_devolucao_parcial_recusada_com_orientacao` | Coberto |
+| TS-MAN-010 | Valor efetivamente recebido | `apps/payments/test_financial_core_p0_4.py::test_TST_PAY_107_confirmacao_manual_com_valor_divergente_rejeitada` | Coberto |
 | TS-NOT-016 | Outbox versionado sem base64 | `apps/notifications/test_outbox.py::test_TS_NOT_016_payload_versionado_usa_file_asset_ids` | Coberto |
 | TS-NOT-017 | Anexo ausente falha explicitamente | `apps/notifications/test_outbox.py::test_TS_NOT_017_anexo_ausente_falha_sem_enviar` | Coberto |
 | TS-NOT-018 | Redis indisponível não derruba o fluxo | `apps/notifications/test_outbox.py::test_TS_NOT_018_redis_indisponivel_mantem_pending` | Coberto |

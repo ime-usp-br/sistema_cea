@@ -132,50 +132,54 @@ Exclusões ou anonimizações somente ocorrem por decisão institucional explíc
 
 | Camada | Tecnologia |
 |---|---|
-| Linguagem | Python |
-| Framework web | Django |
-| Banco de dados | MySQL ou MariaDB |
-| Templates | Django Templates |
+| Linguagem | Python 3.14 |
+| Framework web | Django 5.2 LTS |
+| Banco de dados | MariaDB 10.5.21 (PyMySQL; banco externo por `DB_HOST`) |
+| Templates | Django Templates (Figtree self-hosted; WCAG 2.1/2.2 AA) |
 | Frontend | HTML server-side + CSS + JavaScript progressivo |
-| Autenticação USP | OAuth2/OpenID Connect com Senha Única |
-| Autenticação externa | e-mail e senha |
-| Fila/tarefas | Celery, Django-Q ou backend síncrono configurável |
-| Pix | cliente HTTP/JSON com `httpx` |
-| Boleto | cliente SOAP com `zeep` |
+| Autenticação USP | OAuth 1.0a com Senha Única (`senhaunica-socialite-python`) |
+| Autenticação externa | e-mail e senha com verificação de e-mail |
+| Fila/tarefas | Celery + Redis + Celery beat (uma réplica de beat) |
+| Pix | cliente HTTP/JSON com `httpx` (WSPIX/REST) |
+| Boleto | cliente SOAP com `zeep` (WS-Boleto) |
 | PDF | HTML/CSS + WeasyPrint |
-| Arquivos | storage local ou objeto storage privado |
-| E-mail | SMTP |
-| Relatórios | exportação CSV/XLSX |
+| Arquivos | storage privado local (volume `media`; NFS/S3 em multi-host) |
+| E-mail | SMTP em homolog/prod; `log`/arquivo em dev/testes |
+| Relatórios | exportação CSV/XLSX com neutralização de fórmulas |
 
 ---
 
 ## 4. Estrutura do projeto
 
 ```text
-cea/
-├── config/
-│   ├── settings/
+sistema_cea/
+├── core/
+│   ├── settings.py
 │   ├── urls.py
 │   ├── celery.py
+│   ├── middleware.py
+│   ├── logging.py
+│   ├── task_locks.py
 │   └── wsgi.py
 ├── apps/
-│   ├── accounts/
-│   ├── terms/
-│   ├── applications/
-│   ├── payments/
-│   ├── pix/
-│   ├── bank_slips/
-│   ├── audits/
-│   ├── meetings/
-│   ├── notifications/
-│   ├── files/
-│   ├── documents/
-│   ├── reports/
-│   ├── imports/
-│   └── integrations/
-├── templates/
-├── static/
-├── media/
+│   ├── base/          # health, páginas de erro, rate limit, logging
+│   ├── users/         # usuários, papéis, Senha Única, login local
+│   ├── terms/         # períodos letivos e migração de pendentes
+│   ├── applications/  # inscrições, catálogo, 09/11, cancelamento, lixeira
+│   ├── payments/      # taxas, instrumentos, isenção, reembolso, conciliação
+│   ├── pix/           # WSPIX, webhook, verificação ativa, expiração
+│   ├── bank_slips/    # WS-Boleto, polling, regeneração
+│   ├── audits/        # seleção, submissão, revisão docente
+│   ├── meetings/      # triagens e reuniões de consulta
+│   ├── notifications/ # templates, outbox, e-mail
+│   ├── files/         # file_assets e anexos
+│   ├── documents/     # PDFs e comprovantes
+│   ├── reports/       # relatórios financeiro/auditoria e exports
+│   └── imports/       # resgate, importação legada e comandos E2E
+├── templates/         # base, erros 403/404/429/500 e telas
+├── e2e/               # Playwright (fora da imagem runtime)
+├── docs/              # documentação versionada (fora da imagem runtime)
+├── media/             # storage privado (volume)
 └── manage.py
 ```
 
@@ -1404,7 +1408,7 @@ Observações:
 Endpoint:
 
 ```text
-POST /webhooks/pix
+POST /webhooks/pix/
 ```
 
 Header esperado:
@@ -1415,15 +1419,17 @@ X-Token
 
 Regras:
 
-1. validar token;
-2. registrar payload bruto;
-3. buscar Pix pelo `idfpix`;
-4. verificar valor;
-5. ignorar eventos duplicados;
-6. atualizar instrumento para pago;
-7. atualizar taxa;
-8. registrar evento;
-9. atualizar painel do candidato.
+1. aplicar allowlist opcional `PIX_WEBHOOK_ALLOWED_IPS` (defesa em
+   profundidade; token continua obrigatório);
+2. validar token em tempo constante;
+3. registrar payload bruto sem PII desnecessária;
+4. buscar Pix pelo `idfpix`;
+5. verificar valor;
+6. ignorar eventos duplicados/recursivos;
+7. atualizar instrumento para pago;
+8. atualizar taxa;
+9. registrar evento;
+10. atualizar painel do candidato.
 
 Tabela de eventos:
 
@@ -1439,8 +1445,14 @@ Campos:
 | `raw_payload` | JSON bruto |
 | `token_valid` | token válido |
 | `processed` | processado |
+| `processing_state` | `received`, `verification_pending`, `confirmed`, `review`, `failed` |
 | `error_message` | erro |
 | `received_at` | recebimento |
+
+**Verificação Ativa (`?verificar=1`):** eventos em
+`received`/`verification_pending`/`failed` são reprocessados pela rotina
+diária, que consulta o WSPIX com `verificar=1` e confirma o pagamento de forma
+idempotente. Falha de um evento não interrompe os demais (DLQ/retry).
 
 ---
 
@@ -2861,43 +2873,67 @@ OAuthProviderService
 ## 42. Rotas principais
 
 ```text
+# Público / autenticação
 GET  /
-GET  /entrar
-POST /entrar
-GET  /cadastro
-POST /cadastro
-GET  /recuperar-senha
-POST /recuperar-senha
-GET  /auth/usp/login
-GET  /auth/usp/callback
+GET  /privacidade/
+GET  /auth/login/
+GET  /auth/password_reset/
+GET  /auth/reset/<uidb64>/<token>/
+GET  /login/usp/
+GET  /callback/
+GET  /cadastro/
+POST /cadastro/
+GET  /verificar-email/<token>/
+POST /logout/
 
-GET  /painel
+# Candidato
+GET  /painel/
 GET  /inscricoes/nova
 POST /inscricoes/nova
-GET  /inscricoes/<protocol>
-GET  /inscricoes/<protocol>/pagamento
-POST /inscricoes/<protocol>/pagamento/metodo
-POST /inscricoes/<protocol>/pix/gerar
-POST /inscricoes/<protocol>/pix/consultar
-POST /inscricoes/<protocol>/boleto/gerar
-GET  /inscricoes/<protocol>/dados
-POST /inscricoes/<protocol>/dados/enviar
-GET  /inscricoes/<protocol>/dados/corrigir
-POST /inscricoes/<protocol>/dados/corrigir
+GET  /inscricoes/
+GET  /inscricoes/<protocol>/
+GET  /pagamento/inscricao/<protocol>/
+POST /pagamento/inscricao/<protocol>/
+POST /pagamento/inscricao/<protocol>/pix/gerar/
+GET  /pagamento/inscricao/<protocol>/pix/
+POST /pagamento/inscricao/<protocol>/pix/verificar/
+GET  /pix/<id>/qrcode/
+POST /pagamento/inscricao/<protocol>/boleto/gerar/
+GET  /pagamento/inscricao/<protocol>/boleto/
+GET  /boleto/<id>/pdf/
+GET  /auditoria/inscricao/<protocol>/enviar/
+POST /auditoria/inscricao/<protocol>/enviar/
+GET  /inscricoes/<protocol>/cancelar/
+POST /inscricoes/<protocol>/cancelar/
+GET  /inscricoes/<protocol>/modalidade/
+POST /inscricoes/<protocol>/modalidade/
+GET  /vincular-inscricao/
+POST /vincular-inscricao/
+POST /vincular-inscricao/confirmar/
 
-POST /webhooks/pix
+# Webhook (JSON; token + allowlist opcional)
+POST /webhooks/pix/
 
-GET  /gestao/periodos
-GET  /gestao/inscricoes
-GET  /gestao/auditoria
-GET  /gestao/reunioes
-GET  /gestao/cobrancas
-GET  /gestao/reembolsos
-GET  /gestao/relatorios/financeiro
-GET  /gestao/notificacoes
-GET  /gestao/usuarios
-GET  /gestao/resgates
+# Equipe interna
+GET  /semestres/
+GET  /auditoria/selecao/
+GET  /auditoria/fila/
+GET  /parecer/
+GET  /triagens/  /reunioes/  /agendamentos/
+GET  /pagamentos/pendentes/
+GET  /cobrancas/vencidos/
+GET  /reembolsos/
+GET  /gestao/relatorios/financeiro/
+GET  /gestao/relatorios/auditoria/
+GET  /gestao/resgates/
+GET  /health/live/
+GET  /health/ready/
+GET  /admin/           (somente Administrador em homolog/prod)
 ```
+
+> A lista canônica é a soma de `core/urls.py` e dos `apps/*/urls.py`. Telas de
+> escrita usam `POST` + CSRF; ações destrutivas (logout, cancelamento,
+> reembolso) nunca aceitam `GET`.
 
 ---
 
@@ -2954,9 +2990,9 @@ GET  /gestao/resgates
 
 ## 44.3 Login USP
 
-- OAuth2/OpenID Connect;
-- sincronização de usuário;
-- vinculação de identidade.
+- OAuth 1.0a (Senha Única USP);
+- sincronização de usuário e promoção via `ADMIN_CODPES`;
+- vinculação de identidade sem rebaixamento automático (`DEC-053`).
 
 ---
 

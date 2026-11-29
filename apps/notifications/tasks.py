@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 from celery import shared_task
 from core.task_locks import task_lock
@@ -159,14 +159,13 @@ def send_notification_task(
                 logger.error("Template inativo: %s", template_code)
             return None
 
-    assert template is not None
+    template = cast(NotificationTemplate, template)
     if application_id is not None:
         from applications.models import ServiceApplication
 
         application = ServiceApplication.objects.filter(pk=application_id).first()
 
     if dispatch is None:
-        assert template is not None
         dispatch = NotificationDispatch.objects.create(
             template=template,
             application=application,

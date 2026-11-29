@@ -40,10 +40,10 @@ Apesar de o esquema estar documentado com comandos SQL para fins de clareza conc
 |---|---|---|
 | SGBD | MariaDB 10.5.21 | SGBD oficial (ver `docs/adr/ADR-001-*.md`); `utf8mb4`/`utf8mb4_unicode_ci` |
 | Nomenclatura | `snake_case` com nomes exatos | Exige uso de `db_table = 'nome_da_tabela'` na classe `Meta` |
-| Chaves primárias | `BIGSERIAL` ou `UUID` | `BigAutoField(primary_key=True)` ou `UUIDField` |
-| Chaves estrangeiras | `BIGINT` ou `UUID` | `models.ForeignKey(..., on_delete=...)` |
+| Chaves primárias | `BIGINT AUTO_INCREMENT` ou `CHAR(36)` | `BigAutoField(primary_key=True)` ou `UUIDField` |
+| Chaves estrangeiras | `BIGINT` ou `CHAR(36)` | `models.ForeignKey(..., on_delete=...)` |
 | Datas simples | `DATE` | `models.DateField()` |
-| Data/hora com fuso | `TIMESTAMP WITH TIME ZONE` | `models.DateTimeField()` |
+| Data/hora com fuso | `DATETIME(6)` (UTC no banco; `TIME_ZONE` na aplicação) | `models.DateTimeField()` |
 | Dinheiro | `DECIMAL(10,2)` | `models.DecimalField(max_digits=10, decimal_places=2)` |
 | Booleanos | `BOOLEAN` | `models.BooleanField()` |
 | Textos longos | `TEXT` | `models.TextField()` |
@@ -53,7 +53,7 @@ Apesar de o esquema estar documentado com comandos SQL para fins de clareza conc
 | Exclusão lógica | `soft_deleted_at` | `models.DateTimeField(null=True, blank=True)` |
 | Retenção | por prazo indeterminado | Não há purga automática |
 
-> **Nota para Agentes de IA:** NUNCA crie tabelas via *raw SQL*. Use exclusivamente Models do Django e migrações padrão. SEMPRE mapeie o nome exato da tabela em `class Meta: db_table = 'nome_exato'`.
+> **Nota para Agentes de IA:** NUNCA crie tabelas via *raw SQL*. Use exclusivamente Models do Django e migrações padrão. SEMPRE mapeie o nome exato da tabela em `class Meta: db_table = 'nome_exato'`. Os blocos SQL abaixo são conceituais e já usam o dialeto MariaDB 10.5 (`BIGINT AUTO_INCREMENT`, `DATETIME(6)`); o DDL físico é o gerado pelas migrações.
 
 ### 2.1 Estados canônicos (P0-3 / MariaDB 10.5)
 
@@ -150,21 +150,21 @@ Representa usuários autenticados. O sistema usa um Custom User Model do Django 
 
 ```sql
 CREATE TABLE users (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     password VARCHAR(128) NULL,
-    last_login TIMESTAMP WITH TIME ZONE NULL,
+    last_login DATETIME(6) NULL,
     is_superuser BOOLEAN NOT NULL DEFAULT FALSE,
     full_name VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL,
     tax_id VARCHAR(20) NULL,
     codpes INT NULL,
     is_email_verified BOOLEAN NOT NULL DEFAULT FALSE,
-    email_verified_at TIMESTAMP WITH TIME ZONE NULL,
+    email_verified_at DATETIME(6) NULL,
     is_staff BOOLEAN NOT NULL DEFAULT FALSE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    date_joined TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    date_joined DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_users_email UNIQUE (email),
     CONSTRAINT uq_users_tax_id UNIQUE (tax_id),
@@ -178,12 +178,12 @@ Vincula métodos de autenticação ao usuário (Login Híbrido).
 
 ```sql
 CREATE TABLE identity_provider_links (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT NOT NULL,
     provider VARCHAR(50) NOT NULL,
     external_id VARCHAR(255) NOT NULL,
     external_email VARCHAR(255) NULL,
-    linked_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    linked_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT uq_identity_provider_links_external UNIQUE (provider, external_id),
     CONSTRAINT uq_identity_provider_links_user_provider UNIQUE (user_id, provider),
@@ -207,15 +207,15 @@ Representa períodos letivos.
 
 ```sql
 CREATE TABLE academic_terms (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     year SMALLINT NOT NULL,
     period VARCHAR(10) NOT NULL,
     teaching_start_date DATE NULL,
     teaching_end_date DATE NULL,
     submission_start_date DATE NULL,
     submission_end_date DATE NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_academic_terms_year_period UNIQUE (year, period),
     CONSTRAINT chk_academic_terms_period CHECK (period IN ('first', 'second'))
@@ -230,7 +230,7 @@ Tabela central de inscrições.
 
 ```sql
 CREATE TABLE service_applications (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
 
     term_id BIGINT NOT NULL,
     owner_id BIGINT NULL,
@@ -296,14 +296,14 @@ CREATE TABLE service_applications (
 
     final_decision VARCHAR(40) NULL,
     final_decision_note TEXT NULL,
-    final_decision_recorded_at TIMESTAMP WITH TIME ZONE NULL,
+    final_decision_recorded_at DATETIME(6) NULL,
     final_decision_recorded_by_id BIGINT NULL,
     final_decision_divergence_alert BOOLEAN NOT NULL DEFAULT FALSE,
 
-    soft_deleted_at TIMESTAMP WITH TIME ZONE NULL,
+    soft_deleted_at DATETIME(6) NULL,
 
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_service_applications_protocol UNIQUE (protocol),
     CONSTRAINT fk_service_applications_term FOREIGN KEY (term_id) REFERENCES academic_terms(id) ON DELETE RESTRICT,
@@ -341,8 +341,8 @@ CREATE TABLE catalog_options (
     code VARCHAR(50) NOT NULL,
     label VARCHAR(100) NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_catalog_options_category_code UNIQUE (category, code),
     CONSTRAINT chk_catalog_options_category CHECK (
@@ -359,11 +359,11 @@ Relaciona inscrições com opções de catálogo.
 
 ```sql
 CREATE TABLE application_catalog_selections (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     application_id BIGINT NOT NULL,
     option_id SMALLINT NOT NULL,
     other_text VARCHAR(255) NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT uq_application_catalog_selections UNIQUE (application_id, option_id),
     CONSTRAINT fk_app_catalog_selections_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE CASCADE,
@@ -388,8 +388,8 @@ CREATE TABLE file_assets (
     purpose VARCHAR(50) NOT NULL,
     application_id BIGINT NULL,
     uploaded_by BIGINT NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_file_assets_storage_key UNIQUE (storage_key),
     CONSTRAINT fk_file_assets_application FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE SET NULL,
@@ -406,11 +406,11 @@ Anexos manuais de inscrição.
 
 ```sql
 CREATE TABLE application_attachments (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     application_id BIGINT NOT NULL,
     file_asset_id UUID NOT NULL,
     description VARCHAR(255) NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT uq_application_attachments_file UNIQUE (file_asset_id),
     CONSTRAINT fk_app_attachments_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE CASCADE,
@@ -426,7 +426,7 @@ Submissões de dados para auditoria (Fluxo do Docente).
 
 ```sql
 CREATE TABLE dataset_audit_submissions (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     application_id BIGINT NOT NULL,
     submitted_by BIGINT NULL,
     submission_channel VARCHAR(20) NOT NULL,
@@ -435,9 +435,9 @@ CREATE TABLE dataset_audit_submissions (
     external_link_declaration BOOLEAN NOT NULL DEFAULT FALSE,
     note TEXT NULL,
     state VARCHAR(30) NOT NULL DEFAULT 'submitted',
-    submitted_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    submitted_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT fk_audit_submissions_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE RESTRICT,
     CONSTRAINT fk_audit_submissions_user FOREIGN KEY (submitted_by) REFERENCES users(id) ON DELETE SET NULL,
@@ -452,13 +452,13 @@ CREATE TABLE dataset_audit_submissions (
 
 ```sql
 CREATE TABLE dataset_audit_reviews (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     submission_id BIGINT NOT NULL,
     reviewer_id BIGINT NULL,
     outcome VARCHAR(20) NOT NULL,
     note TEXT NULL,
-    reviewed_at TIMESTAMP WITH TIME ZONE NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at DATETIME(6) NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT uq_dataset_audit_reviews_submission UNIQUE (submission_id),
     CONSTRAINT fk_audit_reviews_submission FOREIGN KEY (submission_id) REFERENCES dataset_audit_submissions(id) ON DELETE CASCADE,
@@ -466,15 +466,15 @@ CREATE TABLE dataset_audit_reviews (
 );
 
 CREATE TABLE dataset_audit_resolutions (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     submission_id BIGINT NOT NULL,
     application_id BIGINT NOT NULL,
     target_term_id BIGINT NULL,
     decided_by BIGINT NULL,
     resolution VARCHAR(30) NOT NULL,
     note TEXT NULL,
-    decided_at TIMESTAMP WITH TIME ZONE NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided_at DATETIME(6) NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT uq_dataset_audit_resolutions_submission UNIQUE (submission_id),
     CONSTRAINT fk_audit_resolutions_submission FOREIGN KEY (submission_id) REFERENCES dataset_audit_submissions(id) ON DELETE CASCADE,
@@ -490,7 +490,7 @@ Tabela abstrata das "Taxas devidas" que devem ser pagas (Base para o sistema fin
 
 ```sql
 CREATE TABLE fee_requirements (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     application_id BIGINT NOT NULL,
     fee_type VARCHAR(30) NOT NULL,
     base_amount DECIMAL(10,2) NOT NULL,
@@ -501,10 +501,10 @@ CREATE TABLE fee_requirements (
     is_waived BOOLEAN NOT NULL DEFAULT FALSE,
     waiver_reason VARCHAR(255) NULL,
     is_canceled BOOLEAN NOT NULL DEFAULT FALSE,
-    canceled_at TIMESTAMP WITH TIME ZONE NULL,
+    canceled_at DATETIME(6) NULL,
     cancel_reason VARCHAR(255) NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT fk_fee_requirements_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE RESTRICT
 );
@@ -518,18 +518,18 @@ Registra as tentativas/instâncias de pagamento atreladas a uma `fee_requirement
 
 ```sql
 CREATE TABLE payment_instruments (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     fee_requirement_id BIGINT NOT NULL,
     method VARCHAR(20) NOT NULL,
     state VARCHAR(30) NOT NULL DEFAULT 'created',
     amount DECIMAL(10,2) NOT NULL,
-    expires_at TIMESTAMP WITH TIME ZONE NULL,
-    paid_at TIMESTAMP WITH TIME ZONE NULL,
+    expires_at DATETIME(6) NULL,
+    paid_at DATETIME(6) NULL,
     created_by BIGINT NULL,
     superseded_by BIGINT NULL,
     active_unique_fee_token BIGINT NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_payment_instruments_active UNIQUE (active_unique_fee_token),
     CONSTRAINT fk_payment_instruments_fee FOREIGN KEY (fee_requirement_id) REFERENCES fee_requirements(id) ON DELETE RESTRICT,
@@ -540,20 +540,20 @@ CREATE TABLE payment_instruments (
 #### Detalhes Específicos (Pix e Boleto)
 ```sql
 CREATE TABLE pix_payment_instruments (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     payment_instrument_id BIGINT NOT NULL,
     pix_reference VARCHAR(35) NOT NULL,
     qr_code_payload VARCHAR(255) NOT NULL,
     qr_code_image_asset_id UUID NULL,
     external_status VARCHAR(20) NULL,
-    generated_at TIMESTAMP WITH TIME ZONE NULL,
-    expires_at TIMESTAMP WITH TIME ZONE NULL,
-    paid_at TIMESTAMP WITH TIME ZONE NULL,
+    generated_at DATETIME(6) NULL,
+    expires_at DATETIME(6) NULL,
+    paid_at DATETIME(6) NULL,
     payer_name VARCHAR(150) NULL,
     payer_tax_id VARCHAR(14) NULL,
     bank_return_code VARCHAR(35) NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_pix_payment_instruments_payment UNIQUE (payment_instrument_id),
     CONSTRAINT uq_pix_payment_instruments_ref UNIQUE (pix_reference),
@@ -561,7 +561,7 @@ CREATE TABLE pix_payment_instruments (
 );
 
 CREATE TABLE bank_slip_payment_instruments (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     payment_instrument_id BIGINT NOT NULL,
     bank_slip_reference VARCHAR(60) NOT NULL,
     due_date DATE NULL,
@@ -573,8 +573,8 @@ CREATE TABLE bank_slip_payment_instruments (
     payment_date DATE NULL,
     cancellation_date DATE NULL,
     pdf_asset_id UUID NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_bank_slip_payment_instruments_payment UNIQUE (payment_instrument_id),
     CONSTRAINT uq_bank_slip_payment_instruments_ref UNIQUE (bank_slip_reference),
@@ -582,12 +582,12 @@ CREATE TABLE bank_slip_payment_instruments (
 );
 
 CREATE TABLE manual_payment_confirmations (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     payment_instrument_id BIGINT NOT NULL,
     confirmed_by BIGINT NULL,
-    confirmed_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    confirmed_at DATETIME(6) NOT NULL,
     note TEXT NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT uq_manual_payment_confirmations_payment UNIQUE (payment_instrument_id),
     CONSTRAINT fk_manual_payment_confirmations_payment FOREIGN KEY (payment_instrument_id) REFERENCES payment_instruments(id) ON DELETE CASCADE
@@ -600,36 +600,36 @@ CREATE TABLE manual_payment_confirmations (
 
 ```sql
 CREATE TABLE pix_webhook_events (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     pix_reference VARCHAR(35) NOT NULL,
     raw_payload JSONB NOT NULL,
     token_valid BOOLEAN NOT NULL DEFAULT FALSE,
     processed BOOLEAN NOT NULL DEFAULT FALSE,
     error_message TEXT NULL,
-    received_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    received_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE payment_events (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     application_id BIGINT NULL,
     fee_requirement_id BIGINT NULL,
     payment_instrument_id BIGINT NULL,
     event_code VARCHAR(100) NOT NULL,
     description TEXT NULL,
     metadata JSONB NULL,
-    occurred_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    occurred_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE application_events (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     application_id BIGINT NOT NULL,
     event_code VARCHAR(100) NOT NULL,
     description TEXT NULL,
     actor_id BIGINT NULL,
     metadata JSONB NULL,
-    occurred_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    occurred_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
@@ -639,7 +639,7 @@ CREATE TABLE application_events (
 
 ```sql
 CREATE TABLE project_screenings (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     application_id BIGINT NOT NULL,
     scheduled_date DATE NOT NULL,
     scheduled_time TIME NOT NULL,
@@ -650,15 +650,15 @@ CREATE TABLE project_screenings (
     decision_note TEXT NULL,
     teacher_feedback VARCHAR(50) NULL,
     state VARCHAR(20) NOT NULL DEFAULT 'scheduled',
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_project_screenings_application UNIQUE (application_id),
     CONSTRAINT fk_project_screenings_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE RESTRICT
 );
 
 CREATE TABLE consultation_meetings (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     application_id BIGINT NOT NULL,
     scheduled_date DATE NOT NULL,
     scheduled_time TIME NOT NULL,
@@ -669,8 +669,8 @@ CREATE TABLE consultation_meetings (
     decision_note TEXT NULL,
     teacher_feedback VARCHAR(50) NULL,
     state VARCHAR(20) NOT NULL DEFAULT 'scheduled',
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_consultation_meetings_application UNIQUE (application_id),
     CONSTRAINT fk_consultation_meetings_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE RESTRICT
@@ -683,7 +683,7 @@ CREATE TABLE consultation_meetings (
 
 ```sql
 CREATE TABLE notification_templates (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     code VARCHAR(100) NOT NULL,
     name VARCHAR(255) NOT NULL,
     description VARCHAR(255) NULL,
@@ -691,14 +691,14 @@ CREATE TABLE notification_templates (
     subject VARCHAR(255) NOT NULL,
     body TEXT NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT uq_notification_templates_code UNIQUE (code)
 );
 
 CREATE TABLE legacy_ownership_claims (
-    id BIGSERIAL PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT NULL,
     application_id BIGINT NULL,
     protocol CHAR(9) NULL,
@@ -706,12 +706,12 @@ CREATE TABLE legacy_ownership_claims (
     contact_tax_id VARCHAR(20) NULL,
     status VARCHAR(30) NOT NULL DEFAULT 'pending',
     verification_token_hash VARCHAR(255) NULL,
-    code_expires_at TIMESTAMP WITH TIME ZONE NULL,
-    verified_at TIMESTAMP WITH TIME ZONE NULL,
+    code_expires_at DATETIME(6) NULL,
+    verified_at DATETIME(6) NULL,
     reviewed_by BIGINT NULL,
     review_note TEXT NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME(6) NOT NULL,
 
     CONSTRAINT fk_legacy_ownership_claims_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE SET NULL
 );

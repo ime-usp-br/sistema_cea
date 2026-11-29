@@ -617,7 +617,7 @@ def _boot_problems() -> list[str]:
         for marker in ('change-me', 'placeholder', 'starter', 'ci-secret', 'test-secret')
     ):
         problems.append('SECRET_KEY fraca ou placeholder em homolog/prod.')
-    if not PIX_WEBHOOK_TOKEN or PIX_WEBHOOK_TOKEN == 'dev-webhook-token':
+    if not PIX_WEBHOOK_TOKEN or PIX_WEBHOOK_TOKEN == 'dev-webhook-token':  # noqa: S105
         problems.append('PIX_WEBHOOK_TOKEN ausente ou default em homolog/prod.')
     if APP_ENV == 'prod':
         if _mail_driver in {'log', 'console'}:

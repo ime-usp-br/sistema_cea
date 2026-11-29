@@ -52,11 +52,19 @@ class FinancialCoreTests(TestCase):
         self.waiver_service = FeeWaiverService()
 
     # TST-PAY-101
-    def test_TST_PAY_101_isenção_percentual_incide_sobre_base(self) -> None:
+    # Cobre: TS-FEE-010
+    def test_TST_PAY_101_isencao_percentual_incide_sobre_base(self) -> None:
         self.fee.base_amount = Decimal("140.00")
         self.fee.adjustment_amount = Decimal("10.00")
         self.fee.amount = Decimal("150.00")
         self.fee.save()
+        instrument = PaymentInstrument.objects.create(
+            fee_requirement=self.fee,
+            method=PaymentInstrument.Method.PIX,
+            state=PaymentInstrument.State.ACTIVE,
+            amount=self.fee.amount,
+            active_unique_fee_token=self.fee.pk,
+        )
         waiver = self.waiver_service.apply_waiver(
             fee=self.fee,
             authority="cea",
@@ -65,12 +73,15 @@ class FinancialCoreTests(TestCase):
             percentage=Decimal("50.00"),
         )
         self.fee.refresh_from_db()
+        instrument.refresh_from_db()
         self.assertEqual(waiver.authority, FeeWaiver.Authority.CEA)
         self.assertEqual(self.fee.amount, Decimal("80.00"))
         self.assertTrue(self.fee.is_waived)
+        self.assertEqual(instrument.state, PaymentInstrument.State.CANCELED)
+        self.assertIsNone(instrument.active_unique_fee_token)
 
     # TST-PAY-102
-    def test_TST_PAY_102_isenção_fora_do_cea_rejeitada(self) -> None:
+    def test_TST_PAY_102_isencao_fora_do_cea_rejeitada(self) -> None:
         with self.assertRaises(WaiverError):
             self.waiver_service.apply_waiver(
                 fee=self.fee,
@@ -81,7 +92,7 @@ class FinancialCoreTests(TestCase):
             )
 
     # TST-PAY-103
-    def test_TST_PAY_103_isenção_maior_que_base_rejeitada(self) -> None:
+    def test_TST_PAY_103_isencao_maior_que_base_rejeitada(self) -> None:
         with self.assertRaises(WaiverError):
             self.waiver_service.apply_waiver(
                 fee=self.fee,
@@ -92,7 +103,8 @@ class FinancialCoreTests(TestCase):
             )
 
     # TST-PAY-104
-    def test_TST_PAY_104_isenção_reaplicada_atualiza_registro(self) -> None:
+    # Cobre: TS-FEE-011
+    def test_TST_PAY_104_isencao_reaplicada_atualiza_registro(self) -> None:
         self.waiver_service.apply_waiver(
             fee=self.fee,
             authority="cea",
@@ -127,6 +139,7 @@ class FinancialCoreTests(TestCase):
             )
 
     # TST-PAY-106
+    # Cobre: TS-REF-010
     def test_TST_PAY_106_reembolso_integral_executa_e_muda_estado(self) -> None:
         service = RefundRequestService()
         instrument = PaymentOrchestrationService().create_payment_instrument(
@@ -148,6 +161,7 @@ class FinancialCoreTests(TestCase):
         self.assertEqual(self.application.payment_state, "refunded")
 
     # TST-PAY-107
+    # Cobre: TS-MAN-010
     def test_TST_PAY_107_confirmacao_manual_com_valor_divergente_rejeitada(self) -> None:
         instrument = PaymentOrchestrationService().create_payment_instrument(
             fee_requirement=self.fee, method="pix", created_by=self.candidate

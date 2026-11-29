@@ -203,3 +203,39 @@ Se, durante a geração do código, você encontrar ambiguidade entre os documen
 2. Privilegie a **ARCHITECTURE.md** para decisões sobre onde colocar a lógica (qual serviço/classe criar).
 3. Privilegie o **TEST_SCENARIOS.md** para definir os critérios de aceite se o comportamento não estiver claro no schema.
 4. Caso a lógica de negócio exija uma suposição, pare e insira um comentário no formato `// TODO(AI-Assumption): <descrição>` ou solicite esclarecimento ao desenvolvedor humano que está revisando suas saídas.
+
+---
+
+## 9. Fluxo Acadêmico 09/11 (P0-5) e Regras Financeiras Canônicas
+
+A versão atual implementa o fluxo aprovado na reunião de 09/11/2026. Não
+reintroduza estados ou telas antigas:
+
+- **Parecer Final soberano:** o docente registra um único parecer; a Secretaria
+  pode divergir da auditoria apenas com alerta `final_decision_divergence_alert`.
+- **Seleção em levas:** `awaiting_audit_selection` → `awaiting_dataset_submission`
+  por lote sequencial no semestre.
+- **Transferência:** preserva `lifecycle_status`, `dataset_audit_state` e
+  histórico; `transferred` é legado e não é destino novo.
+- **Cancelamento/Lixeira:** `canceled` é cancelamento formal (Secretaria ou
+  candidato sem pagamento); Lixeira usa `soft_deleted_at` e bloqueia pagamento
+  confirmado/`requires_review`/devolução ativa/Pix válido.
+- **Isenção (`RN-022`):** exclusiva do CEA, com motivo e `amount = 0,00`; não
+  gera crédito de R$ 60 nem saldo reembolsável.
+- **Reembolso (`RN-028`):** administrativo, **integral** e idempotente;
+  devolução parcial é recusada com orientação.
+- **Verificação Ativa do Pix:** webhook idempotente com `processing_state`;
+  eventos pendentes são reprocessados com `?verificar=1`.
+
+### 9.1 Hardening de CI/Docker (P2-2)
+
+- Ruff roda com `S` (bandit) e `DJ` (flake8-django); exceções são apenas para
+  testes, factories e credenciais sintéticas de comando DEV.
+- CI executa `pip-audit`, `check --deploy` e
+  `scripts/check_coverage_gate.py` (módulos críticos + diff).
+- A imagem `runtime` é construída por `docker/Dockerfile` (contexto sem
+  `docs/`, `e2e/` e testes); a suíte usa `docker/Dockerfile.test`.
+- Actions e imagens base são pinadas por SHA/tag exata. Não use tags móveis.
+- O E2E P0 roda em PR e em push para `main` no modo host, sem socket Docker.
+- Docs de encerramento: `docs/COBERTURA_POR_RISCO.md` e
+  `docs/CUTOVER_DR.md`.

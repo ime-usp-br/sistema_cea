@@ -4,7 +4,7 @@
 # Builder: instala dependências em um virtualenv isolado.
 # Nenhuma ferramenta de build vai para a imagem final.
 # ---------------------------------------------------------------------------
-FROM python:3.14-slim-bookworm AS builder
+FROM python:3.14.10-slim-bookworm AS builder
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -31,17 +31,12 @@ COPY pyproject.toml poetry.lock ./
 RUN poetry install --no-interaction --no-ansi --no-root --only main
 
 # ---------------------------------------------------------------------------
-# Builder de testes: mesmo virtualenv + grupo dev (pytest, ruff, mypy...).
-# Usado apenas pelo alvo `test`, nunca pela imagem de deploy.
-# ---------------------------------------------------------------------------
-FROM builder AS builder-dev
-
-RUN poetry install --no-interaction --no-ansi --no-root --with dev
-
-# ---------------------------------------------------------------------------
 # Runtime: dependências de SO de runtime, código e usuário não-root.
+# A imagem de testes (pytest/ruff/mypy) vive em `docker/Dockerfile.test`,
+# para que o contexto de runtime possa excluir docs/e2e/testes no
+# `.dockerignore` sem retirar a suíte do alvo de testes.
 # ---------------------------------------------------------------------------
-FROM python:3.14-slim-bookworm AS runtime
+FROM python:3.14.10-slim-bookworm AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -85,23 +80,5 @@ RUN mkdir -p staticfiles media backups \
 USER appuser
 
 EXPOSE 8000
-
-ENTRYPOINT ["/app/docker/entrypoint.sh"]
-
-# ---------------------------------------------------------------------------
-# Alvo de testes: imagem de runtime + dependências de desenvolvimento.
-# `docker compose -f docker-compose.test.yml build --build-arg` usa target=test.
-# ---------------------------------------------------------------------------
-FROM runtime AS test
-
-USER root
-
-COPY --from=builder-dev /opt/venv /opt/venv
-COPY . .
-
-RUN chmod +x docker/entrypoint.sh scripts/*.sh \
-    && chown -R appuser:appgroup /app
-
-USER appuser
 
 ENTRYPOINT ["/app/docker/entrypoint.sh"]

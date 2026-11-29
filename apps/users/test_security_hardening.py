@@ -128,6 +128,7 @@ class CsrfAndMethodTests(TestCase):
         )
 
     # TST-SEC-105
+    # Cobre: TS-SEC-010
     def test_TST_SEC_105_reembolso_exige_post_com_csrf(self) -> None:
         client = Client(enforce_csrf_checks=True)
         client.force_login(self.staff)
@@ -173,6 +174,7 @@ class LocalLoginRestrictionTests(TestCase):
 class DevCommandGuardTests(TestCase):
     # TST-SEC-106
     @override_settings(APP_ENV="prod")
+    # Cobre: TS-SEC-011
     def test_TST_SEC_106_comandos_dev_bloqueados_em_prod(self) -> None:
         for command in (
             "seed_demo",

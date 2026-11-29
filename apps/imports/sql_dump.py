@@ -281,7 +281,7 @@ def _parse_values(text: str) -> list[list[Any]]:
 
 def extract_table(sql: str, table: str, columns: list[str]) -> list[dict[str, Any]]:
     pattern = re.compile(
-        r"INSERT INTO `" + re.escape(table) + r"` VALUES (.*?);\s*\n",
+        r"INSERT INTO `" + re.escape(table) + r"` VALUES (.*?);\s*\n",  # noqa: S608
         re.DOTALL,
     )
     rows: list[dict[str, Any]] = []
@@ -499,7 +499,7 @@ def _catalog_selections(app: dict[str, Any]) -> list[dict[str, Any]]:
         mapped = [(_tie_code(part), part) for part in parts]
         if len(parts) > 1 and all(code is not None for code, _ in mapped):
             for code, _part in mapped:
-                assert code is not None
+                assert code is not None  # noqa: S101 - garantido pelo all() acima
                 add("institutional_tie", code, (str(app.get("irOther")).strip() or None) if code == "other" else None)
         else:
             code = _tie_code(raw_tie)

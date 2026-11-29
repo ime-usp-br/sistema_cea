@@ -8,7 +8,7 @@
 # Build:
 #   docker compose -f docker-compose.e2e.yml build
 # Uso (recomendado): ./scripts/run_e2e.sh
-FROM python:3.12-slim-bookworm
+FROM python:3.12.16-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

@@ -275,6 +275,7 @@ class DocumentDownloadViewTests(TestCase):
         self.assertNotIn("Banco Oculto", html)
         self.assertNotIn("Dados Bancários", html)
 
+    # Cobre: TS-SEC-009
     # TST-DOC-010
     def test_ficha_outro_candidato_nao_pode_baixar(self) -> None:
         self.client.force_login(self.other)
