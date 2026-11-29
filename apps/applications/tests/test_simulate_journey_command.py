@@ -40,6 +40,7 @@ class SimulateJourneyCommandProjectTests(TestCase):
         self.assertEqual(app.payment_state, ServiceApplication.PaymentState.PAID)
         self.assertTrue(app.events.filter(event_code="payment.manual_confirmed").exists())
 
+    # TST-APP-053
     def test_sim_project_jornada_completa_até_aprovado_como_projeto(self) -> None:
         call_command("simulate_journey", "--modality", "project", "--all", "--method", "pix")
 
@@ -105,6 +106,7 @@ class SimulateJourneyCommandProjectTests(TestCase):
 
 
 class SimulateJourneyCommandConsultationTests(TestCase):
+    # TST-APP-054
     def test_sim_consulta_jornada_completa_até_aprovado_como_consulta(self) -> None:
         with override_settings(DEBUG=True):
             call_command(

@@ -61,6 +61,8 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-APP-050 | `apps/applications/tests.py` | `test_application_delete_view_exige_secretaria` |
 | TST-APP-051 | `apps/applications/tests/test_e2e_cleanup.py` | `test_e2e_cleanup_desativa_prefixo_preservando_seed` |
 | TST-APP-052 | `apps/applications/tests/test_e2e_cleanup.py` | `test_e2e_cleanup_purge_protocol_e_escopado` |
+| TST-APP-053 | `apps/applications/tests/test_simulate_journey_command.py` | `test_sim_project_jornada_completa_até_aprovado_como_projeto` |
+| TST-APP-054 | `apps/applications/tests/test_simulate_journey_command.py` | `test_sim_consulta_jornada_completa_até_aprovado_como_consulta` |
 | TST-APP-101 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_101_protocolo_aammddxxx_e_esgota_1000_combinacoes` |
 | TST-APP-102 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_102_falha_na_taxa_faz_rollback_completo` |
 | TST-APP-103 | `apps/applications/test_schema_p0_3.py` | `test_TST_APP_103_consulta_nasce_not_required_e_projeto_nulo` |
@@ -98,6 +100,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-BASE-016 | `apps/base/test_admin_screens.py` | `test_edicao_e_exclusao_no_admin_respeitam_permissoes` |
 | TST-BASE-017 | `apps/base/test_rate_limit.py` | `test_webhook_m2m_atras_do_npm_usa_ip_real_do_xff` |
 | TST-BASE-018 | `apps/base/test_rate_limit.py` | `test_webhook_sem_confianca_no_xff_sofre_429_artificial` |
+| TST-BASE-019 | `apps/base/tests.py` | `test_TST_BASE_019_validador_rejeita_teste_sem_id_e_ctn_malformado` |
 | TST-BSL-001 | `apps/bank_slips/test_polling.py` | `test_TST_BSL_001_GAP_006_task_de_polling_atualiza_boletos_pendentes` |
 | TST-BSL-002 | `apps/bank_slips/test_polling.py` | `test_TST_BSL_002_GAP_006_poller_ignora_boletos_ja_pagos` |
 | TST-BSL-003 | `apps/bank_slips/tests.py` | `test_TST_BSL_003_GAP_001_regeneracao_automatica_apenas_para_taxa_de_inscricao` |
