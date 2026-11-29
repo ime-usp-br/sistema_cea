@@ -374,6 +374,25 @@ RATE_LIMIT_WEBHOOK = env.int('RATE_LIMIT_WEBHOOK', default=60)
 RATE_LIMIT_DOWNLOAD = env.int('RATE_LIMIT_DOWNLOAD', default=30)
 RATE_LIMIT_POST = env.int('RATE_LIMIT_POST', default=20)
 
+# ---- Registro de leitura docente (RGN-002/RGN-015) ----
+# Retenção das linhas do log de leitura: padrão 180 dias, faixa normativa
+# obrigatória de 90 a 365 dias.
+_data_access_retention_days = env.int(
+    'DATA_ACCESS_LOG_RETENTION_DAYS', default=180
+)
+DATA_ACCESS_LOG_RETENTION_DAYS = min(max(_data_access_retention_days, 90), 365)
+# IP e user-agent são pseudonimizados (hash) e zerados após este prazo.
+DATA_ACCESS_LOG_ANONYMIZE_DAYS = env.int(
+    'DATA_ACCESS_LOG_ANONYMIZE_DAYS', default=30
+)
+# Limiar de enumeração por docente dentro da janela de monitoramento.
+TEACHER_READ_ALERT_THRESHOLD = env.int(
+    'TEACHER_READ_ALERT_THRESHOLD', default=100
+)
+TEACHER_READ_ALERT_WINDOW_HOURS = env.int(
+    'TEACHER_READ_ALERT_WINDOW_HOURS', default=24
+)
+
 # Celery
 # https://docs.celeryq.dev/en/stable/django/first-steps-with-django.html
 CELERY_BROKER_URL = REDIS_URL
@@ -421,6 +440,14 @@ CELERY_BEAT_SCHEDULE = {
     "retry-pending-notifications": {
         "task": "notifications.tasks.retry_pending_notification_dispatches_task",
         "schedule": 600.0,
+    },
+    "detect-teacher-enumeration": {
+        "task": "applications.tasks.detect_teacher_enumeration_task",
+        "schedule": 900.0,
+    },
+    "purge-data-access-logs": {
+        "task": "applications.tasks.purge_data_access_logs_task",
+        "schedule": 86400.0,
     },
 }
 

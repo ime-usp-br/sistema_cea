@@ -270,6 +270,10 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PIX-016 | `apps/pix/tests.py` | `test_webhook_recusa_ip_fora_da_allowlist` |
 | TST-PIX-017 | `apps/pix/tests.py` | `test_webhook_aceita_ip_da_allowlist` |
 | TST-PIX-018 | `apps/pix/tests.py` | `test_TST_PIX_018_segundo_pix_quitado_vai_para_revisao` |
+| TST-PRV-001 | `apps/applications/test_ctn_read_log.py` | `test_TST_PRV_001_alerta_de_enumeracao_sem_dados_pessoais` |
+| TST-PRV-002 | `apps/applications/test_ctn_read_log.py` | `test_TST_PRV_002_listagem_restrita_e_registra_consulta` |
+| TST-PRV-003 | `apps/applications/test_ctn_read_log.py` | `test_TST_PRV_003_retencao_e_anonimizacao_do_log` |
+| TST-PRV-004 | `apps/applications/test_ctn_read_log.py` | `test_TST_PRV_004_retencao_respeita_limites_90_365` |
 | TST-REF-CONC-001 | `apps/payments/test_ctn_refund.py` | `test_TST_REF_CONC_001_duas_solicitacoes_integrais_concorrentes` |
 | TST-REF-CONC-002 | `apps/payments/test_ctn_refund.py` | `test_TST_REF_CONC_002_duas_execucoes_intercaladas_sem_reler_estado` |
 | TST-REF-UPLOAD-001 | `apps/payments/test_ctn_refund.py` | `test_TST_REF_UPLOAD_001_falha_apaga_temporario` |

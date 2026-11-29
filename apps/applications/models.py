@@ -443,3 +443,42 @@ class ApplicationEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.application_id} - {self.event_code}"
+
+
+class DataAccessLog(models.Model):
+    """Registro de leitura docente para monitoramento de enumeração (RGN-002).
+
+    Guarda apenas identificadores pseudonimizados (hash) de IP e user-agent;
+    nomes e e-mails nunca são copiados para esta trilha. A retenção e a
+    anonimização são aplicadas por ``purge_data_access_logs_task``.
+    """
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="data_access_logs",
+    )
+    object_type = models.CharField(max_length=100)
+    object_id = models.CharField(max_length=64)
+    path = models.CharField(max_length=500)
+    ip_hash = models.CharField(max_length=64, null=True, blank=True)
+    user_agent_hash = models.CharField(max_length=64, null=True, blank=True)
+    anonymized_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "data_access_logs"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["actor", "created_at"],
+                name="idx_access_logs_actor_created",
+            ),
+            models.Index(
+                fields=["object_type", "object_id"],
+                name="idx_access_logs_object",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.actor_id} - {self.object_type}:{self.object_id}"

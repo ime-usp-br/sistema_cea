@@ -10,6 +10,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
 
+from applications.access_log import record_read_access
 from applications.models import ServiceApplication
 from base.errors import user_facing_error
 from users.mixins import RoleRequiredMixin
@@ -160,6 +161,13 @@ class TeacherReviewQueueView(RoleRequiredMixin, View):
             )
             .order_by("-submitted_at")
         )
+        record_read_access(
+            actor=request.user,
+            request=request,
+            object_type="dataset_audit_queue",
+            object_id="list",
+            path=request.path,
+        )
         return render(request, self.template_name, {"submissions": submissions})
 
 
@@ -190,6 +198,13 @@ class SubmissionFileDownloadView(RoleRequiredMixin, View):
                 asset.storage_key,
             )
             raise Http404("Arquivo não encontrado.") from exc
+        record_read_access(
+            actor=request.user,
+            request=request,
+            object_type="dataset_audit_submission",
+            object_id=submission.pk,
+            path=request.path,
+        )
         return FileResponse(
             handle,
             content_type=asset.content_type or "application/octet-stream",

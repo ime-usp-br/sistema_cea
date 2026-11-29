@@ -2,6 +2,7 @@ from typing import cast
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -18,6 +19,7 @@ from terms.utils import resolve_term, term_filter_id
 from users.mixins import RoleRequiredMixin
 from users.models import User
 
+from .access_log import record_access, record_read_access
 from .cancellation import (
     ApplicationCancellationService,
     ApplicationSoftDeleteService,
@@ -29,7 +31,7 @@ from .final_decision import (
     current_audit_reviewer_id,
 )
 from .forms import ApplicationContactUpdateForm, ApplicationForm, FinalDecisionForm
-from .models import ApplicationEvent, ServiceApplication
+from .models import ApplicationEvent, DataAccessLog, ServiceApplication
 from .privacy import (
     ContactUpdateService,
     PrivacyError,
@@ -196,6 +198,17 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
     template_name = "applications/application_detail.html"
     slug_field = "protocol"
     slug_url_kwarg = "protocol"
+
+    def get(self, request, *args, **kwargs):
+        response = super().get(request, *args, **kwargs)
+        record_read_access(
+            actor=request.user,
+            request=request,
+            object_type="service_application",
+            object_id=self.object.pk,
+            path=request.path,
+        )
+        return response
 
     def get_queryset(self):
         user = cast(User, self.request.user)
@@ -455,6 +468,56 @@ class EventListView(RoleRequiredMixin, View):
                     else ("all" if raw_term == "all" else None)
                 ),
                 **_filter_context(request, page_obj, page_size),
+            },
+        )
+
+
+class DataAccessLogListView(LoginRequiredMixin, View):
+    """Listagem somente leitura do log de leitura docente (RGN-002).
+
+    Acesso restrito a Administrador, superusuário ou perfil de Auditoria com a
+    permissão ``applications.view_dataaccesslog``. A própria consulta é
+    registrada na trilha, sem expor nomes ou e-mails.
+    """
+
+    template_name = "applications/read_log_list.html"
+
+    @staticmethod
+    def _allowed(user) -> bool:
+        if not getattr(user, "is_authenticated", False):
+            return False
+        if user.is_superuser or getattr(user, "role", None) == User.Role.ADMINISTRATOR:
+            return True
+        return bool(
+            user.is_staff and user.has_perm("applications.view_dataaccesslog")
+        )
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
+        if not self._allowed(request.user):
+            raise PermissionDenied("Você não tem permissão para acessar esta área.")
+        return super().dispatch(request, *args, **kwargs)
+
+    def get(self, request):
+        logs = DataAccessLog.objects.order_by("-created_at")
+        page_obj, page_size = paginate(request, logs)
+        record_access(
+            actor=request.user,
+            request=request,
+            object_type="data_access_log",
+            object_id="list",
+            path=request.path,
+            force=True,
+        )
+        return render(
+            request,
+            self.template_name,
+            {
+                "logs": page_obj.object_list,
+                "page_obj": page_obj,
+                "page_size": page_size,
+                "page_size_choices": PAGE_SIZE_CHOICES,
             },
         )
 
