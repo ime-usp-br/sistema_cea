@@ -63,6 +63,20 @@ def current_audit_reviewer_id(application: ServiceApplication) -> int | None:
     )
 
 
+def is_divergent(
+    application: ServiceApplication,
+    decision: str | ServiceApplication.FinalDecision,
+) -> bool:
+    """Indica se o Parecer pretendido diverge do resultado da auditoria."""
+    decision_enum = ServiceApplication.FinalDecision(decision)
+    audit_state = application.dataset_audit_state
+    if decision_enum == ServiceApplication.FinalDecision.APPROVED_AS_PROJECT:
+        return audit_state != ServiceApplication.DatasetAuditState.APPROVED
+    if decision_enum == ServiceApplication.FinalDecision.NOT_APPROVED:
+        return audit_state == ServiceApplication.DatasetAuditState.APPROVED
+    return False
+
+
 class FinalDecisionService:
     """Registra o Parecer Final soberano e aplica a simetria financeira."""
 
@@ -76,6 +90,7 @@ class FinalDecisionService:
         decided_by: Any,
         decision: str,
         note: str | None = None,
+        acknowledge_divergence: bool = False,
         exception_approved_by: Any = None,
         exception_reason: str | None = None,
     ) -> ServiceApplication:
@@ -109,6 +124,11 @@ class FinalDecisionService:
             )
 
             divergence = self._is_divergent(locked, decision_enum)
+            self._assert_divergence_acknowledged(
+                divergence=divergence,
+                acknowledge_divergence=acknowledge_divergence,
+                note=note,
+            )
             from audits.services import close_current_submissions
 
             close_current_submissions(locked)
@@ -313,15 +333,30 @@ class FinalDecisionService:
         return None
 
     @staticmethod
+    def _assert_divergence_acknowledged(
+        *,
+        divergence: bool,
+        acknowledge_divergence: bool,
+        note: str | None,
+    ) -> None:
+        if not divergence:
+            return
+        if not acknowledge_divergence:
+            raise FinalDecisionError(
+                "O Parecer divergente da auditoria exige ciência registrada "
+                "do alerta de divergência."
+            )
+        if not (note or "").strip():
+            raise FinalDecisionError(
+                "O Parecer divergente da auditoria exige fundamentação "
+                "registrada."
+            )
+
+    @staticmethod
     def _is_divergent(
         application: ServiceApplication, decision: ServiceApplication.FinalDecision
     ) -> bool:
-        audit_state = application.dataset_audit_state
-        if decision == ServiceApplication.FinalDecision.APPROVED_AS_PROJECT:
-            return audit_state != ServiceApplication.DatasetAuditState.APPROVED
-        if decision == ServiceApplication.FinalDecision.NOT_APPROVED:
-            return audit_state == ServiceApplication.DatasetAuditState.APPROVED
-        return False
+        return is_divergent(application, decision)
 
     # ------------------------------------------------------------------
     # Aplicação dos resultados

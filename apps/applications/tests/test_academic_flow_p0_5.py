@@ -155,6 +155,8 @@ class AcademicFlowTests(TestCase):
             application=application,
             decided_by=self.secretariat,
             decision="approved_as_project",
+            note="Aprovação soberana fundamentada.",
+            acknowledge_divergence=True,
         )
         application.refresh_from_db()
         self.assertEqual(
@@ -180,6 +182,8 @@ class AcademicFlowTests(TestCase):
             application=application,
             decided_by=self.secretariat,
             decision="not_approved",
+            note="Encerramento soberano fundamentado.",
+            acknowledge_divergence=True,
         )
         application.refresh_from_db()
         submission.refresh_from_db()

@@ -719,12 +719,18 @@ class FinalDecisionView(RoleRequiredMixin, View):
         return render(
             request,
             self.template_name,
-            self._context(request, application, FinalDecisionForm(actor=request.user)),
+            self._context(
+                request,
+                application,
+                FinalDecisionForm(actor=request.user, application=application),
+            ),
         )
 
     def post(self, request, protocol: str):
         application = self.get_application(protocol)
-        form = FinalDecisionForm(request.POST, actor=request.user)
+        form = FinalDecisionForm(
+            request.POST, actor=request.user, application=application
+        )
         if not form.is_valid():
             return render(
                 request,
@@ -738,6 +744,9 @@ class FinalDecisionView(RoleRequiredMixin, View):
                 decided_by=cast(User, request.user),
                 decision=form.cleaned_data["decision"],
                 note=form.cleaned_data.get("note") or None,
+                acknowledge_divergence=form.cleaned_data.get(
+                    "acknowledge_divergence", False
+                ),
                 exception_approved_by=form.cleaned_data.get("exception_approved_by"),
                 exception_reason=form.cleaned_data.get("exception_reason") or None,
             )

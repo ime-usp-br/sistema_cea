@@ -526,10 +526,11 @@ class FinalDecisionForm(forms.Form):
         label="Motivo da exceção de segregação",
     )
 
-    def __init__(self, *args, actor=None, **kwargs):
+    def __init__(self, *args, actor=None, application=None, **kwargs):
         super().__init__(*args, **kwargs)
         from django.db.models import Q
 
+        self.application = application
         candidates = User.objects.filter(
             Q(is_superuser=True) | Q(role=User.Role.ADMINISTRATOR),
             is_active=True,
@@ -540,6 +541,26 @@ class FinalDecisionForm(forms.Form):
             forms.ModelChoiceField, self.fields["exception_approved_by"]
         )
         approver_field.queryset = candidates
+
+    def clean(self):
+        cleaned_data = super().clean()
+        decision = cleaned_data.get("decision")
+        if decision and self.application is not None:
+            from .final_decision import is_divergent
+
+            if is_divergent(self.application, decision):
+                if not (cleaned_data.get("note") or "").strip():
+                    self.add_error(
+                        "note",
+                        "O Parecer divergente da auditoria exige fundamentação.",
+                    )
+                if not cleaned_data.get("acknowledge_divergence"):
+                    self.add_error(
+                        "acknowledge_divergence",
+                        "Confirme a ciência do alerta de divergência para "
+                        "registrar o Parecer Final.",
+                    )
+        return cleaned_data
 
 
 class ApplicationContactUpdateForm(forms.ModelForm):
