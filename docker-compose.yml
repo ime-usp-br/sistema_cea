@@ -6,6 +6,10 @@
 # - Nenhuma porta é publicada. O Nginx Proxy Manager (NPM) alcança o container
 #   pela rede externa `web`, no alias `sistema-cea-<env>-web:${WEB_PORT}`.
 # - Nenhum bind mount de código-fonte e nenhum env_file obrigatório.
+# - A imagem é imutável (CI -> GHCR) e vem de APP_IMAGE; não há build no host.
+#   O `build:` existe apenas em docker-compose.local.yml (hot reload).
+# - Monitoramento (beszel-agent) é overlay opcional:
+#   docker-compose.monitoring.yml, com BESZEL_KEY/BESZEL_TOKEN via ambiente.
 #
 # Variáveis obrigatórias usam ${VAR:?mensagem} e falham cedo quando ausentes.
 
@@ -24,6 +28,8 @@ x-app-environment: &app-environment
   SECRET_KEY: "${SECRET_KEY:?defina SECRET_KEY}"
   ALLOWED_HOSTS: "${ALLOWED_HOSTS:?defina ALLOWED_HOSTS}"
   APP_URL: "${APP_URL:-}"
+  # Commit da imagem publicada no GHCR (visível no log de boot).
+  GIT_SHA: "${GIT_SHA:-unknown}"
   TZ: "${TZ:-America/Sao_Paulo}"
   WEB_PORT: "${WEB_PORT:-8000}"
   GUNICORN_WORKERS: "${GUNICORN_WORKERS:-3}"
@@ -82,12 +88,18 @@ x-app-environment: &app-environment
   SENHAUNICA_ENV: "${SENHAUNICA_ENV:-}"
   SENHAUNICA_OAUTH_BASE_URL: "${SENHAUNICA_OAUTH_BASE_URL:-}"
   SENHAUNICA_LOGIN_REDIRECT_URL: "${SENHAUNICA_LOGIN_REDIRECT_URL:-/}"
+  # Números USP promovidos a Administrador no login pela Senha Única.
+  ADMIN_CODPES: "${ADMIN_CODPES:-}"
+  # Simulação de pagamento: permitida em dev/homolog, proibida em prod.
+  ALLOW_PAYMENT_SIMULATION: "${ALLOW_PAYMENT_SIMULATION:-False}"
 
   # --- Pix (WSPIX) --------------------------------------------------------
   PIX_BASE_URL: "${PIX_BASE_URL:-}"
   PIX_USERNAME: "${PIX_USERNAME:-}"
   PIX_PASSWORD: "${PIX_PASSWORD:-}"
   PIX_WEBHOOK_TOKEN: "${PIX_WEBHOOK_TOKEN:-}"
+  # Allowlist opcional de IPs de origem do webhook (separados por vírgula).
+  PIX_WEBHOOK_ALLOWED_IPS: "${PIX_WEBHOOK_ALLOWED_IPS:-}"
   PIX_EXPIRATION_SECONDS: "${PIX_EXPIRATION_SECONDS:-3600}"
   PIX_CODIGO_FONTE_RECURSO: "${PIX_CODIGO_FONTE_RECURSO:-423}"
   PIX_CODIGO_UNIDADE_DESPESA: "${PIX_CODIGO_UNIDADE_DESPESA:-1}"
@@ -125,11 +137,7 @@ x-app-environment: &app-environment
 
 services:
   web:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-      target: runtime
-    image: "${APP_IMAGE:-sistema-cea-app:latest}"
+    image: "${APP_IMAGE:?defina APP_IMAGE com a tag imutável do GHCR}"
     restart: unless-stopped
     stop_grace_period: 30s
     mem_limit: "${WEB_MEM_LIMIT:-512m}"
@@ -156,29 +164,9 @@ services:
       retries: 3
       start_period: 60s
 
-  beszel-agent:
-    image: henrygd/beszel-agent
-    container_name: beszel-agent
-    restart: unless-stopped
-    network_mode: host
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./beszel_agent_data:/var/lib/beszel-agent
-      # monitor other disks / partitions by mounting a folder in /extra-filesystems
-      # - /mnt/disk/.beszel:/extra-filesystems/sda1:ro
-    environment:
-      LISTEN: 45876
-      KEY: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK614Jz78IgPkBjaNbHtGsg0w12oJ0cb5I7BDKxZJabK'
-      TOKEN: 74dfa7b1-0270-4ac7-a48d-578396648e5f
-      HUB_URL: https://monitor.dos.ime.usp.br
-
   # Mesma imagem do web. Sem portas, sem rede `web`, sem migrações/seeders.
   worker:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-      target: runtime
-    image: "${APP_IMAGE:-sistema-cea-app:latest}"
+    image: "${APP_IMAGE:?defina APP_IMAGE com a tag imutável do GHCR}"
     restart: unless-stopped
     stop_grace_period: 60s
     mem_limit: "${WORKER_MEM_LIMIT:-512m}"
@@ -198,11 +186,7 @@ services:
 
   # Beat único: agenda os jobs periódicos (RN-020). Sem portas e sem rede `web`.
   beat:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-      target: runtime
-    image: "${APP_IMAGE:-sistema-cea-app:latest}"
+    image: "${APP_IMAGE:?defina APP_IMAGE com a tag imutável do GHCR}"
     restart: unless-stopped
     stop_grace_period: 30s
     mem_limit: "${BEAT_MEM_LIMIT:-192m}"

@@ -1,0 +1,36 @@
+# Overlay OPCIONAL de monitoramento (beszel-agent).
+#
+# NÃO faz parte da stack principal de deploy e NÃO é aplicado pelo Portainer
+# por padrão. O objetivo é manter credenciais e mounts do agente fora do
+# `docker-compose.yml` (SEC F-002/003, 9b=Sim).
+#
+# Uso explícito:
+#   BESZEL_KEY=... BESZEL_TOKEN=... \
+#     docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+#
+# Requisitos:
+#   - a stack principal já configurada (APP_IMAGE, APP_ENV, DB_*, etc.);
+#   - BESZEL_KEY e BESZEL_TOKEN definidos no ambiente/Portainer ou secret manager.
+
+services:
+  beszel-agent:
+    image: henrygd/beszel-agent
+    container_name: beszel-agent
+    restart: unless-stopped
+    # O agente escuta na porta do host definida em BESZEL_LISTEN.
+    network_mode: host
+    volumes:
+      # Acesso read-only ao Docker para métricas de containers.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Estado persistente do agente (volume nomeado, sem bind mount de código).
+      - beszel_agent_data:/var/lib/beszel-agent
+      # Para monitorar discos/partições adicionais, monte read-only, ex.:
+      # - /mnt/disk/.beszel:/extra-filesystems/sda1:ro
+    environment:
+      LISTEN: "${BESZEL_LISTEN:-45876}"
+      KEY: "${BESZEL_KEY:?defina BESZEL_KEY no ambiente/Portainer}"
+      TOKEN: "${BESZEL_TOKEN:?defina BESZEL_TOKEN no ambiente/Portainer}"
+      HUB_URL: "${BESZEL_HUB_URL:-https://monitor.dos.ime.usp.br}"
+
+volumes:
+  beszel_agent_data:

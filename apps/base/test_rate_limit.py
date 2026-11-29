@@ -85,6 +85,58 @@ class RateLimitTests(TestCase):
         self.assertEqual(first.status_code, 401)
         self.assertEqual(second.status_code, 429)
 
+    @override_settings(RATE_LIMIT_WEBHOOK=1, RATE_LIMIT_TRUST_X_FORWARDED_FOR=True)
+    # TST-BASE-017
+    def test_webhook_m2m_atras_do_npm_usa_ip_real_do_xff(self) -> None:
+        payload = json.dumps({"idfpix": "xff", "status": "Pago"})
+        first = self.client.post(
+            reverse("pix:webhook"),
+            data=payload,
+            content_type="application/json",
+            REMOTE_ADDR="10.0.0.10",
+            HTTP_X_FORWARDED_FOR="198.51.100.20",
+        )
+        second = self.client.post(
+            reverse("pix:webhook"),
+            data=payload,
+            content_type="application/json",
+            REMOTE_ADDR="10.0.0.10",
+            HTTP_X_FORWARDED_FOR="198.51.100.20",
+        )
+        other_origin = self.client.post(
+            reverse("pix:webhook"),
+            data=payload,
+            content_type="application/json",
+            REMOTE_ADDR="10.0.0.10",
+            HTTP_X_FORWARDED_FOR="198.51.100.21",
+        )
+        self.assertEqual(first.status_code, 401)
+        self.assertEqual(second.status_code, 429)
+        # Outro IP de origem (ex.: WSPIX) não herda o 429 do proxy.
+        self.assertEqual(other_origin.status_code, 401)
+
+    @override_settings(RATE_LIMIT_WEBHOOK=1, RATE_LIMIT_TRUST_X_FORWARDED_FOR=False)
+    # TST-BASE-018
+    def test_webhook_sem_confianca_no_xff_sofre_429_artificial(self) -> None:
+        payload = json.dumps({"idfpix": "xff-nao-confiado", "status": "Pago"})
+        first = self.client.post(
+            reverse("pix:webhook"),
+            data=payload,
+            content_type="application/json",
+            REMOTE_ADDR="10.0.0.10",
+            HTTP_X_FORWARDED_FOR="198.51.100.20",
+        )
+        second = self.client.post(
+            reverse("pix:webhook"),
+            data=payload,
+            content_type="application/json",
+            REMOTE_ADDR="10.0.0.10",
+            HTTP_X_FORWARDED_FOR="198.51.100.21",
+        )
+        self.assertEqual(first.status_code, 401)
+        # Sem confiança explícita, o bucket é o IP do NPM e colide (API-006).
+        self.assertEqual(second.status_code, 429)
+
     # TST-BASE-004
     def test_post_limita_por_usuario(self) -> None:
         user = User.objects.create_user(

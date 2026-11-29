@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import ipaddress
 import os
 import sys
 from pathlib import Path
@@ -493,6 +494,28 @@ PIX_CODIGO_UNIDADE_DESPESA = env.int('PIX_CODIGO_UNIDADE_DESPESA', default=1)
 PIX_ESTRUTURA_HIERARQUICA = env('PIX_ESTRUTURA_HIERARQUICA', default='\\DISTRIBUIDOR')
 # Máximo de dias aceito para o período de reconciliação (listarConcluidos).
 PIX_RECONCILIATION_MAX_DAYS = env.int('PIX_RECONCILIATION_MAX_DAYS', default=30)
+
+# Allowlist opcional de IPs de origem do webhook Pix (DEC-050). Vazio libera
+# qualquer origem, mantendo o token forte como defesa primária. Aceita lista
+# separada por vírgula, ponto e vírgula ou espaço.
+def _parse_ip_allowlist(raw: str) -> frozenset[str]:
+    items = raw.replace(';', ',').replace(' ', ',').split(',')
+    addresses: set[str] = set()
+    for item in (value.strip() for value in items):
+        if not item:
+            continue
+        try:
+            addresses.add(str(ipaddress.ip_address(item)))
+        except ValueError as exc:
+            raise ImproperlyConfigured(
+                f'PIX_WEBHOOK_ALLOWED_IPS contém IP inválido: {item!r}.'
+            ) from exc
+    return frozenset(addresses)
+
+
+PIX_WEBHOOK_ALLOWED_IPS = _parse_ip_allowlist(
+    env('PIX_WEBHOOK_ALLOWED_IPS', default='')
+)
 
 
 # ---- Integração Boleto (SOAP/WSDL) ----

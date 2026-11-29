@@ -8,15 +8,19 @@ COMPOSE_PROJECT_NAME ?= sistema_cea
 COMPOSE ?= docker compose -p $(COMPOSE_PROJECT_NAME)
 COMPOSE_FILE ?= docker-compose.yml
 APP_SERVICE ?= web
+# Somente validação local: no deploy, APP_IMAGE vem do Portainer com a tag SHA.
+APP_IMAGE ?= sistema-cea-app:local
+export APP_IMAGE
 FILE ?=
 RESTORE_ARGS ?=
 
-.PHONY: help up up-local down migrate seed test test-e2e logs ps health config prod-check shell db-check backup-db restore-db
+.PHONY: help up up-local pull down migrate seed test test-e2e logs ps health config config-monitoring prod-check shell db-check backup-db restore-db
 
 help:
 	@echo "Alvos disponíveis:"
-	@echo "  up            Sobe a stack única de aplicação (variáveis do ambiente atual)"
+	@echo "  up            Sobe a stack com a imagem APP_IMAGE (sem build local)"
 	@echo "  up-local      Sobe com hot reload local (docker-compose.local.yml)"
+	@echo "  pull          Puxa a imagem imutável APP_IMAGE do registry"
 	@echo "  down          Derruba a stack de aplicação"
 	@echo "  migrate       Roda as migrações no serviço web"
 	@echo "  seed          Roda seed_demo (bloqueado em APP_ENV=prod)"
@@ -26,17 +30,21 @@ help:
 	@echo "  ps            Status dos serviços"
 	@echo "  health        Valida o healthcheck da aplicação"
 	@echo "  config        Valida docker compose config"
-	@echo "  prod-check    Valida ausência de banco/portas/bind mounts na stack"
+	@echo "  config-monitoring  Valida a stack + overlay de monitoramento"
+	@echo "  prod-check    Valida ausência de banco/portas/bind/build/segredos"
 	@echo "  shell         Abre shell no container web"
 	@echo "  db-check      Valida a conexão com o banco externo por domínio"
 	@echo "  backup-db     Executa scripts/backup-db.sh dentro do container"
 	@echo "  restore-db    Restaura um backup (FILE=... [--confirm-prod])"
 
 up:
-	$(COMPOSE) -f $(COMPOSE_FILE) up -d --build
+	$(COMPOSE) -f $(COMPOSE_FILE) up -d
 
 up-local:
 	$(COMPOSE) -f docker-compose.yml -f docker-compose.local.yml up -d --build
+
+pull:
+	$(COMPOSE) -f $(COMPOSE_FILE) pull
 
 down:
 	$(COMPOSE) -f $(COMPOSE_FILE) down
@@ -67,6 +75,9 @@ health:
 
 config:
 	$(COMPOSE) -f $(COMPOSE_FILE) config
+
+config-monitoring:
+	$(COMPOSE) -f docker-compose.yml -f docker-compose.monitoring.yml config
 
 prod-check:
 	COMPOSE_FILE=$(COMPOSE_FILE) ./scripts/prod-check.sh

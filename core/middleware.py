@@ -40,7 +40,14 @@ def _hash_identifier(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:48]
 
 
-def _client_ip(request: HttpRequest) -> str:
+def client_ip(request: HttpRequest) -> str:
+    """IP real do cliente, confiando no X-Forwarded-For quando configurado.
+
+    Atrás do NPM, sem ``RATE_LIMIT_TRUST_X_FORWARDED_FOR=True``, todos os
+    requests compartilhariam o IP do proxy e o webhook M2M poderia sofrer 429
+    artificial (API-006). Com a confiança explícita, cada origem (ex.: WSPIX)
+    possui seu próprio balde.
+    """
     if getattr(settings, "RATE_LIMIT_TRUST_X_FORWARDED_FOR", False):
         forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
         if forwarded:
@@ -52,7 +59,7 @@ def _user_identifier(request: HttpRequest) -> str:
     user = getattr(request, "user", None)
     if user is not None and user.is_authenticated:
         return f"user:{user.pk}"
-    return f"ip:{_client_ip(request)}"
+    return f"ip:{client_ip(request)}"
 
 
 def _login_identifier(request: HttpRequest) -> str:
@@ -62,7 +69,7 @@ def _login_identifier(request: HttpRequest) -> str:
     except Exception:  # pragma: no cover - POST malformado não deve derrubar o middleware
         username = ""
     return _hash_identifier(
-        f"{_client_ip(request)}:{username.strip().lower()}"
+        f"{client_ip(request)}:{username.strip().lower()}"
     )
 
 
@@ -94,7 +101,9 @@ def _classify(request: HttpRequest) -> tuple[RateLimitRule, str] | None:
                 int(getattr(settings, "RATE_LIMIT_WEBHOOK", 60)),
                 window,
             ),
-            f"ip:{_client_ip(request)}",
+            # Balde M2M dedicado por IP de origem (WSPIX), separado dos
+            # usuários interativos mesmo quando compartilham o NPM.
+            f"m2m:{client_ip(request)}",
         )
 
     if request.method == "GET" and any(marker in path for marker in DOWNLOAD_MARKERS):

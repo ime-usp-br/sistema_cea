@@ -40,6 +40,24 @@ _BASE_ENV = {
     "DB_CONNECTION": "mysql",
 }
 
+_DEPLOY_ENV = {
+    "APP_ENV": "homolog",
+    "DJANGO_ENV": "production",
+    "DEBUG": "False",
+    "SECRET_KEY": "chave-de-deploy-suficientemente-longa-1234567890",
+    "ALLOWED_HOSTS": "cea.sistemas.ime.usp.br",
+    "DB_HOST": "db.example.org",
+    "DB_CONNECTION": "mysql",
+    "DB_NAME": "cea",
+    "DB_USER": "cea",
+    "DB_PASSWORD": "cea",
+    "PIX_WEBHOOK_TOKEN": "token-webhook-producao-1234567890",
+    "PIX_BASE_URL": "https://uspdigital.usp.br/wspix/api",
+    "BANK_SLIP_WSDL_URL": "https://uspdigital.usp.br/wsboleto/wsdl/boleto.wsdl",
+    "MAIL_DRIVER": "smtp",
+    "ALLOW_PAYMENT_SIMULATION": "False",
+}
+
 
 def _run_settings(extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     env = {
@@ -135,6 +153,60 @@ class DatabaseSettingsBootTests(SimpleTestCase):
         self.assertIn("STRICT_TRANS_TABLES", options.get("init_command", ""))
         self.assertEqual(settings.DATABASES["default"]["CONN_MAX_AGE"], 60)
         self.assertTrue(settings.DATABASES["default"]["CONN_HEALTH_CHECKS"])
+
+
+class DeployParitySettingsBootTests(SimpleTestCase):
+    """Paridade homolog/prod e flag explícita de simulação (P1-4)."""
+
+    # TST-DEPLOY-001
+    def test_TST_DEPLOY_001_homolog_com_debug_true_falha_no_boot(self) -> None:
+        result = _run_settings({**_DEPLOY_ENV, "DEBUG": "True"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ImproperlyConfigured", result.stderr)
+        self.assertIn("DEBUG", result.stderr)
+
+    # TST-DEPLOY-002
+    def test_TST_DEPLOY_002_prod_com_simulacao_de_pagamento_falha_no_boot(
+        self,
+    ) -> None:
+        result = _run_settings(
+            {
+                **_DEPLOY_ENV,
+                "APP_ENV": "prod",
+                "ALLOW_PAYMENT_SIMULATION": "True",
+            }
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ImproperlyConfigured", result.stderr)
+        self.assertIn("ALLOW_PAYMENT_SIMULATION", result.stderr)
+
+    # TST-DEPLOY-003
+    def test_TST_DEPLOY_003_homolog_com_debug_false_permite_simulacao(
+        self,
+    ) -> None:
+        result = _run_settings(
+            {
+                **_DEPLOY_ENV,
+                "APP_ENV": "homolog",
+                "DEBUG": "False",
+                "ALLOW_PAYMENT_SIMULATION": "True",
+            }
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    # TST-DEPLOY-004
+    def test_TST_DEPLOY_004_ip_invalido_no_webhook_falha_no_boot(self) -> None:
+        result = _run_settings(
+            {
+                **_DEPLOY_ENV,
+                "APP_ENV": "dev",
+                "DJANGO_ENV": "development",
+                "PIX_WEBHOOK_ALLOWED_IPS": "203.0.113.10,nao-e-ip",
+            }
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ImproperlyConfigured", result.stderr)
+        self.assertIn("PIX_WEBHOOK_ALLOWED_IPS", result.stderr)
 
 
 @unittest.skipUnless(shutil.which("mysqldump"), "mariadb-client ausente")

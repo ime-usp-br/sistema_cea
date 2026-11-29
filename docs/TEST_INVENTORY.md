@@ -96,6 +96,8 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-BASE-014 | `apps/base/test_admin_screens.py` | `test_todas_as_listagens_do_admin_respondem` |
 | TST-BASE-015 | `apps/base/test_admin_screens.py` | `test_criacao_no_admin_respeita_has_add_permission` |
 | TST-BASE-016 | `apps/base/test_admin_screens.py` | `test_edicao_e_exclusao_no_admin_respeitam_permissoes` |
+| TST-BASE-017 | `apps/base/test_rate_limit.py` | `test_webhook_m2m_atras_do_npm_usa_ip_real_do_xff` |
+| TST-BASE-018 | `apps/base/test_rate_limit.py` | `test_webhook_sem_confianca_no_xff_sofre_429_artificial` |
 | TST-BSL-001 | `apps/bank_slips/test_polling.py` | `test_TST_BSL_001_GAP_006_task_de_polling_atualiza_boletos_pendentes` |
 | TST-BSL-002 | `apps/bank_slips/test_polling.py` | `test_TST_BSL_002_GAP_006_poller_ignora_boletos_ja_pagos` |
 | TST-BSL-003 | `apps/bank_slips/tests.py` | `test_TST_BSL_003_GAP_001_regeneracao_automatica_apenas_para_taxa_de_inscricao` |
@@ -125,6 +127,15 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-DB-006 | `apps/base/test_settings_db.py` | `test_TST_DB_006_dev_pode_usar_sqlite` |
 | TST-DB-007 | `apps/base/test_settings_db.py` | `test_TST_DB_007_mariadb_recebe_options_canonicas` |
 | TST-DB-008 | `apps/base/test_settings_db.py` | `test_TST_DB_008_backup_e_restore_contra_mariadb` |
+| TST-DEPLOY-001 | `apps/base/test_settings_db.py` | `test_TST_DEPLOY_001_homolog_com_debug_true_falha_no_boot` |
+| TST-DEPLOY-002 | `apps/base/test_settings_db.py` | `test_TST_DEPLOY_002_prod_com_simulacao_de_pagamento_falha_no_boot` |
+| TST-DEPLOY-003 | `apps/base/test_settings_db.py` | `test_TST_DEPLOY_003_homolog_com_debug_false_permite_simulacao` |
+| TST-DEPLOY-004 | `apps/base/test_settings_db.py` | `test_TST_DEPLOY_004_ip_invalido_no_webhook_falha_no_boot` |
+| TST-DEPLOY-005 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_005_stack_principal_nao_tem_build_nem_beszel` |
+| TST-DEPLOY-006 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_006_overlay_de_monitoramento_parametriza_segredos` |
+| TST-DEPLOY-007 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_007_build_so_existe_no_overlay_local` |
+| TST-DEPLOY-008 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_008_ci_publica_imagem_imutavel_no_ghcr` |
+| TST-DEPLOY-009 | `apps/payments/test_simulate_payment_view.py` | `test_simulacao_funciona_em_homolog_com_debug_false` |
 | TST-DOC-001 | `apps/documents/tests.py` | `test_render_application_full_pdf_generates_bytes` |
 | TST-DOC-002 | `apps/documents/tests.py` | `test_render_payment_receipt_pdf_generates_bytes` |
 | TST-DOC-003 | `apps/documents/tests.py` | `test_render_screening_summary_pdf_generates_bytes` |
@@ -235,6 +246,8 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PIX-013 | `apps/pix/tests.py` | `test_webhook_config_cadastro_e_remocao` |
 | TST-PIX-014 | `apps/pix/tests.py` | `test_fake_gateway_cobre_geracao_consulta_listagem_e_arquivos` |
 | TST-PIX-015 | `apps/pix/tests.py` | `test_gateway_real_e_padrao_sem_modo_simulado` |
+| TST-PIX-016 | `apps/pix/tests.py` | `test_webhook_recusa_ip_fora_da_allowlist` |
+| TST-PIX-017 | `apps/pix/tests.py` | `test_webhook_aceita_ip_da_allowlist` |
 | TST-REP-001 | `apps/reports/tests.py` | `test_views_requerem_permissao_secretaria` |
 | TST-REP-002 | `apps/reports/tests.py` | `test_views_disponiveis_para_secretaria_e_admin` |
 | TST-REP-017 | `apps/reports/tests.py` | `test_relatorio_financeiro_sem_regressao_n_mais_1` |

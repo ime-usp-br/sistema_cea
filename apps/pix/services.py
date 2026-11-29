@@ -1,5 +1,6 @@
 import base64
 import logging
+import secrets
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -203,7 +204,9 @@ class PixPaymentService:
     ) -> PixWebhookEvent:
         """Processa o payload de webhook do Pix (idempotente)."""
         expected = settings.PIX_WEBHOOK_TOKEN
-        token_valid = bool(token) and token == expected
+        token_valid = bool(token) and bool(expected) and secrets.compare_digest(
+            str(token).encode("utf-8"), str(expected).encode("utf-8")
+        )
         pix_reference = str(raw_payload.get("idfpix", ""))
         event = PixWebhookEvent.objects.create(
             pix_reference=pix_reference,
