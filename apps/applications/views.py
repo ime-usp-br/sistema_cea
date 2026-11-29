@@ -23,7 +23,11 @@ from .cancellation import (
     ApplicationSoftDeleteService,
     CancellationError,
 )
-from .final_decision import FinalDecisionError, FinalDecisionService
+from .final_decision import (
+    FinalDecisionError,
+    FinalDecisionService,
+    current_audit_reviewer_id,
+)
 from .forms import ApplicationContactUpdateForm, ApplicationForm, FinalDecisionForm
 from .models import ApplicationEvent, ServiceApplication
 from .privacy import (
@@ -715,27 +719,17 @@ class FinalDecisionView(RoleRequiredMixin, View):
         return render(
             request,
             self.template_name,
-            {
-                "application": application,
-                "form": FinalDecisionForm(),
-                "audit_state": application.dataset_audit_state,
-                "would_diverge": self._would_diverge(application),
-            },
+            self._context(request, application, FinalDecisionForm(actor=request.user)),
         )
 
     def post(self, request, protocol: str):
         application = self.get_application(protocol)
-        form = FinalDecisionForm(request.POST)
+        form = FinalDecisionForm(request.POST, actor=request.user)
         if not form.is_valid():
             return render(
                 request,
                 self.template_name,
-                {
-                    "application": application,
-                    "form": form,
-                    "audit_state": application.dataset_audit_state,
-                    "would_diverge": self._would_diverge(application),
-                },
+                self._context(request, application, form),
                 status=400,
             )
         try:
@@ -744,22 +738,34 @@ class FinalDecisionView(RoleRequiredMixin, View):
                 decided_by=cast(User, request.user),
                 decision=form.cleaned_data["decision"],
                 note=form.cleaned_data.get("note") or None,
+                exception_approved_by=form.cleaned_data.get("exception_approved_by"),
+                exception_reason=form.cleaned_data.get("exception_reason") or None,
             )
         except (FinalDecisionError, ValueError) as exc:
             form.add_error(None, str(exc))
             return render(
                 request,
                 self.template_name,
-                {
-                    "application": application,
-                    "form": form,
-                    "audit_state": application.dataset_audit_state,
-                    "would_diverge": self._would_diverge(application),
-                },
+                self._context(request, application, form),
                 status=400,
             )
         messages.success(request, "Parecer Final registrado.")
         return redirect(reverse("applications:final_decision_list"))
+
+    def _context(self, request, application: ServiceApplication, form) -> dict:
+        return {
+            "application": application,
+            "form": form,
+            "audit_state": application.dataset_audit_state,
+            "would_diverge": self._would_diverge(application),
+            "segregation_conflict": self._has_segregation_conflict(
+                request.user, application
+            ),
+        }
+
+    @staticmethod
+    def _has_segregation_conflict(user: User, application: ServiceApplication) -> bool:
+        return current_audit_reviewer_id(application) == getattr(user, "pk", None)
 
     @staticmethod
     def _would_diverge(application: ServiceApplication) -> bool:

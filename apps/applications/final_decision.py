@@ -5,6 +5,11 @@ registrada exclusivamente pela Secretaria/Administrador, com
 ``select_for_update()`` na inscrição, conflito de interesse e imutabilidade após
 o registro. A auditoria não bloqueia o parecer: divergências geram alerta e
 evento ``application.final_decision_divergence_alert``.
+
+RGN-001 acrescenta a segregação de funções: o ator que revisou a submissão de
+auditoria vigente não registra o Parecer Final da mesma inscrição. A exceção é
+nominal, exige aprovador superior distinto e motivo, e é registrada em campos
+próprios com o evento ``application.final_decision_segregation_exception``.
 """
 
 from __future__ import annotations
@@ -44,6 +49,20 @@ class FinalDecisionError(ValueError):
     """Parecer Final não permitido no estado atual."""
 
 
+def current_audit_reviewer_id(application: ServiceApplication) -> int | None:
+    """Retorna o revisor da submissão de auditoria vigente, se houver."""
+    from audits.models import DatasetAuditReview
+
+    return (
+        DatasetAuditReview.objects.filter(
+            submission__application=application,
+            submission__is_current=True,
+        )
+        .values_list("reviewer_id", flat=True)
+        .first()
+    )
+
+
 class FinalDecisionService:
     """Registra o Parecer Final soberano e aplica a simetria financeira."""
 
@@ -57,6 +76,8 @@ class FinalDecisionService:
         decided_by: Any,
         decision: str,
         note: str | None = None,
+        exception_approved_by: Any = None,
+        exception_reason: str | None = None,
     ) -> ServiceApplication:
         from users.models import User
         from users.permissions import assert_no_conflict_of_interest
@@ -79,6 +100,14 @@ class FinalDecisionService:
             self._assert_decidable(locked, decision_enum)
             self._assert_valid_evaluation(locked, decision_enum)
 
+            reviewer_id = current_audit_reviewer_id(locked)
+            exception_approver = self._validate_segregation(
+                decided_by=decided_by,
+                reviewer_id=reviewer_id,
+                exception_approved_by=exception_approved_by,
+                exception_reason=exception_reason,
+            )
+
             divergence = self._is_divergent(locked, decision_enum)
             from audits.services import close_current_submissions
 
@@ -98,6 +127,23 @@ class FinalDecisionService:
                     },
                 )
 
+            if exception_approver is not None:
+                record_application_event(
+                    application=locked,
+                    event_code="application.final_decision_segregation_exception",
+                    actor=decided_by,
+                    description=(
+                        "Exceção nominal de segregação do Parecer Final aprovada "
+                        "por superior distinto."
+                    ),
+                    metadata={
+                        "decided_by_id": getattr(decided_by, "pk", None),
+                        "reviewer_id": reviewer_id,
+                        "exception_approved_by_id": exception_approver.pk,
+                        "exception_reason": exception_reason,
+                    },
+                )
+
             if decision_enum == ServiceApplication.FinalDecision.NOT_APPROVED:
                 self._apply_not_approved(locked, decided_by)
             elif (
@@ -114,6 +160,10 @@ class FinalDecisionService:
             locked.final_decision_recorded_at = now
             locked.final_decision_recorded_by = decided_by
             locked.final_decision_divergence_alert = divergence
+            locked.final_decision_exception_approved_by = exception_approver
+            locked.final_decision_exception_reason = (
+                (exception_reason or "").strip() if exception_approver else None
+            )
             refresh_payment_state(locked)
             locked.save(
                 update_fields=[
@@ -128,6 +178,8 @@ class FinalDecisionService:
                     "final_decision_recorded_at",
                     "final_decision_recorded_by",
                     "final_decision_divergence_alert",
+                    "final_decision_exception_approved_by",
+                    "final_decision_exception_reason",
                     "updated_at",
                 ]
             )
@@ -197,6 +249,58 @@ class FinalDecisionService:
             raise FinalDecisionError(
                 "O Parecer Final de aprovação exige encontro realizado."
             )
+
+    def _validate_segregation(
+        self,
+        *,
+        decided_by: Any,
+        reviewer_id: int | None,
+        exception_approved_by: Any,
+        exception_reason: str | None,
+    ) -> Any:
+        """Garante que o revisor da auditoria não decida sem exceção nominal."""
+        decided_by_id = getattr(decided_by, "pk", None)
+        if reviewer_id is None or reviewer_id != decided_by_id:
+            return None
+
+        approver = self._resolve_superior_approver(exception_approved_by)
+        reason = (exception_reason or "").strip()
+        if approver is None or not reason:
+            raise FinalDecisionError(
+                "Quem revisou a auditoria não pode registrar o Parecer Final. "
+                "A exceção exige aprovador superior nominal e motivo registrado."
+            )
+        if approver.pk in {decided_by_id, reviewer_id}:
+            raise FinalDecisionError(
+                "O aprovador da exceção deve ser distinto do decisor e do revisor."
+            )
+
+        from users.models import User
+
+        if not (
+            getattr(approver, "is_superuser", False)
+            or getattr(approver, "role", None) == User.Role.ADMINISTRATOR
+        ):
+            raise FinalDecisionError(
+                "A exceção de segregação exige aprovador Administrador."
+            )
+        return approver
+
+    @staticmethod
+    def _resolve_superior_approver(value: Any) -> Any:
+        if value is None or value == "":
+            return None
+
+        from users.models import User
+
+        if isinstance(value, User):
+            return value
+        try:
+            return User.objects.get(pk=value)
+        except (User.DoesNotExist, TypeError, ValueError) as exc:
+            raise FinalDecisionError(
+                "Aprovador superior da exceção inválido."
+            ) from exc
 
     @staticmethod
     def _feedback(application: ServiceApplication) -> str | None:
