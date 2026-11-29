@@ -72,7 +72,7 @@ class FinalDecisionSegregationTests(TestCase):
             contact_email="segregacao@example.com",
         )
 
-    def _to_final_decision(self) -> ServiceApplication:
+    def _to_final_decision(self, outcome: str = "approved") -> ServiceApplication:
         application = self._project()
         fee = application.fee_requirements.get(
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
@@ -115,7 +115,8 @@ class FinalDecisionSegregationTests(TestCase):
         self.audit_service.review_submission(
             submission=submission,
             reviewer=self.secretariat,
-            outcome="approved",
+            outcome=outcome,
+            note="Revisão de auditoria para o teste de Parecer Final.",
         )
         application.refresh_from_db()
         return application
@@ -264,5 +265,94 @@ class FinalDecisionSegregationTests(TestCase):
         self.assertTrue(
             application.events.filter(
                 event_code="application.final_decision_segregation_exception"
+            ).exists()
+        )
+
+    def test_CTN_011_divergencia_sem_justificativa_e_sem_ciencia_e_bloqueada(
+        self,
+    ) -> None:
+        application = self._to_final_decision(outcome="needs_correction")
+        self.client.force_login(self.other_secretariat)
+        url = reverse("applications:final_decision", args=[application.protocol])
+
+        response = self.client.post(url, {"decision": "approved_as_project"})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(
+            response,
+            "O Parecer divergente da auditoria exige fundamentação.",
+            status_code=400,
+        )
+        self.assertContains(
+            response,
+            "Confirme a ciência do alerta de divergência",
+            status_code=400,
+        )
+        application.refresh_from_db()
+        self.assertIsNone(application.final_decision)
+        self.assertFalse(
+            application.events.filter(
+                event_code="application.final_decision_divergence_alert"
+            ).exists()
+        )
+
+    def test_CTN_021_divergencia_sem_ciencia_e_bloqueada_no_servidor(self) -> None:
+        application = self._to_final_decision(outcome="needs_correction")
+        self.client.force_login(self.other_secretariat)
+        url = reverse("applications:final_decision", args=[application.protocol])
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "alerta de divergência")
+
+        response = self.client.post(
+            url,
+            {
+                "decision": "approved_as_project",
+                "note": "Aprovação soberana fundamentada.",
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertContains(response, "alerta de divergência", status_code=400)
+        self.assertContains(
+            response,
+            "Confirme a ciência do alerta de divergência",
+            status_code=400,
+        )
+        application.refresh_from_db()
+        self.assertIsNone(application.final_decision)
+        self.assertFalse(
+            application.events.filter(
+                event_code="application.final_decision_divergence_alert"
+            ).exists()
+        )
+
+        with self.assertRaisesMessage(FinalDecisionError, "ciência registrada"):
+            self.decision_service.record_final_decision(
+                application=application,
+                decided_by=self.other_secretariat,
+                decision="approved_as_project",
+                note="Aprovação soberana fundamentada.",
+            )
+        application.refresh_from_db()
+        self.assertIsNone(application.final_decision)
+
+        response = self.client.post(
+            url,
+            {
+                "decision": "approved_as_project",
+                "note": "Aprovação soberana fundamentada.",
+                "acknowledge_divergence": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        application.refresh_from_db()
+        self.assertEqual(application.final_decision, "approved_as_project")
+        self.assertTrue(application.final_decision_divergence_alert)
+        self.assertTrue(
+            application.events.filter(
+                event_code="application.final_decision_divergence_alert"
             ).exists()
         )

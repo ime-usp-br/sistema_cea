@@ -389,6 +389,7 @@ class MeetingScenarioTests(TestCase):
             decided_by=self.secretariat,
             decision="approved_as_project",
             note="Aprovado",
+            acknowledge_divergence=True,
         )
         screening.refresh_from_db()
         self.assertEqual(screening.state, ProjectScreening.State.COMPLETED)
@@ -418,6 +419,8 @@ class MeetingScenarioTests(TestCase):
             application=application,
             decided_by=self.secretariat,
             decision="approved_as_project",
+            note="Aprovado com crédito.",
+            acknowledge_divergence=True,
         )
         application.refresh_from_db()
         self.assertEqual(application.modality_credit_amount, Decimal("60.00"))
@@ -1027,7 +1030,11 @@ class MeetingViewTests(TestCase):
         )
         response = self.client.post(
             reverse("applications:final_decision", args=[proj.protocol]),
-            {"decision": "approved_as_project", "note": "Aprovado"},
+            {
+                "decision": "approved_as_project",
+                "note": "Aprovado",
+                "acknowledge_divergence": "on",
+            },
         )
         self.assertRedirects(response, reverse("applications:final_decision_list"))
         proj.refresh_from_db()
