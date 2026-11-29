@@ -1,7 +1,8 @@
 # Matriz de rastreabilidade — cenários × testes
 
-Gerada a partir de `docs/TEST_SCENARIOS.md`, dos arquivos `apps/**/test*.py` e
-dos marcadores `# Cobre: TS-*` em `apps/**/test*.py` e `e2e/**/test*.py`.
+Gerada a partir de `docs/TEST_SCENARIOS.md`, de `docs/NORMATIVA.md`, dos arquivos
+`apps/**/test*.py` e dos marcadores `# Cobre: TS-*` em `apps/**/test*.py` e `e2e/**/test*.py`,
+sendo `# Cobre: CTN-*` reconhecido apenas em `apps/**/test*.py`.
 Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mover/renomear testes.
 
 | ID | Cenário | Arquivo::teste | Status |
@@ -276,3 +277,33 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-NFR-008 | Ready degradado sem cache | `apps/base/test_health.py::test_TS_NFR_008_ready_retorna_503_sem_cache` | Coberto |
 | TS-NFR-009 | Correlação por request_id | `apps/base/test_health.py::test_TS_NFR_009_request_id_header_propagado_e_gerado` | Coberto |
 | TS-NFR-010 | Mascaramento de CPF e e-mail em logs | `apps/base/test_health.py::test_TS_NFR_010_logs_mascaram_cpf_email_e_incluem_request_id` | Coberto |
+
+## Cobertura normativa (CTN)
+
+| ID | Caso de teste | Arquivo::teste | Status |
+|---|---|---|---|
+| CTN-001 | Isenção parcial é recusada e a integral zera a taxa | — | Sem teste |
+| CTN-002 | Reembolso parcial é recusado e a execução é idempotente | — | Sem teste |
+| CTN-003 | Segundo pagamento quitado é isolado em revisão | — | Sem teste |
+| CTN-004 | Docente não registra Parecer e revisor não decide | — | Sem teste |
+| CTN-005 | Leitura docente é registrada | — | Sem teste |
+| CTN-006 | Isenção exige autoridade, motivo e ausência de conflito | — | Sem teste |
+| CTN-007 | Reembolso fora de estado elegível é recusado | — | Sem teste |
+| CTN-008 | Pagamento de taxa cancelada vai para revisão | — | Sem teste |
+| CTN-009 | Taxa de Projeto é emitida uma vez | — | Sem teste |
+| CTN-010 | Semestre vigente, janela e leva | — | Sem teste |
+| CTN-011 | Divergência sem ciência impede o Parecer | — | Sem teste |
+| CTN-012 | Notificação obrigatória falha e é reenviada | — | Sem teste |
+| CTN-013 | Importação legada atômica por inscrição | — | Sem teste |
+| CTN-014 | Ambiente público contém apenas dados sintéticos | — | Sem teste |
+| CTN-015 | Uso didático com base legal distinta e transparência | — | Sem teste |
+| CTN-016 | Host de dataset fora da allowlist é recusado | — | Sem teste |
+| CTN-017 | Ação destrutiva usa o glossário único | — | Sem teste |
+| CTN-018 | Retenção contábil separada da PII | — | Sem teste |
+| CTN-019 | Reembolso exige confirmação e trata erro de domínio | — | Sem teste |
+| CTN-020 | Data existente permanece na edição | — | Sem teste |
+| CTN-021 | Parecer divergente sem ciência é bloqueado no servidor | — | Sem teste |
+| CTN-022 | Inventário cobre testes Unicode e isenção real | `apps/base/tests.py::test_CTN_022_inventario_cobre_testes_unicode_e_vincula_ctn` | Coberto |
+| CTN-023 | Erros de formulário são associados ao campo | — | Sem teste |
+| CTN-024 | Tabela tem caption, scope e rolagem focável | — | Sem teste |
+| CTN-025 | Redirecionamento e webhook são rejeitados antes do efeito | — | Sem teste |

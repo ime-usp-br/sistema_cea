@@ -2,8 +2,10 @@
 
 Testes de cenário continuam rastreados por TS-* em TEST_SCENARIOS.md.
 Testes de infraestrutura/complementares usam TST-* no nome ou em um comentário
-imediatamente anterior à função. O script falha se algum teste unitário não
-tiver nem TS-* nem TST-*, ou se um ID TST-* for duplicado.
+imediatamente anterior à função. Casos normativos (CTN-*) são rastreados pela
+NORMATIVA e ficam fora deste inventário. A descoberta cobre identificadores
+Unicode. O script falha se algum teste unitário não tiver TS-*, TST-* ou CTN-*,
+ou se um ID TST-* for duplicado.
 """
 
 from __future__ import annotations
@@ -15,8 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "TEST_INVENTORY.md"
 
-TEST_FUNC_RE = re.compile(r"^(\s*)(?:async\s+)?def (test_[A-Za-z0-9_]+)\(")
+TEST_FUNC_RE = re.compile(r"^(\s*)(?:async\s+)?def (test_\w+)\(")
 TS_STRICT_RE = re.compile(r"^test_TS_[A-Z]+_\d{3}")
+CTN_STRICT_RE = re.compile(r"^test_CTN_\d{3}(?:_|$)")
 TST_NAME_RE = re.compile(r"^(test_TST_[A-Z]+_\d{3})")
 TST_RE = re.compile(r"\b(TST-[A-Z]+-\d{3})\b")
 COBRE_RE = re.compile(r"^\s*#\s*Cobre:\s*(.+)$")
@@ -35,7 +38,7 @@ def _unit_rows() -> list[tuple[str, str, str]]:
                 continue
             name = match.group(2)
             relative = str(path.relative_to(ROOT))
-            if TS_STRICT_RE.match(name):
+            if TS_STRICT_RE.match(name) or CTN_STRICT_RE.match(name):
                 continue
             tst_id: str | None = None
             name_match = TST_NAME_RE.match(name)
@@ -49,7 +52,7 @@ def _unit_rows() -> list[tuple[str, str, str]]:
                         tst_id = comment.group(1)
                         break
             if tst_id is None:
-                errors.append(f"{relative}::{name} sem TS-* ou TST-*")
+                errors.append(f"{relative}::{name} sem TS-*, TST-* ou CTN-*")
                 continue
             if tst_id in seen:
                 errors.append(
