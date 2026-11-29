@@ -265,7 +265,7 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-NAV-005 | Links de retorno consistentes | `apps/applications/tests/test_navigation_flow.py::test_TS_NAV_005_links_de_retorno_consistentes` | Coberto |
 | TS-NAV-006 | Relatórios ligam às inscrições | `apps/applications/tests/test_navigation_flow.py::test_TS_NAV_006_relatorios_ligam_as_inscricoes` | Coberto |
 | TS-NAV-007 | Instrumentos ligam a boleto/Pix/recibo | `apps/applications/tests/test_navigation_flow.py::test_TS_NAV_007_instrumentos_ligam_ao_boleto_pix_e_recibo` | Coberto |
-| TS-FEE-010 | Isenção exclusiva do CEA | `apps/payments/test_financial_core_p0_4.py::test_TST_PAY_101_isencao_percentual_incide_sobre_base` | Coberto |
+| TS-FEE-010 | Isenção exclusiva do CEA | `apps/payments/test_financial_core_p0_4.py::test_TST_PAY_101_isencao_e_sempre_integral` | Coberto |
 | TS-REF-010 | Reembolso integral e idempotente | `apps/payments/test_financial_core_p0_4.py::test_TST_PAY_106_reembolso_integral_executa_e_muda_estado` | Coberto |
 | TS-REF-011 | Devolução parcial recusada com orientação | `apps/payments/tests.py::test_TS_REF_011_devolucao_parcial_recusada_com_orientacao` | Coberto |
 | TS-MAN-010 | Valor efetivamente recebido | `apps/payments/test_financial_core_p0_4.py::test_TST_PAY_107_confirmacao_manual_com_valor_divergente_rejeitada` | Coberto |
@@ -282,12 +282,12 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 
 | ID | Caso de teste | Arquivo::teste | Status |
 |---|---|---|---|
-| CTN-001 | Isenção parcial é recusada e a integral zera a taxa | — | Sem teste |
+| CTN-001 | Isenção parcial é recusada e a integral zera a taxa | `apps/payments/test_ctn_waiver.py::test_CTN_001_isencao_parcial_recusada_e_integral_zera_taxa`<br>`apps/payments/test_financial_core_p0_4.py::test_TST_PAY_101_isencao_e_sempre_integral` | Coberto |
 | CTN-002 | Reembolso parcial é recusado e a execução é idempotente | — | Sem teste |
 | CTN-003 | Segundo pagamento quitado é isolado em revisão | — | Sem teste |
 | CTN-004 | Docente não registra Parecer e revisor não decide | — | Sem teste |
 | CTN-005 | Leitura docente é registrada | — | Sem teste |
-| CTN-006 | Isenção exige autoridade, motivo e ausência de conflito | — | Sem teste |
+| CTN-006 | Isenção exige autoridade, motivo e ausência de conflito | `apps/payments/test_ctn_waiver.py::test_CTN_006_isencao_exige_autoridade_motivo_e_ausencia_de_conflito` | Coberto |
 | CTN-007 | Reembolso fora de estado elegível é recusado | — | Sem teste |
 | CTN-008 | Pagamento de taxa cancelada vai para revisão | — | Sem teste |
 | CTN-009 | Taxa de Projeto é emitida uma vez | — | Sem teste |

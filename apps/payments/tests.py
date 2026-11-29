@@ -18,6 +18,7 @@ from bank_slips.models import BankSlipPaymentInstrument
 from bank_slips.services import BankSlipPaymentService
 from payments.models import (
     FeeRequirement,
+    FeeWaiver,
     ManualPaymentConfirmation,
     PaymentInstrument,
     RefundRequest,
@@ -37,6 +38,7 @@ from payments.services import (
     advance_lifecycle_after_application_fee,
     refresh_payment_state,
 )
+from payments.waiver import FeeWaiverService
 from terms.models import AcademicTerm
 from users.models import User
 
@@ -234,14 +236,40 @@ class PaymentScenarioTests(TestCase):
         fee = application.fee_requirements.get(
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
         )
-        fee.is_waived = True
-        fee.waiver_reason = "Bolsa de estudo"
-        fee.amount = Decimal("0.00")
-        fee.save(update_fields=["is_waived", "waiver_reason", "amount"])
+        instrument = self.payment_service.create_payment_instrument(
+            fee_requirement=fee, method="pix", created_by=self.candidate
+        )
+
+        waiver = FeeWaiverService().apply_waiver(
+            fee=fee,
+            authority=FeeWaiver.Authority.CEA,
+            justification="Bolsa de estudo",
+            actor=self.secretariat,
+        )
+
         fee.refresh_from_db()
+        instrument.refresh_from_db()
+        application.refresh_from_db()
 
         self.assertTrue(fee.is_waived)
         self.assertEqual(fee.waiver_reason, "Bolsa de estudo")
+        self.assertEqual(fee.amount, Decimal("0.00"))
+        self.assertIsNone(waiver.percentage)
+        self.assertEqual(waiver.amount, APPLICATION_FEE_CONSULTATION)
+
+        self.assertEqual(instrument.state, PaymentInstrument.State.CANCELED)
+        self.assertIsNone(instrument.active_unique_fee_token)
+        self.assertFalse(
+            fee.payment_instruments.filter(
+                state__in=[
+                    PaymentInstrument.State.CREATED,
+                    PaymentInstrument.State.ACTIVE,
+                ]
+            ).exists()
+        )
+        self.assertTrue(
+            application.events.filter(event_code="fee.waiver_applied").exists()
+        )
         self.assertIsNone(refresh_payment_state(application))
 
         application.lifecycle_status = ServiceApplication.LifecycleStatus.AWAITING_PAYMENT
