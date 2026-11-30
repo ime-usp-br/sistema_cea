@@ -449,7 +449,72 @@
 </div>
 {% endif %}
 
+{% if is_candidate and object.owner_id == user.id or is_secretariat or is_admin %}
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Pedidos de titular (DSAR)</h2></div>
+    <div class="card-body">
+        <p class="text-muted">
+            Pedidos de titular são mediados pela Secretaria e registrados na
+            trilha de auditoria antes de qualquer atendimento.
+        </p>
+        {% if data_subject_requests %}
+            <div class="table-responsive" tabindex="0" role="region" aria-label="Pedidos de titular">
+                <table class="table">
+                    <caption>Pedidos de titular da inscrição {{ object.protocol }}</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Tipo</th>
+                            <th scope="col">Situação</th>
+                            <th scope="col">Registrado em</th>
+                            <th scope="col">Mediação</th>
+                            {% if is_secretariat or is_admin %}
+                                <th scope="col">Ação</th>
+                            {% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for dsar in data_subject_requests %}
+                            <tr>
+                                <td>{{ dsar.get_request_type_display }}</td>
+                                <td>{{ dsar.get_status_display }}</td>
+                                <td>{{ dsar.created_at|date:"d/m/Y H:i" }}</td>
+                                <td>{{ dsar.mediated_by|default:"Pendente" }}</td>
+                                {% if is_secretariat or is_admin %}
+                                    <td>
+                                        <a href="{% url 'applications:dsar_mediate' object.protocol dsar.pk %}" class="btn btn-sm btn-ghost">Mediar</a>
+                                    </td>
+                                {% endif %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p>Nenhum pedido de titular registrado.</p>
+        {% endif %}
+        {% if can_open_dsar %}
+            <div class="form-actions">
+                <a href="{% url 'applications:dsar_create' object.protocol %}" class="btn btn-primary">Abrir pedido de titular</a>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
 {% if is_admin %}
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Dados retidos</h2></div>
+    <div class="card-body">
+        <p class="text-muted">
+            Consulta restrita ao Administrador. Exibe apenas metadados de retenção
+            (sem PII em claro) e registra o acesso na trilha de auditoria.
+        </p>
+        <div class="form-actions">
+            <a href="{% url 'applications:retained_data' object.protocol %}" class="btn btn-secondary">Ver dados retidos</a>
+        </div>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-header"><h2 class="card-title">Anonimização irreversível de PII</h2></div>
     <div class="card-body">

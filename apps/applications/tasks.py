@@ -9,12 +9,20 @@ from celery import shared_task
 from core.task_locks import task_lock
 from django.conf import settings
 from django.core.mail import send_mail
+from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
+from payments.models import FeeRequirement, PaymentInstrument, RefundRequest
 from users.models import User
 
-from .models import DataAccessLog
+from .models import (
+    DataAccessLog,
+    RetentionExecutionLog,
+    ServiceApplication,
+    SubjectPseudonym,
+)
+from .privacy import TERMINAL_STATUSES, SubjectAnonymizationService
 
 logger = logging.getLogger(__name__)
 
@@ -123,3 +131,97 @@ def purge_data_access_logs_task() -> dict[str, int]:
             created_at__lt=retention_cutoff
         ).delete()
         return {"anonymized": anonymized, "deleted": deleted}
+
+
+@shared_task
+def apply_retention_policy_task() -> dict[str, int]:
+    """Pseudonimiza PII vencida de inscrições terminais sem tocar no contábil.
+
+    Somente inscrições sem exclusão lógica, em estado terminal e cuja última
+    atualização excede ``PII_RETENTION_DAYS`` entram na varredura. O serviço de
+    pseudonimização preserva ``FeeRequirement``, ``PaymentInstrument`` e
+    ``RefundRequest`` e toda a trilha financeira; a execução fica registrada em
+    ``RetentionExecutionLog``. ``ACCOUNTING_RETENTION_DAYS`` é aplicado à guarda
+    contábil e nunca resulta em eliminação nesta tarefa.
+    """
+    pii_days = max(int(getattr(settings, "PII_RETENTION_DAYS", 730)), 0)
+    accounting_days = max(
+        int(getattr(settings, "ACCOUNTING_RETENTION_DAYS", 1825)), 0
+    )
+    summary = {
+        "evaluated": 0,
+        "pseudonymized": 0,
+        "preserved_accounting": 0,
+        "errors": 0,
+    }
+    if pii_days <= 0:
+        return summary
+
+    cutoff = timezone.now() - timedelta(days=pii_days)
+    with task_lock("applications:apply-retention-policy", timeout=3600) as acquired:
+        if not acquired:
+            return summary
+
+        service = SubjectAnonymizationService()
+        pseudonymized_protocols: list[str] = []
+        candidates = (
+            ServiceApplication.all_objects.filter(
+                soft_deleted_at__isnull=True,
+                lifecycle_status__in=TERMINAL_STATUSES,
+                updated_at__lt=cutoff,
+            )
+            .order_by("pk")
+            .iterator()
+        )
+        for application in candidates:
+            summary["evaluated"] += 1
+            subject_hash = service.subject_hash_for(application)
+            if SubjectPseudonym.objects.filter(
+                subject_hash=subject_hash
+            ).exists():
+                continue
+            try:
+                with transaction.atomic():
+                    service.pseudonymize(
+                        application=application,
+                        actor=None,
+                        reason=(
+                            "Retenção programada: PII além de "
+                            f"{pii_days} dias em inscrição terminal."
+                        ),
+                        confirm=True,
+                        system=True,
+                    )
+                    summary["preserved_accounting"] += (
+                        FeeRequirement.objects.filter(
+                            application=application
+                        ).count()
+                        + PaymentInstrument.objects.filter(
+                            fee_requirement__application=application
+                        ).count()
+                        + RefundRequest.objects.filter(
+                            application=application
+                        ).count()
+                    )
+                summary["pseudonymized"] += 1
+                pseudonymized_protocols.append(application.protocol)
+            except Exception:  # noqa: BLE001 - uma inscrição não para o lote
+                summary["errors"] += 1
+                logger.exception(
+                    "Falha ao aplicar retenção de PII na inscrição %s.",
+                    application.pk,
+                )
+
+        RetentionExecutionLog.objects.create(
+            category=RetentionExecutionLog.Category.PII,
+            evaluated_applications=summary["evaluated"],
+            pseudonymized_applications=summary["pseudonymized"],
+            preserved_accounting_records=summary["preserved_accounting"],
+            details={
+                "pii_retention_days": pii_days,
+                "accounting_retention_days": accounting_days,
+                "protocols": pseudonymized_protocols,
+                "errors": summary["errors"],
+            },
+        )
+    return summary

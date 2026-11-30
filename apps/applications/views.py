@@ -25,13 +25,24 @@ from .cancellation import (
     ApplicationSoftDeleteService,
     CancellationError,
 )
+from .dsar import (
+    DataSubjectRequestError,
+    DataSubjectRequestService,
+    RetainedDataSummaryService,
+)
+from .events import record_application_event
 from .final_decision import (
     FinalDecisionError,
     FinalDecisionService,
     current_audit_reviewer_id,
 )
 from .forms import ApplicationContactUpdateForm, ApplicationForm, FinalDecisionForm
-from .models import ApplicationEvent, DataAccessLog, ServiceApplication
+from .models import (
+    ApplicationEvent,
+    DataAccessLog,
+    DataSubjectRequest,
+    ServiceApplication,
+)
 from .privacy import (
     ContactUpdateService,
     PrivacyError,
@@ -268,6 +279,8 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
                 "fee_requirements__payment_instruments__bank_slip_instrument",
                 "fee_requirements__payment_instruments__manual_confirmation",
                 "refund_requests",
+                "data_subject_requests__requester",
+                "data_subject_requests__mediated_by",
             )
         return (
             ServiceApplication.objects.filter(owner=user)
@@ -281,6 +294,8 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
                 "fee_requirements__payment_instruments__bank_slip_instrument",
                 "fee_requirements__payment_instruments__manual_confirmation",
                 "refund_requests",
+                "data_subject_requests__requester",
+                "data_subject_requests__mediated_by",
             )
         )
 
@@ -359,6 +374,15 @@ class ApplicationDetailView(LoginRequiredMixin, DetailView):
             User.Role.ADMINISTRATOR,
         }:
             context["contact_form"] = ApplicationContactUpdateForm(instance=application)
+        context["data_subject_requests"] = application.data_subject_requests.all()
+        context["can_open_dsar"] = bool(
+            user.is_superuser
+            or user.role in {User.Role.SECRETARIAT, User.Role.ADMINISTRATOR}
+            or (
+                user.role == User.Role.CANDIDATE
+                and application.owner_id == user.pk
+            )
+        )
         return context
 
 
@@ -752,6 +776,135 @@ class ApplicationAnonymizeView(RoleRequiredMixin, View):
                 f"pseudonimizado(s) (chave v{result['key_version']}).",
             )
         return redirect(reverse("applications:detail", args=[protocol]))
+
+
+class DataSubjectRequestCreateView(LoginRequiredMixin, View):
+    """Abre um pedido de titular (DSAR) para mediação humana (RGN-015)."""
+
+    template_name = "applications/dsar_create.html"
+
+    def _get_application(self, request, protocol: str) -> ServiceApplication:
+        application = get_object_or_404(ServiceApplication, protocol=protocol)
+        user = cast(User, request.user)
+        is_staff = user.is_superuser or user.role in {
+            User.Role.SECRETARIAT,
+            User.Role.ADMINISTRATOR,
+        }
+        is_owner = (
+            user.role == User.Role.CANDIDATE
+            and application.owner_id == user.pk
+        )
+        if not (is_staff or is_owner):
+            raise PermissionDenied(
+                "Somente o titular da inscrição ou a Secretaria podem abrir o pedido."
+            )
+        return application
+
+    def get(self, request, protocol: str):
+        application = self._get_application(request, protocol)
+        return render(
+            request,
+            self.template_name,
+            {
+                "object": application,
+                "request_types": DataSubjectRequest.RequestType.choices,
+            },
+        )
+
+    def post(self, request, protocol: str):
+        application = self._get_application(request, protocol)
+        try:
+            DataSubjectRequestService().create(
+                application=application,
+                requester=cast(User, request.user),
+                request_type=(request.POST.get("request_type") or "").strip(),
+                description=(request.POST.get("description") or "").strip(),
+            )
+        except DataSubjectRequestError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(
+                request,
+                "Pedido de titular registrado para mediação da Secretaria.",
+            )
+        return redirect(reverse("applications:detail", args=[protocol]))
+
+
+class DataSubjectRequestMediateView(RoleRequiredMixin, View):
+    """Secretaria/Administrador registram a mediação do DSAR (RGN-015)."""
+
+    allowed_roles = frozenset(
+        {User.Role.SECRETARIAT, User.Role.ADMINISTRATOR}
+    )
+    template_name = "applications/dsar_mediate.html"
+
+    def _get_dsar(self, protocol: str, pk: int):
+        return get_object_or_404(
+            DataSubjectRequest.objects.select_related(
+                "application", "requester", "mediated_by"
+            ),
+            pk=pk,
+            application__protocol=protocol,
+        )
+
+    def get(self, request, protocol: str, pk: int):
+        dsar = self._get_dsar(protocol, pk)
+        return render(
+            request,
+            self.template_name,
+            {
+                "dsar": dsar,
+                "object": dsar.application,
+                "statuses": DataSubjectRequest.Status.choices,
+            },
+        )
+
+    def post(self, request, protocol: str, pk: int):
+        dsar = self._get_dsar(protocol, pk)
+        try:
+            DataSubjectRequestService().mediate(
+                dsar=dsar,
+                actor=cast(User, request.user),
+                status=(request.POST.get("status") or "").strip(),
+                note=(request.POST.get("note") or "").strip(),
+            )
+        except DataSubjectRequestError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Mediação do pedido registrada.")
+        return redirect(reverse("applications:detail", args=[protocol]))
+
+
+class RetainedDataView(RoleRequiredMixin, View):
+    """Único endpoint que expõe metadados de dados retidos, só ao Admin."""
+
+    allowed_roles = frozenset({User.Role.ADMINISTRATOR})
+    template_name = "applications/retained_data.html"
+
+    def get(self, request, protocol: str):
+        application = get_object_or_404(
+            ServiceApplication.all_objects, protocol=protocol
+        )
+        summary = RetainedDataSummaryService().summarize(application)
+        record_application_event(
+            application=application,
+            event_code="privacy.retained_data_accessed",
+            actor=cast(User, request.user),
+            description=(
+                "Acesso administrativo aos metadados de dados retidos."
+            ),
+            metadata={
+                "actor_id": request.user.pk,
+                "protocol": application.protocol,
+                "categories": summary["categories"],
+                "accessed_at": timezone.now().isoformat(),
+            },
+        )
+        return render(
+            request,
+            self.template_name,
+            {"object": application, "summary": summary},
+        )
 
 
 class TransferSemesterView(RoleRequiredMixin, View):

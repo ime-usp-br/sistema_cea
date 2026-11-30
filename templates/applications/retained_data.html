@@ -1,0 +1,121 @@
+{% extends "base/base.html" %}
+
+{% block title %}Dados retidos — {{ object.protocol }}{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+    {% include "base/_breadcrumbs.html" with current_page="Dados retidos" %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Dados retidos</h1>
+        <p class="page-subtitle">
+            Metadados de retenção da inscrição {{ summary.protocol }}. Acesso
+            restrito ao Administrador e registrado na trilha de auditoria.
+        </p>
+    </div>
+    <a href="{% url 'applications:detail' object.protocol %}" class="btn btn-ghost">Voltar à ficha</a>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Estado da retenção</h2></div>
+    <div class="card-body">
+        <p class="text-muted">
+            Esta tela exibe apenas metadados: não contém nome, e-mail, CPF ou
+            qualquer outro dado pessoal em claro.
+        </p>
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Metadados de retenção">
+            <table class="table">
+                <caption>Metadados de retenção da inscrição {{ summary.protocol }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Categoria</th>
+                        <th scope="col">Situação</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <th scope="row">Categorias acessadas</th>
+                        <td>{{ summary.categories|join:", " }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">PII pseudonimizada</th>
+                        <td>{% if summary.pii_pseudonymized %}Sim{% else %}Não{% endif %}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Versão da chave de custódia</th>
+                        <td>{{ summary.pii_key_version|default:"—" }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Pseudonimizada em</th>
+                        <td>
+                            {% if summary.pii_pseudonymized_at %}
+                                {{ summary.pii_pseudonymized_at|date:"d/m/Y H:i" }}
+                            {% else %}
+                                —
+                            {% endif %}
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Retenção de PII (dias)</th>
+                        <td>{{ summary.pii_retention_days }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Retenção contábil (dias)</th>
+                        <td>{{ summary.accounting_retention_days }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Lastro contábil preservado</h2></div>
+    <div class="card-body">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Lastro contábil preservado">
+            <table class="table">
+                <caption>Lastro contábil preservado na inscrição {{ summary.protocol }}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Indicador</th>
+                        <th scope="col">Valor</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <th scope="row">Taxas registradas</th>
+                        <td>{{ summary.accounting_fee_count }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Total contábil preservado</th>
+                        <td>R$ {{ summary.accounting_total|floatformat:2 }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Instrumentos quitados</th>
+                        <td>{{ summary.paid_instruments }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Instrumentos em revisão</th>
+                        <td>{{ summary.review_instruments }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Devoluções registradas</th>
+                        <td>{{ summary.refund_count }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Eventos de auditoria</th>
+                        <td>{{ summary.events_count }}</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Pedidos de titular (DSAR)</th>
+                        <td>{{ summary.dsar_count }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

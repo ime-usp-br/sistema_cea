@@ -561,3 +561,143 @@ class DataAccessLog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.actor_id} - {self.object_type}:{self.object_id}"
+
+
+class DataSubjectRequest(models.Model):
+    """Pedido de titular (DSAR) mediado por pessoa designada (RGN-015).
+
+    O pedido é aberto pelo próprio titular ou pela Secretaria e somente é
+    atendido após mediação humana registrada em ``privacy.dsar_mediated``.
+    A descrição e a nota de mediação podem conter PII e por isso entram no
+    inventário de pseudonimização.
+    """
+
+    class RequestType(models.TextChoices):
+        CONFIRMATION = "confirmation", "Confirmação de tratamento"
+        ACCESS = "access", "Acesso aos dados"
+        CORRECTION = "correction", "Correção de dados"
+        ANONYMIZATION = "anonymization", "Pseudonimização/anonimização"
+        DELETION = "deletion", "Eliminação"
+        PORTABILITY = "portability", "Portabilidade"
+        INFORMATION = "information", "Informação sobre compartilhamento"
+
+    class Status(models.TextChoices):
+        REQUESTED = "requested", "Solicitado"
+        UNDER_REVIEW = "under_review", "Em análise"
+        FULFILLED = "fulfilled", "Atendido"
+        DENIED = "denied", "Negado"
+
+    application = models.ForeignKey(
+        ServiceApplication,
+        on_delete=models.PROTECT,
+        related_name="data_subject_requests",
+    )
+    requester = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="data_subject_requests",
+    )
+    request_type = models.CharField(max_length=30, choices=RequestType.choices)
+    description = models.TextField()
+    status = models.CharField(
+        max_length=30, choices=Status.choices, default=Status.REQUESTED
+    )
+    mediated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="mediated_data_subject_requests",
+    )
+    mediation_note = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "data_subject_requests"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["application", "status", "created_at"],
+                name="idx_dsar_app_status_created",
+            ),
+            models.Index(
+                fields=["requester", "created_at"],
+                name="idx_dsar_requester_created",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    request_type__in=[
+                        "confirmation",
+                        "access",
+                        "correction",
+                        "anonymization",
+                        "deletion",
+                        "portability",
+                        "information",
+                    ]
+                ),
+                name="chk_dsar_request_type",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    status__in=[
+                        "requested",
+                        "under_review",
+                        "fulfilled",
+                        "denied",
+                    ]
+                ),
+                name="chk_dsar_status",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"DSAR {self.pk} - {self.application_id} ({self.status})"
+
+
+class RetentionExecutionLog(models.Model):
+    """Registro de execução da política de retenção (RGN-015/RRS-005).
+
+    Comprova que a PII vencida foi pseudonimizada sem eliminar o lastro
+    contábil. Não guarda PII: apenas contagens, categorias e protocolos.
+    """
+
+    class Category(models.TextChoices):
+        PII = "pii", "Dados pessoais"
+        ACCOUNTING = "accounting", "Contábil"
+
+    category = models.CharField(
+        max_length=20, choices=Category.choices, default=Category.PII
+    )
+    task_name = models.CharField(
+        max_length=100, default="applications.tasks.apply_retention_policy_task"
+    )
+    evaluated_applications = models.PositiveIntegerField(default=0)
+    pseudonymized_applications = models.PositiveIntegerField(default=0)
+    preserved_accounting_records = models.PositiveIntegerField(default=0)
+    details = models.JSONField(null=True, blank=True)
+    executed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "retention_execution_logs"
+        ordering = ["-executed_at"]
+        indexes = [
+            models.Index(
+                fields=["category", "executed_at"],
+                name="idx_retention_logs_category",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(category__in=["pii", "accounting"]),
+                name="chk_retention_logs_category",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.category} {self.executed_at:%Y-%m-%d %H:%M}"

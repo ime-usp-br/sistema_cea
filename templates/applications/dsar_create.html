@@ -1,0 +1,53 @@
+{% extends "base/base.html" %}
+
+{% block title %}Pedido de titular — {{ object.protocol }}{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+    {% include "base/_breadcrumbs.html" with current_page="Pedido de titular" %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Pedido de titular (DSAR)</h1>
+        <p class="page-subtitle">
+            Inscrição {{ object.protocol }}. O pedido será registrado e mediado
+            pela Secretaria do CEA antes de qualquer atendimento.
+        </p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Abrir pedido</h2></div>
+    <div class="card-body">
+        <form method="post" action="{% url 'applications:dsar_create' object.protocol %}" class="form">
+            {% csrf_token %}
+            <fieldset>
+                <legend>Tipo de pedido</legend>
+                <div class="form-row">
+                    <label for="dsar-request-type">Tipo de pedido</label>
+                    <select id="dsar-request-type" name="request_type" required>
+                        <option value="">Selecione</option>
+                        {% for value, label in request_types %}
+                            <option value="{{ value }}">{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </fieldset>
+            <div class="form-row">
+                <label for="dsar-description">Descrição do pedido</label>
+                <textarea id="dsar-description" name="description" rows="4" required></textarea>
+                <p class="text-muted">
+                    Descreva o direito que deseja exercer. Evite incluir dados
+                    sensíveis que não sejam necessários ao pedido.
+                </p>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Registrar pedido</button>
+                <a href="{% url 'applications:detail' object.protocol %}" class="btn btn-ghost">Cancelar</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,64 @@
+{% extends "base/base.html" %}
+
+{% block title %}Mediar pedido de titular — {{ object.protocol }}{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+    {% include "base/_breadcrumbs.html" with current_page="Mediação de DSAR" %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Mediação do pedido de titular</h1>
+        <p class="page-subtitle">
+            Inscrição {{ object.protocol }} — pedido #{{ dsar.pk }}.
+            A mediação humana fica registrada na trilha de auditoria.
+        </p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Pedido registrado</h2></div>
+    <div class="card-body">
+        <dl class="detail-list">
+            <dt>Tipo</dt>
+            <dd>{{ dsar.get_request_type_display }}</dd>
+            <dt>Situação atual</dt>
+            <dd>{{ dsar.get_status_display }}</dd>
+            <dt>Registrado em</dt>
+            <dd>{{ dsar.created_at|date:"d/m/Y H:i" }}</dd>
+        </dl>
+        <p class="text-muted">
+            A descrição original é preservada na trilha de privacidade e pode ter
+            sido pseudonimizada se o titular já estiver sob retenção.
+        </p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2 class="card-title">Registrar mediação</h2></div>
+    <div class="card-body">
+        <form method="post" action="{% url 'applications:dsar_mediate' object.protocol dsar.pk %}" class="form">
+            {% csrf_token %}
+            <div class="form-row">
+                <label for="dsar-status">Situação da mediação</label>
+                <select id="dsar-status" name="status" required>
+                    {% for value, label in statuses %}
+                        <option value="{{ value }}" {% if dsar.status == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-row">
+                <label for="dsar-note">Fundamento / providências</label>
+                <textarea id="dsar-note" name="note" rows="4"></textarea>
+                <p class="text-muted">Obrigatório em caso de negativa.</p>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Registrar mediação</button>
+                <a href="{% url 'applications:detail' object.protocol %}" class="btn btn-ghost">Voltar</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

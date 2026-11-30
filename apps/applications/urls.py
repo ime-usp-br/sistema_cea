@@ -13,9 +13,12 @@ from .views import (
     CandidateDashboardView,
     CreateApplicationView,
     DataAccessLogListView,
+    DataSubjectRequestCreateView,
+    DataSubjectRequestMediateView,
     EventListView,
     FinalDecisionListView,
     FinalDecisionView,
+    RetainedDataView,
     TransferSemesterView,
 )
 
@@ -56,6 +59,21 @@ urlpatterns = [
         "inscricoes/<str:protocol>/anonimizar/",
         ApplicationAnonymizeView.as_view(),
         name="anonymize",
+    ),
+    path(
+        "inscricoes/<str:protocol>/dsar/",
+        DataSubjectRequestCreateView.as_view(),
+        name="dsar_create",
+    ),
+    path(
+        "inscricoes/<str:protocol>/dsar/<int:pk>/mediar/",
+        DataSubjectRequestMediateView.as_view(),
+        name="dsar_mediate",
+    ),
+    path(
+        "inscricoes/<str:protocol>/dados-retidos/",
+        RetainedDataView.as_view(),
+        name="retained_data",
     ),
     path(
         "inscricoes/<str:protocol>/cancelar/",
