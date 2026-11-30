@@ -127,6 +127,12 @@
                 </label>
                 {% if form.data_use_authorization_accepted.errors %}<div class="field-errors" id="error-data_use_authorization_accepted">{{ form.data_use_authorization_accepted.errors }}</div>{% endif %}
                 <p class="text-muted">
+                    Esta autorização é obrigatória para concluir a inscrição. O
+                    tratamento para uso didático e científico apoia-se em base legal
+                    distinta do consentimento: {{ data_use_legal_basis }}
+                    Texto aceito na versão {{ data_use_authorization_version }}.
+                </p>
+                <p class="text-muted">
                     Saiba como seus dados são tratados no
                     <a href="{% url 'privacy' %}">Aviso de Privacidade do CEA/IME-USP</a>.
                 </p>

@@ -25,6 +25,11 @@ from .cancellation import (
     ApplicationSoftDeleteService,
     CancellationError,
 )
+from .consent import (
+    DATA_USE_AUTHORIZATION_HASH,
+    DATA_USE_AUTHORIZATION_VERSION,
+    DATA_USE_LEGAL_BASIS,
+)
 from .dsar import (
     DataSubjectRequestError,
     DataSubjectRequestService,
@@ -145,6 +150,10 @@ class CreateApplicationView(LoginRequiredMixin, FormView):
         context["requires_tax_id"] = not bool(
             getattr(self.request.user, "codpes", None)
         )
+        context["data_use_authorization_version"] = (
+            DATA_USE_AUTHORIZATION_VERSION
+        )
+        context["data_use_legal_basis"] = DATA_USE_LEGAL_BASIS
         return context
 
     def get_form_kwargs(self):
@@ -186,7 +195,9 @@ class CreateApplicationView(LoginRequiredMixin, FormView):
                 data_use_authorization_accepted=form.cleaned_data.get(
                     "data_use_authorization_accepted", False
                 ),
-                data_use_authorization_version="1.2",
+                data_use_authorization_version=DATA_USE_AUTHORIZATION_VERSION,
+                data_use_authorization_hash=DATA_USE_AUTHORIZATION_HASH,
+                data_use_legal_basis=DATA_USE_LEGAL_BASIS,
                 is_foreigner_without_cpf=bool(
                     form.cleaned_data.get("is_foreigner_without_cpf")
                 ),

@@ -10,6 +10,7 @@ from files.models import FileAsset
 from files.services import create_file_asset
 from terms.models import AcademicTerm
 
+from . import consent
 from .events import record_application_event
 from .models import (
     ApplicationAttachment,
@@ -331,6 +332,8 @@ class ApplicationSubmissionService:
         data_already_collected: bool | None = None,
         data_use_authorization_accepted: bool = False,
         data_use_authorization_version: str | None = None,
+        data_use_authorization_hash: str | None = None,
+        data_use_legal_basis: str | None = None,
         is_foreigner_without_cpf: bool = False,
         mentor_declaration_accepted: bool = False,
         wants_refund_receipt: bool = False,
@@ -372,7 +375,20 @@ class ApplicationSubmissionService:
             "data_use_authorization_accepted": data_use_authorization_accepted,
             "data_use_authorization_accepted_at": accepted_at,
             "data_use_authorization_version": (
-                data_use_authorization_version
+                (
+                    data_use_authorization_version
+                    or consent.DATA_USE_AUTHORIZATION_VERSION
+                )
+                if data_use_authorization_accepted
+                else None
+            ),
+            "data_use_authorization_hash": (
+                (data_use_authorization_hash or consent.DATA_USE_AUTHORIZATION_HASH)
+                if data_use_authorization_accepted
+                else None
+            ),
+            "data_use_legal_basis": (
+                (data_use_legal_basis or consent.DATA_USE_LEGAL_BASIS)
                 if data_use_authorization_accepted
                 else None
             ),
