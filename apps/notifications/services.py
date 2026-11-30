@@ -2,11 +2,14 @@ import logging
 from typing import Any
 
 from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
 
 from applications.models import ServiceApplication
 from meetings.models import ProjectScreening
 from payments.models import PaymentInstrument
 
+from . import catalog
 from .tasks import send_notification_task
 
 
@@ -32,6 +35,15 @@ def _serialize_attachments(
             item["encoding"] = "base64"
         serialized.append(item)
     return serialized
+
+
+def _run_after_commit(callback: Any) -> None:
+    """Agenda o enfileiramento somente depois do commit da transação.
+
+    Isolado em uma função para que a infraestrutura de testes possa executar o
+    callback de forma determinística sem alterar o ``transaction`` global.
+    """
+    transaction.on_commit(callback)
 
 
 class NotificationService:
@@ -93,14 +105,27 @@ class NotificationService:
                 send_notification_task.delay(
                     dispatch_id=dispatch.pk, schema_version=1
                 )
-            except Exception:
+            except Exception as exc:
+                # Broker indisponível: o dispatch vira FAILED para a varredura
+                # de segurança. Obrigatórias ficam elegíveis imediatamente;
+                # informativas permanecem apenas registradas.
+                NotificationDispatch.objects.filter(pk=dispatch.pk).update(
+                    status=NotificationDispatch.Status.FAILED,
+                    error_message=str(exc),
+                    next_retry_at=(
+                        timezone.now()
+                        if catalog.is_mandatory(template.code)
+                        else None
+                    ),
+                    updated_at=timezone.now(),
+                )
                 logging.getLogger(__name__).exception(
-                    "Fila indisponível; dispatch %s permanece PENDING.", dispatch.pk
+                    "Fila indisponível; dispatch %s marcado FAILED.", dispatch.pk
                 )
 
-        # Cria o dispatch no banco e tenta enfileirar; falha do broker deixa
-        # o registro PENDING para a varredura Outbox recuperar.
-        _dispatch()
+        # O enfileiramento só ocorre depois do commit real da transação, para
+        # que o worker nunca leia um dispatch que ainda não foi persistido.
+        _run_after_commit(_dispatch)
 
     def notify_application_submitted(
         self,

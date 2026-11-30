@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import Any, cast
 
 from celery import shared_task
 from core.task_locks import task_lock
 from django.conf import settings
 from django.core.mail import EmailMessage
+from django.db import transaction
+from django.db.models import Q
 from django.template import Context, Template
 from django.utils import timezone
 
+from . import catalog
 from .models import NotificationDispatch, NotificationTemplate
 
 logger = logging.getLogger(__name__)
@@ -97,17 +101,70 @@ def _is_size_refusal(exc: Exception) -> bool:
     return any(token in text for token in ("too large", "size", "exceed", "tamanho"))
 
 
+def _apply_failure_schedule(
+    dispatch: NotificationDispatch,
+) -> tuple[bool, bool, int | None]:
+    """Classifica a falha: (obrigatória, deve_reagendar, backoff_segundos)."""
+    mandatory = catalog.is_mandatory(dispatch.template.code)
+    if mandatory and dispatch.attempts < catalog.MAX_ATTEMPTS:
+        backoff = catalog.retry_backoff_seconds(dispatch.attempts)
+        dispatch.next_retry_at = timezone.now() + timedelta(seconds=backoff)
+        return mandatory, True, backoff
+    dispatch.next_retry_at = None
+    return mandatory, False, None
+
+
+def _send_operational_alert(
+    dispatch: NotificationDispatch,
+    exc: Exception | None = None,
+    *,
+    reason: str | None = None,
+) -> None:
+    """Alerta a equipe CEA na falha definitiva, sem expor PII desnecessária."""
+    center_email = getattr(settings, "NOTIFICATION_CENTER_EMAIL", "")
+    if not center_email:
+        logger.error(
+            "Alerta operacional não enviado: NOTIFICATION_CENTER_EMAIL vazio "
+            "(dispatch %s, template %s).",
+            dispatch.pk,
+            dispatch.template.code,
+        )
+        return
+    error_kind = type(exc).__name__ if exc is not None else (reason or "desconhecido")
+    body = (
+        "Falha definitiva no envio de notificação obrigatória.\n\n"
+        f"dispatch_id: {dispatch.pk}\n"
+        f"template: {dispatch.template.code}\n"
+        f"tentativas: {dispatch.attempts}\n"
+        f"tipo_de_erro: {error_kind}\n"
+    )
+    message = EmailMessage(
+        subject=(
+            "[CEA] Falha definitiva de notificação obrigatória "
+            f"({dispatch.template.code})"
+        ),
+        body=body,
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[center_email],
+    )
+    try:
+        message.send(fail_silently=False)
+    except Exception:  # noqa: BLE001 - alerta não pode derrubar o worker
+        logger.exception(
+            "Não foi possível enviar o alerta operacional do dispatch %s.",
+            dispatch.pk,
+        )
+
+
 @shared_task(
-    autoretry_for=(Exception,),
-    retry_backoff=True,
-    retry_jitter=True,
-    max_retries=5,
+    bind=True,
     acks_late=True,
     reject_on_worker_lost=True,
     time_limit=180,
     soft_time_limit=150,
 )
 def send_notification_task(
+    self,
     template_code: str | None = None,
     recipient_email: str | None = None,
     context_data: dict[str, Any] | None = None,
@@ -123,73 +180,85 @@ def send_notification_task(
     O payload versionado carrega apenas ``file_asset_ids``; o worker lê os
     arquivos do volume ``media`` e gera a ficha do CEA. Template ausente/inativo
     falha explicitamente; recusa por tamanho faz fallback sem anexos.
+
+    Entrega de obrigatórias: ``select_for_update`` + ``status=SENT`` deduplica
+    ``dispatch_id`` e há **um único** mecanismo de retry (``self.retry`` com
+    backoff e teto). A varredura de segurança não disputa retries ativos.
     """
-    application = None
     dispatch: NotificationDispatch | None = None
+    template: NotificationTemplate | None = None
+    application = None
     payload: dict[str, Any] = {"schema_version": schema_version}
 
-    template: NotificationTemplate | None = None
-    if dispatch_id is not None:
-        dispatch = NotificationDispatch.objects.select_related("template").filter(
-            pk=dispatch_id
-        ).first()
-        if dispatch is None:
-            logger.error("NotificationDispatch %s não encontrado.", dispatch_id)
-            return None
-        if dispatch.status == NotificationDispatch.Status.SENT:
-            return dispatch
-        payload = dispatch.payload or payload
-        template_code = dispatch.template.code
-        recipient_email = dispatch.recipient_email
-        application_id = dispatch.application_id
-        bcc = dispatch.bcc_recipients
-        template = dispatch.template
-    else:
-        template = (
-            NotificationTemplate.objects.filter(
-                code=template_code, is_active=True
+    # Fase curta e transacional: claim da linha e registro da tentativa. Nenhum
+    # I/O externo (SMTP, storage, renderização de PDF) ocorre aqui, para não
+    # reter o lock de linha durante a latência de rede.
+    with transaction.atomic():
+        if dispatch_id is not None:
+            dispatch = (
+                NotificationDispatch.objects.select_for_update()
+                .select_related("template")
+                .filter(pk=dispatch_id)
+                .first()
+            )
+            if dispatch is None:
+                logger.error("NotificationDispatch %s não encontrado.", dispatch_id)
+                return None
+            # Deduplicação: reenvio do mesmo dispatch já entregue sai sem enviar.
+            if dispatch.status == NotificationDispatch.Status.SENT:
+                return dispatch
+            payload = dispatch.payload or payload
+            template = dispatch.template
+            template_code = template.code
+            recipient_email = dispatch.recipient_email
+            application_id = dispatch.application_id
+            bcc = dispatch.bcc_recipients
+        else:
+            template = (
+                NotificationTemplate.objects.filter(
+                    code=template_code, is_active=True
+                ).first()
+                if template_code
+                else None
+            )
+            if template is None:
+                if template_code and NotificationTemplate.objects.filter(
+                    code=template_code
+                ).exists():
+                    logger.error("Template inativo: %s", template_code)
+                return None
+
+        template = cast(NotificationTemplate, template)
+        if application_id is not None:
+            from applications.models import ServiceApplication
+
+            application = ServiceApplication.objects.filter(
+                pk=application_id
             ).first()
-            if template_code
-            else None
-        )
-        if template is None:
-            if template_code and NotificationTemplate.objects.filter(
-                code=template_code
-            ).exists():
-                logger.error("Template inativo: %s", template_code)
-            return None
 
+        if dispatch is None:
+            dispatch = NotificationDispatch.objects.create(
+                template=template,
+                application=application,
+                recipient_email=recipient_email or "",
+                bcc_recipients=bcc or [],
+                status=NotificationDispatch.Status.PENDING,
+                payload=payload,
+            )
+
+        dispatch.attempts += 1
+        dispatch.save(update_fields=["attempts", "updated_at"])
+
+    dispatch = cast(NotificationDispatch, dispatch)
     template = cast(NotificationTemplate, template)
-    if application_id is not None:
-        from applications.models import ServiceApplication
+    subject = dispatch.rendered_subject or ""
+    body = dispatch.rendered_body or ""
 
-        application = ServiceApplication.objects.filter(pk=application_id).first()
-
-    if dispatch is None:
-        dispatch = NotificationDispatch.objects.create(
-            template=template,
-            application=application,
-            recipient_email=recipient_email or "",
-            bcc_recipients=bcc or [],
-            status=NotificationDispatch.Status.PENDING,
-            payload=payload,
-        )
-
-    dispatch.attempts += 1
+    # Fora da transação: renderização de anexos (storage/PDF) e envio SMTP.
     try:
         context = Context({**(payload.get("context") or context_data or {})})
         subject = Template(template.subject).render(context)
         body = Template(template.body).render(context)
-        dispatch.rendered_subject = subject
-        dispatch.rendered_body = body
-        dispatch.save(
-            update_fields=[
-                "rendered_subject",
-                "rendered_body",
-                "attempts",
-                "updated_at",
-            ]
-        )
         message = EmailMessage(
             subject=subject,
             body=body,
@@ -213,14 +282,12 @@ def send_notification_task(
         except Exception as exc:  # noqa: BLE001 - recusa de tamanho tem fallback
             if not (resolved and _is_size_refusal(exc)):
                 raise
-            logger.warning(
-                "SMTP recusou anexos (%s); reenviando sem anexos.", exc
-            )
+            logger.warning("SMTP recusou anexos (%s); reenviando sem anexos.", exc)
             fallback = EmailMessage(
                 subject=subject,
                 body=(
-                    f"{body}\n\nOs anexos excederam o limite do servidor de e-mail. "
-                    "Acesse o sistema autenticado para baixá-los."
+                    f"{body}\n\nOs anexos excederam o limite do servidor de "
+                    "e-mail. Acesse o sistema autenticado para baixá-los."
                 ),
                 from_email=settings.DEFAULT_FROM_EMAIL,
                 to=[dispatch.recipient_email],
@@ -228,42 +295,146 @@ def send_notification_task(
             )
             fallback.send(fail_silently=False)
     except Exception as exc:  # noqa: BLE001 - registra qualquer falha de envio
-        dispatch.status = NotificationDispatch.Status.FAILED
-        dispatch.error_message = str(exc)
-        dispatch.save(update_fields=["status", "error_message", "updated_at"])
+        now = timezone.now()
+        _, should_retry, backoff = _apply_failure_schedule(dispatch)
+        final_failure = catalog.is_mandatory(template.code) and not should_retry
+        # Guarda condicional: nunca sobrescreve um SENT concorrente.
+        NotificationDispatch.objects.filter(pk=dispatch.pk).exclude(
+            status=NotificationDispatch.Status.SENT
+        ).update(
+            status=NotificationDispatch.Status.FAILED,
+            error_message=str(exc),
+            attempts=dispatch.attempts,
+            next_retry_at=dispatch.next_retry_at,
+            rendered_subject=subject,
+            rendered_body=body,
+            final_alert_sent=final_failure or dispatch.final_alert_sent,
+            updated_at=now,
+        )
+        dispatch.refresh_from_db()
         logger.exception("Falha no dispatch %s", dispatch.pk)
+        if dispatch.status == NotificationDispatch.Status.SENT:
+            return dispatch
+        if should_retry and dispatch_id is not None:
+            self.retry(
+                exc=exc,
+                countdown=backoff,
+                max_retries=catalog.MAX_ATTEMPTS,
+            )
+        elif final_failure:
+            _send_operational_alert(dispatch, exc)
         return dispatch
 
-    dispatch.status = NotificationDispatch.Status.SENT
-    dispatch.sent_at = timezone.now()
-    dispatch.error_message = None
-    dispatch.save(
-        update_fields=["status", "sent_at", "error_message", "updated_at"]
+    now = timezone.now()
+    # Guarda condicional: preserva a deduplicação por ``dispatch_id`` mesmo se
+    # outra execução concorrente já tiver marcado o dispatch como SENT.
+    NotificationDispatch.objects.filter(pk=dispatch.pk).exclude(
+        status=NotificationDispatch.Status.SENT
+    ).update(
+        status=NotificationDispatch.Status.SENT,
+        sent_at=now,
+        error_message=None,
+        next_retry_at=None,
+        attempts=dispatch.attempts,
+        rendered_subject=subject,
+        rendered_body=body,
+        updated_at=now,
     )
+    dispatch.refresh_from_db()
     return dispatch
+
+
+def _finalize_exhausted(dispatch: NotificationDispatch) -> bool:
+    """Marca o dispatch no teto como ``FAILED`` e alerta uma única vez."""
+    claimed = (
+        NotificationDispatch.objects.filter(
+            pk=dispatch.pk,
+            final_alert_sent=False,
+        )
+        .exclude(status=NotificationDispatch.Status.SENT)
+        .update(
+            status=NotificationDispatch.Status.FAILED,
+            error_message=(
+                dispatch.error_message
+                or "Teto de tentativas atingido sem confirmação de envio."
+            ),
+            next_retry_at=None,
+            final_alert_sent=True,
+            updated_at=timezone.now(),
+        )
+    )
+    if not claimed:
+        return False
+    dispatch.refresh_from_db()
+    _send_operational_alert(dispatch, reason="teto_de_tentativas")
+    return True
 
 
 @shared_task
 def retry_pending_notification_dispatches_task() -> int:
-    """Varre o Outbox e reenfileira PENDING antigos (queda do Redis/SMTP)."""
-    from datetime import timedelta
+    """Rede de segurança do Outbox para notificações obrigatórias.
 
+    Reprocessa ``FAILED`` obrigatórias devidas e ``PENDING`` obrigatórias
+    antigas (mensagem perdida no broker). A classificação vem exclusivamente do
+    catálogo versionado, nunca do campo sincronizado no banco. Não disputa o
+    retry ativo do ``send_notification_task`` (``next_retry_at`` no futuro) e,
+    no teto de tentativas, finaliza com ``FAILED`` e alerta o CEA.
+    """
     with task_lock("notifications:outbox", timeout=600) as acquired:
         if not acquired:
             return 0
-        cutoff = timezone.now() - timedelta(minutes=5)
-        pending = NotificationDispatch.objects.filter(
+        now = timezone.now()
+        cutoff = now - timedelta(minutes=5)
+        failed_due = Q(status=NotificationDispatch.Status.FAILED) & (
+            Q(next_retry_at__lte=now)
+            | Q(next_retry_at__isnull=True, updated_at__lt=cutoff)
+        )
+        pending_stale = Q(
             status=NotificationDispatch.Status.PENDING,
             created_at__lt=cutoff,
-            attempts__lt=5,
+        ) & (Q(next_retry_at__isnull=True) | Q(next_retry_at__lte=now))
+        due = (
+            NotificationDispatch.objects.filter(
+                template__code__in=catalog.MANDATORY_TEMPLATE_CODES,
+                final_alert_sent=False,
+            )
+            .filter(failed_due | pending_stale)
+            .select_related("template")
         )
         count = 0
-        for dispatch in pending:
-            send_notification_task.delay(
-                dispatch_id=dispatch.pk,
-                schema_version=int(
-                    (dispatch.payload or {}).get("schema_version", 1)
-                ),
+        for dispatch in due.iterator():
+            if dispatch.attempts >= catalog.MAX_ATTEMPTS:
+                if _finalize_exhausted(dispatch):
+                    count += 1
+                continue
+            backoff = catalog.retry_backoff_seconds(max(dispatch.attempts, 1))
+            claimed = NotificationDispatch.objects.filter(
+                pk=dispatch.pk,
+                status=dispatch.status,
+                final_alert_sent=False,
+            ).update(
+                next_retry_at=now + timedelta(seconds=backoff),
+                updated_at=now,
             )
+            if not claimed:
+                continue
+            try:
+                send_notification_task.delay(
+                    dispatch_id=dispatch.pk,
+                    schema_version=int(
+                        (dispatch.payload or {}).get("schema_version", 1)
+                    ),
+                )
+            except Exception as exc:  # noqa: BLE001 - broker caiu de novo
+                NotificationDispatch.objects.filter(pk=dispatch.pk).update(
+                    status=NotificationDispatch.Status.FAILED,
+                    error_message=str(exc),
+                    next_retry_at=now + timedelta(seconds=backoff),
+                    updated_at=timezone.now(),
+                )
+                logger.exception(
+                    "Falha ao reenfileirar o dispatch obrigatório %s.", dispatch.pk
+                )
+                continue
             count += 1
         return count

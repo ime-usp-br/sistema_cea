@@ -437,6 +437,9 @@ CELERY_BEAT_SCHEDULE = {
         "task": "payments.tasks.cleanup_refund_receipt_uploads_task",
         "schedule": 3600.0,
     },
+    # Rede de segurança do Outbox (RGN-009): reprocessa notificações
+    # obrigatórias FAILED sem retry ativo/agendado e PENDING antigas cuja
+    # mensagem se perdeu no broker; no teto de tentativas, alerta o CEA.
     "retry-pending-notifications": {
         "task": "notifications.tasks.retry_pending_notification_dispatches_task",
         "schedule": 600.0,

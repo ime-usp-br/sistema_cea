@@ -271,8 +271,8 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | TS-MAN-010 | Valor efetivamente recebido | `apps/payments/test_financial_core_p0_4.py::test_TST_PAY_107_confirmacao_manual_com_valor_divergente_rejeitada` | Coberto |
 | TS-NOT-016 | Outbox versionado sem base64 | `apps/notifications/test_outbox.py::test_TS_NOT_016_payload_versionado_usa_file_asset_ids` | Coberto |
 | TS-NOT-017 | Anexo ausente falha explicitamente | `apps/notifications/test_outbox.py::test_TS_NOT_017_anexo_ausente_falha_sem_enviar` | Coberto |
-| TS-NOT-018 | Redis indisponível não derruba o fluxo | `apps/notifications/test_outbox.py::test_TS_NOT_018_redis_indisponivel_mantem_pending` | Coberto |
-| TS-NOT-019 | Varredura reenfileira PENDING | `apps/notifications/test_outbox.py::test_TS_NOT_019_varredura_reenfileira_pending` | Coberto |
+| TS-NOT-018 | Redis indisponível não derruba o fluxo | `apps/notifications/test_outbox.py::test_TS_NOT_018_redis_indisponivel_marca_dispatch_failed` | Coberto |
+| TS-NOT-019 | Varredura reenfileira PENDING | `apps/notifications/test_outbox.py::test_TS_NOT_019_varredura_reenfileira_failed_obrigatoria` | Coberto |
 | TS-NFR-007 | `/health/live/` e `/health/ready/` | `apps/base/test_health.py::test_TS_NFR_007_live_e_ready_retornam_200` | Coberto |
 | TS-NFR-008 | Ready degradado sem cache | `apps/base/test_health.py::test_TS_NFR_008_ready_retorna_503_sem_cache` | Coberto |
 | TS-NFR-009 | Correlação por request_id | `apps/base/test_health.py::test_TS_NFR_009_request_id_header_propagado_e_gerado` | Coberto |
@@ -285,24 +285,24 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | CTN-001 | Isenção parcial é recusada e a integral zera a taxa | `apps/payments/test_ctn_waiver.py::test_CTN_001_isencao_parcial_recusada_e_integral_zera_taxa`<br>`apps/payments/test_financial_core_p0_4.py::test_TST_PAY_101_isencao_e_sempre_integral` | Coberto |
 | CTN-002 | Reembolso parcial é recusado e a execução é idempotente | `apps/payments/test_ctn_refund.py::test_CTN_002_reembolso_parcial_recusado_e_execucao_idempotente` | Coberto |
 | CTN-003 | Segundo pagamento quitado é isolado em revisão | `apps/payments/test_ctn_settlement.py::test_CTN_003_segundo_pagamento_quitado_e_isolado_em_revisao` | Coberto |
-| CTN-004 | Docente não registra Parecer e revisor não decide | — | Sem teste |
-| CTN-005 | Leitura docente é registrada | — | Sem teste |
+| CTN-004 | Docente não registra Parecer e revisor não decide | `apps/applications/test_ctn_final_decision.py::test_CTN_004_docente_nao_registra_parecer_final`<br>`apps/applications/test_ctn_final_decision.py::test_CTN_004_revisor_nao_decide_sem_excecao`<br>`apps/applications/test_ctn_final_decision.py::test_CTN_004_outro_usuario_da_secretaria_decide`<br>`apps/applications/test_ctn_final_decision.py::test_CTN_004_excecao_exige_aprovador_distinto`<br>`apps/applications/test_ctn_final_decision.py::test_CTN_004_excecao_nominal_registra_campos_e_evento`<br>`apps/applications/test_ctn_final_decision.py::test_CTN_004_view_recusa_revisor_e_aceita_excecao_nominal` | Coberto |
+| CTN-005 | Leitura docente é registrada | `apps/applications/test_ctn_read_log.py::test_CTN_005_leitura_docente_registrada_em_inscricao_e_pdf` | Coberto |
 | CTN-006 | Isenção exige autoridade, motivo e ausência de conflito | `apps/payments/test_ctn_waiver.py::test_CTN_006_isencao_exige_autoridade_motivo_e_ausencia_de_conflito` | Coberto |
 | CTN-007 | Reembolso fora de estado elegível é recusado | `apps/payments/test_ctn_refund.py::test_CTN_007_reembolso_fora_de_estado_elegivel_e_recusado` | Coberto |
 | CTN-008 | Pagamento de taxa cancelada vai para revisão | `apps/payments/test_ctn_settlement.py::test_CTN_008_pagamento_de_taxa_cancelada_vai_para_revisao` | Coberto |
 | CTN-009 | Taxa de Projeto é emitida uma vez | — | Sem teste |
-| CTN-010 | Semestre vigente, janela e leva | — | Sem teste |
-| CTN-011 | Divergência sem ciência impede o Parecer | — | Sem teste |
-| CTN-012 | Notificação obrigatória falha e é reenviada | — | Sem teste |
+| CTN-010 | Semestre vigente, janela e leva | `apps/terms/test_ctn_terms.py::test_CTN_010_criacao_fora_da_janela_e_recusada_e_valida_usa_mais_recente`<br>`apps/terms/test_ctn_terms.py::test_CTN_010_leva_reinicia_no_novo_semestre` | Coberto |
+| CTN-011 | Divergência sem ciência impede o Parecer | `apps/applications/test_ctn_final_decision.py::test_CTN_011_divergencia_sem_justificativa_e_sem_ciencia_e_bloqueada`<br>`apps/audits/test_ctn_audit.py::test_CTN_011_divergencia_sem_ciencia_impede_parecer` | Coberto |
+| CTN-012 | Notificação obrigatória falha e é reenviada | `apps/notifications/test_ctn_notifications.py::test_CTN_012_catalogo_versionado_classifica_obrigatorias`<br>`apps/notifications/test_ctn_notifications.py::test_CTN_012_falha_transitoria_agenda_um_unico_retry_com_backoff`<br>`apps/notifications/test_ctn_notifications.py::test_TST_NOT_001_max_tentativas_e_alerta_final` | Coberto |
 | CTN-013 | Importação legada atômica por inscrição | — | Sem teste |
 | CTN-014 | Ambiente público contém apenas dados sintéticos | — | Sem teste |
 | CTN-015 | Uso didático com base legal distinta e transparência | — | Sem teste |
 | CTN-016 | Host de dataset fora da allowlist é recusado | — | Sem teste |
 | CTN-017 | Ação destrutiva usa o glossário único | — | Sem teste |
 | CTN-018 | Retenção contábil separada da PII | — | Sem teste |
-| CTN-019 | Reembolso exige confirmação e trata erro de domínio | — | Sem teste |
+| CTN-019 | Reembolso exige confirmação e trata erro de domínio | `apps/payments/test_ctn_refund.py::test_CTN_019_execucao_confirma_valor_e_protocolo_e_trata_erro` | Coberto |
 | CTN-020 | Data existente permanece na edição | — | Sem teste |
-| CTN-021 | Parecer divergente sem ciência é bloqueado no servidor | — | Sem teste |
+| CTN-021 | Parecer divergente sem ciência é bloqueado no servidor | `apps/applications/test_ctn_final_decision.py::test_CTN_021_divergencia_sem_ciencia_e_bloqueada_no_servidor` | Coberto |
 | CTN-022 | Inventário cobre testes Unicode e isenção real | `apps/base/tests.py::test_CTN_022_inventario_cobre_testes_unicode_e_vincula_ctn` | Coberto |
 | CTN-023 | Erros de formulário são associados ao campo | — | Sem teste |
 | CTN-024 | Tabela tem caption, scope e rolagem focável | — | Sem teste |
