@@ -60,15 +60,17 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Criar venv e instalar Poetry
-        # Venv dedicado (mesmo padrão de docker/Dockerfile.test). Instalar via
-        # pipx faria o poetry usar o /usr/bin/python3.14 do runner e tentar
-        # desinstalar pacotes do Debian (uninstall-no-record-file).
+      - name: Criar venvs (Poetry isolado + aplicação)
+        # Poetry fica em venv próprio para não entrar no `pip-audit` como
+        # dependência da aplicação (poetry/dulwich). Via pipx, o Poetry usaria o
+        # /usr/bin/python3.14 do runner e tentaria desinstalar pacotes do
+        # Debian (uninstall-no-record-file).
         run: |
+          python -m venv .poetry-venv
+          .poetry-venv/bin/python -m pip install --upgrade pip
+          .poetry-venv/bin/python -m pip install "poetry==2.2.1"
           python -m venv .venv
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install "poetry==2.2.1"
 
       - name: Instalar cliente MariaDB (backup/restore)
         run: sudo apt-get update && sudo apt-get install -y mariadb-client
@@ -77,8 +79,8 @@ jobs:
         env:
           VIRTUAL_ENV: ${{ github.workspace }}/.venv
         run: |
-          poetry config virtualenvs.create false
-          poetry install --no-interaction --no-ansi --no-root
+          .poetry-venv/bin/poetry config virtualenvs.create false
+          .poetry-venv/bin/poetry install --no-interaction --no-ansi --no-root
 
       - name: Preparar banco de testes (Django cria test_uspdb)
         # O serviço MariaDB concede ao usuário apenas ALL ON uspdb.*; o runner
@@ -150,6 +152,8 @@ jobs:
           PIX_WEBHOOK_TOKEN: "ci-pix-webhook-token-forte-1234567890"
           PIX_BASE_URL: "https://pix.example/api"
           BANK_SLIP_WSDL_URL: "https://boleto.example/wsdl"
+          PSEUDONYMIZATION_KEYS: '{"1": "0123456789abcdef0123456789abcdef"}'
+          PSEUDONYMIZATION_ACTIVE_VERSION: "1"
           MAIL_DRIVER: smtp
           EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
         run: python manage.py check --deploy
