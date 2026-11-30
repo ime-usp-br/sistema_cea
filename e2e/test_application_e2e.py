@@ -141,7 +141,7 @@ def test_E2E_005_catalogo_outro_exibe_campo_complementar_e_exige_preenchimento(
 
     select_catalog_option(page, "other", category="institutional_tie")
 
-    other_field = page.locator("#id_catalog_other_text")
+    other_field = page.locator("#id_catalog_other_text_institutional_tie")
     expect(other_field).to_be_visible()
 
     # Sem preencher o texto complementar, o envio deve ser bloqueado com erro.

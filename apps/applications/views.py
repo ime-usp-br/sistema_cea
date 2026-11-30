@@ -230,6 +230,7 @@ class CreateApplicationView(LoginRequiredMixin, FormView):
                     for option in form.cleaned_data.get("catalog_options", [])
                 ],
                 catalog_other_text=form.cleaned_data.get("catalog_other_text"),
+                catalog_other_texts=form.catalog_other_texts(),
                 attachments=form.cleaned_data.get("attachments") or [],
             )
         except ApplicationOutsideWindowError as exc:

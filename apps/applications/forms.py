@@ -91,6 +91,7 @@ class GroupedCatalogCheckboxSelect(forms.CheckboxSelectMultiple):
     """Checkboxes das opções de catálogo agrupados por categoria."""
 
     template_name = "applications/widgets/grouped_catalog_select.html"
+    other_fields: dict[str, forms.BoundField]
 
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)
@@ -104,27 +105,34 @@ class GroupedCatalogCheckboxSelect(forms.CheckboxSelectMultiple):
         field_id = context["widget"]["attrs"].get("id") or f"id_{name}"
 
         groups = []
+        other_fields = getattr(self, "other_fields", {})
         for category in CatalogOption.Category:
             options = [opt for opt in queryset if opt.category == category.value]
             if not options:
                 continue
             options.sort(key=lambda opt: _is_other_option(opt))
+            option_dicts = [
+                {
+                    "id": f"{field_id}_{opt.pk}",
+                    "name": name,
+                    "value": opt.pk,
+                    "label": opt.label,
+                    "checked": str(opt.pk) in checked,
+                    "is_other": _is_other_option(opt),
+                    "category": opt.category,
+                    "code": opt.code,
+                }
+                for opt in options
+            ]
             groups.append(
                 {
                     "title": category.label,
-                    "options": [
-                        {
-                            "id": f"{field_id}_{opt.pk}",
-                            "name": name,
-                            "value": opt.pk,
-                            "label": opt.label,
-                            "checked": str(opt.pk) in checked,
-                            "is_other": _is_other_option(opt),
-                            "category": opt.category,
-                            "code": opt.code,
-                        }
-                        for opt in options
-                    ],
+                    "category": category.value,
+                    "other_field": other_fields.get(category.value),
+                    "other_checked": any(
+                        opt["is_other"] and opt["checked"] for opt in option_dicts
+                    ),
+                    "options": option_dicts,
                 }
             )
         context["groups"] = groups
@@ -200,6 +208,30 @@ class ApplicationForm(forms.Form):
         widget=GroupedCatalogCheckboxSelect,
     )
     catalog_other_text = forms.CharField(max_length=255, required=False, label="Descreva 'Outro'")
+    catalog_other_text_institutional_tie = forms.CharField(
+        max_length=255,
+        required=False,
+        label="Descreva a opção “Outro” — Vínculo com a Instituição",
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+    )
+    catalog_other_text_project_purpose = forms.CharField(
+        max_length=255,
+        required=False,
+        label="Descreva a opção “Outra” — Finalidade do projeto",
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+    )
+    catalog_other_text_knowledge_area = forms.CharField(
+        max_length=255,
+        required=False,
+        label="Descreva a opção “Outra” — Área de conhecimento",
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+    )
+    catalog_other_text_funding_agency = forms.CharField(
+        max_length=255,
+        required=False,
+        label="Descreva a opção “Outra” — Agência financiadora do projeto",
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+    )
     attachments = MultipleFileField(
         required=False,
         label="Anexos",
@@ -268,6 +300,16 @@ class ApplicationForm(forms.Form):
             field = self.fields.get(field_name)
             if field is not None:
                 field.widget.attrs.setdefault("autocomplete", autocomplete)
+        other_fields = {}
+        for category in CatalogOption.Category:
+            field_name = f"catalog_other_text_{category.value}"
+            if field_name in self.fields:
+                other_fields[category.value] = self[field_name]
+        catalog_widget = cast(
+            GroupedCatalogCheckboxSelect,
+            self.fields["catalog_options"].widget,
+        )
+        catalog_widget.other_fields = other_fields
         if not self.is_bound:
             latest_term = AcademicTerm.current()
             if latest_term:
@@ -436,13 +478,18 @@ class ApplicationForm(forms.Form):
                     "Selecione apenas uma opção por seção.",
                 )
                 break
-        other_text = cleaned_data.get("catalog_other_text")
-        has_other = any(option.code == "other" for option in catalog_options)
-        if has_other and not other_text:
-            self.add_error(
-                "catalog_other_text",
-                "Informe o texto complementar para a opção 'Outro'.",
-            )
+        legacy_other_text = cleaned_data.get("catalog_other_text")
+        for option in catalog_options:
+            if option.code != "other":
+                continue
+            field_name = f"catalog_other_text_{option.category}"
+            if field_name not in self.fields:
+                continue
+            if not cleaned_data.get(field_name) and not legacy_other_text:
+                self.add_error(
+                    field_name,
+                    "Informe o texto complementar para a opção 'Outro'.",
+                )
 
         if modality == ServiceApplication.Modality.PROJECT:
             if not cleaned_data.get("data_already_collected"):
@@ -507,6 +554,14 @@ class ApplicationForm(forms.Form):
                         "Este campo é obrigatório quando há recibo de reembolso.",
                     )
         return cleaned_data
+
+    def catalog_other_texts(self) -> dict[str, str]:
+        texts: dict[str, str] = {}
+        for category in CatalogOption.Category:
+            value = self.cleaned_data.get(f"catalog_other_text_{category.value}")
+            if value:
+                texts[category.value] = value
+        return texts
 
 
 class FinalDecisionForm(forms.Form):

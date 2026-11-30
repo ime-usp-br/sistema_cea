@@ -81,12 +81,7 @@
 
             <div class="form-block">
                 {{ form.catalog_options }}
-                <div class="catalog-other-field">
-                    <label for="{{ form.catalog_other_text.id_for_label }}" class="visually-hidden">Descreva a opção “Outro”</label>
-                    {{ form.catalog_other_text }}
-                </div>
                 {% if form.catalog_options.errors %}<div class="field-errors" id="error-catalog_options">{{ form.catalog_options.errors }}</div>{% endif %}
-                {% if form.catalog_other_text.errors %}<div class="field-errors" id="error-catalog_other_text">{{ form.catalog_other_text.errors }}</div>{% endif %}
             </div>
 
             <hr class="form-section-divider">
@@ -200,30 +195,35 @@
         document.querySelectorAll('.catalog-option input[type="checkbox"]').forEach(fn);
     }
 
-    // Exclusividade por seção + campo "Outro" sempre no mesmo lugar.
-    // Evita mover o input pelo DOM a cada clique (causava perda de foco/lentidão).
+    // Exclusividade por seção + um campo "Outro" por seção.
     function syncOther() {
-        var checkedOther = document.querySelector(
-            '.catalog-option input[type="checkbox"][data-other]:checked'
-        );
-        var field = document.getElementById('id_catalog_other_text');
-        if (!field) return;
-        var wrapper = field.closest('.catalog-other-field');
-        if (!wrapper) return;
-        if (checkedOther) {
-            wrapper.style.display = 'flex';
-            field.placeholder = 'Especifique o outro — ' + checkedOther.dataset.group;
-        } else {
-            wrapper.style.display = 'none';
-            field.value = '';
-        }
+        document.querySelectorAll('.catalog-group').forEach(function (group) {
+            var wrapper = group.querySelector('.catalog-other-field');
+            if (!wrapper) return;
+            var checkedOther = group.querySelector(
+                '.catalog-option input[type="checkbox"][data-other]:checked'
+            );
+            var field = wrapper.querySelector('input[type="text"]');
+            if (checkedOther) {
+                wrapper.style.display = 'flex';
+                if (field) {
+                    var title = group.querySelector('.catalog-group-title');
+                    field.placeholder = title
+                        ? 'Especifique o outro — ' + title.textContent.trim()
+                        : 'Especifique o outro';
+                }
+            } else {
+                wrapper.style.display = 'none';
+                if (field) field.value = '';
+            }
+        });
     }
 
     eachCheckbox(function (cb) {
         cb.addEventListener('change', function () {
             if (cb.checked) {
                 eachCheckbox(function (other) {
-                    if (other !== cb && other.dataset.group === cb.dataset.group) {
+                    if (other !== cb && other.dataset.category === cb.dataset.category) {
                         other.checked = false;
                     }
                 });
