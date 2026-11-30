@@ -30,10 +30,18 @@ class AcademicTermForm(forms.ModelForm):
             "submission_end_date",
         ]
         widgets = {
-            "teaching_start_date": forms.DateInput(attrs={"type": "date"}),
-            "teaching_end_date": forms.DateInput(attrs={"type": "date"}),
-            "submission_start_date": forms.DateInput(attrs={"type": "date"}),
-            "submission_end_date": forms.DateInput(attrs={"type": "date"}),
+            "teaching_start_date": forms.DateInput(
+                attrs={"type": "date"}, format="%Y-%m-%d"
+            ),
+            "teaching_end_date": forms.DateInput(
+                attrs={"type": "date"}, format="%Y-%m-%d"
+            ),
+            "submission_start_date": forms.DateInput(
+                attrs={"type": "date"}, format="%Y-%m-%d"
+            ),
+            "submission_end_date": forms.DateInput(
+                attrs={"type": "date"}, format="%Y-%m-%d"
+            ),
         }
         labels = {
             "year": "Ano",
