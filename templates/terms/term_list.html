@@ -54,12 +54,29 @@
                             {% if not current_term or current_term.pk != term.pk %}
                                 <form method="post" action="{% url 'terms:set_current' term.pk %}" style="display:inline">
                                     {% csrf_token %}
+                                    <label class="visually-hidden" for="reason-{{ term.pk }}">Motivo da escolha do semestre vigente</label>
+                                    <input type="text" id="reason-{{ term.pk }}" name="reason"
+                                           required maxlength="500" placeholder="Motivo"
+                                           style="width: 12rem;">
                                     <button type="submit" class="btn btn-sm btn-primary"
                                             onclick="return confirm('Definir {{ term|escapejs }} como semestre vigente?');">
                                         Definir como vigente
                                     </button>
                                 </form>
                             {% endif %}
+                            <details style="display:inline-block;">
+                                <summary class="btn btn-sm btn-outline-secondary">Prorrogar inscrições</summary>
+                                <form method="post" action="{% url 'terms:extend_window' term.pk %}" class="form" style="margin-top: .5rem;">
+                                    {% csrf_token %}
+                                    <label for="end-{{ term.pk }}">Nova data final</label>
+                                    <input type="date" id="end-{{ term.pk }}" name="new_submission_end_date"
+                                           required value="{% if term.submission_end_date %}{{ term.submission_end_date|date:'Y-m-d' }}{% endif %}">
+                                    <label for="ext-reason-{{ term.pk }}">Motivo da prorrogação</label>
+                                    <input type="text" id="ext-reason-{{ term.pk }}" name="reason"
+                                           required maxlength="500">
+                                    <button type="submit" class="btn btn-sm btn-primary">Registrar prorrogação</button>
+                                </form>
+                            </details>
                             {% if term.pending_count %}
                                 <form method="post" action="{% url 'terms:migrate_pending' term.pk %}" style="display:inline">
                                     {% csrf_token %}

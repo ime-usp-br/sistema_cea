@@ -302,6 +302,11 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-TERM-013 | `apps/terms/test_secretariat_screens.py` | `test_TST_TERM_013_valida_ordem_das_datas` |
 | TST-TERM-014 | `apps/terms/test_secretariat_screens.py` | `test_TST_TERM_014_administrador_acessa_gestao_de_semestres` |
 | TST-TERM-015 | `apps/terms/test_current.py` | `test_cache_de_lista_e_vigente_invalidado_por_post_save` |
+| TST-TERM-016 | `apps/terms/test_ctn_terms.py` | `test_TST_TERM_016_escolha_manual_exige_motivo_e_registra_alerta` |
+| TST-TERM-017 | `apps/terms/test_ctn_terms.py` | `test_TST_TERM_017_prorrogacao_exige_motivo_e_registra_com_alerta` |
+| TST-TERM-018 | `apps/terms/test_ctn_terms.py` | `test_TST_TERM_018_prorrogacao_pela_tela_registra_motivo` |
+| TST-TERM-019 | `apps/terms/test_ctn_terms.py` | `test_TST_TERM_019_is_current_sem_registro_e_ignorado` |
+| TST-TERM-020 | `apps/terms/test_ctn_terms.py` | `test_TST_TERM_020_prorrogacao_pela_edicao_exige_motivo` |
 | TST-USER-001 | `apps/users/tests.py` | `test_custom_user_model_exists` |
 | TST-USER-002 | `apps/users/tests.py` | `test_user_has_identity_fields` |
 | TST-USER-003 | `apps/users/tests.py` | `test_user_email_is_unique` |

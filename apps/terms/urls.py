@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     AcademicTermCreateView,
+    AcademicTermExtendWindowView,
     AcademicTermListView,
     AcademicTermMigratePendingView,
     AcademicTermSetCurrentView,
@@ -22,6 +23,11 @@ urlpatterns = [
         "semestres/<int:pk>/vigente/",
         AcademicTermSetCurrentView.as_view(),
         name="set_current",
+    ),
+    path(
+        "semestres/<int:pk>/prorrogar/",
+        AcademicTermExtendWindowView.as_view(),
+        name="extend_window",
     ),
     path(
         "semestres/<int:pk>/migrar-pendentes/",

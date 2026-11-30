@@ -8,6 +8,17 @@ from .models import AcademicTerm
 class AcademicTermForm(forms.ModelForm):
     """Formulário de cadastro/edição de semestre usado pela Secretaria."""
 
+    reason = forms.CharField(
+        label="Motivo da prorrogação da janela",
+        required=False,
+        max_length=500,
+        widget=forms.Textarea(attrs={"rows": 2}),
+        help_text=(
+            "Obrigatório apenas quando a data final das inscrições for "
+            "prorrogada em relação ao valor atual."
+        ),
+    )
+
     class Meta:
         model = AcademicTerm
         fields = [
@@ -33,6 +44,11 @@ class AcademicTermForm(forms.ModelForm):
             "submission_end_date": "Data final das inscrições",
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.instance.pk:
+            self.fields.pop("reason", None)
+
     def clean(self):
         cleaned = super().clean()
         self._validate_period(
@@ -55,3 +71,21 @@ class AcademicTermForm(forms.ModelForm):
                 end_field,
                 "A data final não pode ser anterior à data inicial.",
             )
+
+
+class AcademicTermExtensionForm(forms.Form):
+    """Prorrogação registrada da janela de inscrições (RGN-007)."""
+
+    new_submission_end_date = forms.DateField(
+        label="Nova data final das inscrições",
+        input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(
+            attrs={"type": "date"},
+            format="%Y-%m-%d",
+        ),
+    )
+    reason = forms.CharField(
+        label="Motivo da prorrogação",
+        max_length=500,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
