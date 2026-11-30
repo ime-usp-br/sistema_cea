@@ -1,4 +1,4 @@
-"""Anonimização irreversível de PII de um titular (RN-040/DSAR)."""
+"""Pseudonimização reversível de PII de um titular (RN-040/RGN-015)."""
 
 from __future__ import annotations
 
@@ -11,9 +11,10 @@ from users.models import User
 
 class Command(BaseCommand):
     help = (
-        "Anonimiza irreversivelmente os dados pessoais do titular de uma "
-        "inscrição encerrada e sem pendência financeira, preservando protocolo, "
-        "valores contábeis e trilha financeira (RN-040)."
+        "Pseudonimiza a PII do titular de uma inscrição encerrada e sem "
+        "pendência financeira, preservando protocolo, valores contábeis e "
+        "trilha financeira. O payload original fica cifrado sob custódia de "
+        "chave em SubjectPseudonym (RN-040/RGN-015)."
     )
 
     def add_arguments(self, parser):
@@ -25,22 +26,41 @@ class Command(BaseCommand):
         parser.add_argument(
             "--reason",
             required=True,
-            help="Fundamentação jurídica/institucional da anonimização.",
+            help="Fundamentação jurídica/institucional da pseudonimização.",
         )
         parser.add_argument(
             "--actor",
-            help="ID ou username do Administrador responsável (opcional em CLI).",
+            required=True,
+            help="ID ou username do Administrador responsável (obrigatório).",
         )
         parser.add_argument(
             "--confirm",
             action="store_true",
-            help="Confirma a operação irreversível.",
+            help="Confirma a operação de pseudonimização.",
         )
+
+    def _resolve_actor(self, value: str) -> User:
+        query = (
+            User.objects.filter(pk=value)
+            if str(value).isdigit()
+            else User.objects.filter(username=value)
+        )
+        actor = query.first()
+        if actor is None:
+            raise CommandError("Administrador informado em --actor não encontrado.")
+        if not actor.is_active:
+            raise CommandError("O Administrador informado em --actor está inativo.")
+        if not (actor.is_superuser or actor.role == User.Role.ADMINISTRATOR):
+            raise CommandError(
+                "A pseudonimização é restrita a um Administrador válido."
+            )
+        return actor
 
     def handle(self, *args, **options):
         if not options["confirm"]:
             raise CommandError(
-                "Operação irreversível: repita com --confirm após validar a base legal."
+                "Operação sob custódia de chave: repita com --confirm após "
+                "validar a base legal."
             )
         application = (
             ServiceApplication.all_objects.filter(protocol=options["protocol"])
@@ -51,17 +71,9 @@ class Command(BaseCommand):
             raise CommandError(
                 f"Inscrição com protocolo {options['protocol']} não encontrada."
             )
-        actor = None
-        if options.get("actor"):
-            actor = (
-                User.objects.filter(pk=options["actor"]).first()
-                if str(options["actor"]).isdigit()
-                else User.objects.filter(username=options["actor"]).first()
-            )
-            if actor is None:
-                raise CommandError("Administrador informado em --actor não encontrado.")
+        actor = self._resolve_actor(options["actor"])
         try:
-            result = SubjectAnonymizationService().anonymize(
+            result = SubjectAnonymizationService().pseudonymize(
                 application=application,
                 actor=actor,
                 reason=options["reason"],
@@ -71,9 +83,10 @@ class Command(BaseCommand):
             raise CommandError(str(exc)) from exc
         self.stdout.write(
             self.style.SUCCESS(
-                "Anonimização concluída: "
+                "Pseudonimização concluída: "
                 f"{result['applications']} inscrição(ões), "
-                f"{result['files_removed']} arquivo(s) pessoal(is), "
-                f"usuário anonimizado={result['user_anonymized']}."
+                f"{result['files_pseudonymized']} arquivo(s) pseudonimizado(s), "
+                f"chave v{result['key_version']}, "
+                f"usuário pseudonimizado={result['user_pseudonymized']}."
             )
         )

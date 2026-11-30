@@ -173,7 +173,35 @@ Todas as chaves existem em todos os ambientes; apenas os valores mudam.
 | `SENHAUNICA_*` | depende | credenciais dev | credenciais homolog | credenciais prod | **sim** | OAuth USP |
 | `PIX_*` / `BANK_SLIP_*` | depende | dev | homolog | prod | **sim** | Gateways |
 | `MAIL_*` | depende | `MAIL_DRIVER=log` | SMTP real | SMTP real | **sim** | Notificações |
+| `PSEUDONYMIZATION_KEYS` | sim (homolog/prod) | vazio (chave derivada) | mapa JSON | mapa JSON | **sim** | Custódia de chave; ver abaixo |
+| `PSEUDONYMIZATION_ACTIVE_VERSION` | sim (homolog/prod) | `dev`/vazio | versão ativa | versão ativa | não | Deve existir em `PSEUDONYMIZATION_KEYS` |
 | `PAYMENT_GATEWAY_FAKE` | não | `false` | `false` | `false` | não | Só teste |
+
+### Custódia de chave de pseudonimização
+
+A pseudonimização (`RGN-015`/`RRS-005`) é reversível somente sob custódia de
+chave. O payload original é cifrado com AES-256-GCM em `SubjectPseudonym`; o
+banco guarda apenas a `key_version`, **nunca a chave**.
+
+- **Formato de `PSEUDONYMIZATION_KEYS`:** JSON
+  `{"1":"base64:<32 bytes>","2":"base64:<32 bytes>"}`. Cada chave deve ter
+  exatamente 32 bytes (base64, hex ou texto; prefixo `base64:` é aceito).
+- **Fail-closed:** em `homolog`/`prod`, o boot aborta com `ImproperlyConfigured`
+  se `PSEUDONYMIZATION_ACTIVE_VERSION` estiver ausente ou não existir no mapa.
+  Em dev, sem chave configurada, é derivada uma chave local determinística.
+- **Custódia separada:** a chave é mantida fora do banco, com acesso restrito e
+  separado entre a equipe de segurança e o DBA (dois cofres/segredos
+  independentes). Não anexe as chaves ao backup do banco.
+- **Backup cifrado independente:** mantenha uma cópia cifrada das chaves em
+  cofre separado do backup do MariaDB; a retenção da PII pseudonimizada depende
+  da chave, então a perda da chave equivale à perda do lastro recuperável.
+- **Rotação:** use `manage.py rotate_pseudonymization_key --actor <admin>
+  --reason <motivo> --to-version <nova> --confirm`. A versão antiga não deve ser
+  removida do mapa até todos os payloads serem re-cifrados.
+- **Acesso auditado:** cada reidentificação/rotação grava `PseudonymAccessLog`
+  e `ApplicationEvent`; reidentificação exige `--actor` Administrador,
+  `--reason`, `--dsar-id` e `--approval-id`.
+
 
 ### MariaDB 10.5.21
 

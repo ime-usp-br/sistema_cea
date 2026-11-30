@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 from decimal import Decimal
 from io import StringIO
 from typing import Any
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from applications.models import ApplicationEvent, ServiceApplication
+from applications.models import (
+    ApplicationEvent,
+    ServiceApplication,
+    SubjectPseudonym,
+)
 from applications.privacy import PrivacyError, SubjectAnonymizationService
 from applications.services import ApplicationSubmissionService
 from files.models import FileAsset
@@ -23,6 +29,9 @@ from users.models import User
 
 class PrivacyTests(TestCase):
     def setUp(self) -> None:
+        self.media_root = tempfile.mkdtemp()
+        self._media_override = override_settings(MEDIA_ROOT=self.media_root)
+        self._media_override.enable()
         self.term = AcademicTerm.objects.create(year=2026, period="first")
         self.owner = User.objects.create_user(
             username="titular",
@@ -44,6 +53,10 @@ class PrivacyTests(TestCase):
             password="pass",
             role=User.Role.ADMINISTRATOR,
         )
+
+    def tearDown(self) -> None:
+        self._media_override.disable()
+        shutil.rmtree(self.media_root, ignore_errors=True)
 
     def _create(self, **overrides) -> ServiceApplication:
         payload: dict[str, Any] = {
@@ -201,33 +214,55 @@ class PrivacyTests(TestCase):
         )
 
         self.client.force_login(self.admin)
-        response = self.client.post(
-            reverse("applications:anonymize", args=[application.protocol]),
-            {
-                "reason": "Decisão institucional com base legal validada pelo DPO.",
-                "confirm": "on",
-            },
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("applications:anonymize", args=[application.protocol]),
+                {
+                    "reason": "Decisão institucional com base legal validada pelo DPO.",
+                    "confirm": "on",
+                },
+            )
         self.assertEqual(response.status_code, 302)
         application.refresh_from_db()
         self.owner.refresh_from_db()
         asset.refresh_from_db()
 
-        self.assertEqual(application.researcher_name, "Titular anonimizado")
-        self.assertIn("anonimizado-", application.contact_email)
-        self.assertIsNone(application.contact_phone)
-        self.assertIsNone(application.tax_id)
-        self.assertIsNone(application.refund_account_holder_name)
-        self.assertIsNone(application.refund_account_holder_tax_id)
-        self.assertIsNone(application.refund_bank_account_number)
+        self.assertEqual(application.researcher_name, "Titular pseudonimizado")
+        self.assertEqual(
+            application.contact_email,
+            f"pseudonimo-application-{application.pk}@pseudonimizado.invalid",
+        )
+        self.assertEqual(application.contact_phone, "[pseudonimizado]")
+        self.assertEqual(application.tax_id, f"PSDO-{application.pk}")
+        self.assertEqual(
+            application.refund_account_holder_name, "Titular pseudonimizado"
+        )
+        self.assertEqual(
+            application.refund_account_holder_tax_id, f"PSDO-{application.pk}"
+        )
+        self.assertEqual(
+            application.refund_bank_account_number, "[pseudonimizado]"
+        )
         self.assertEqual(application.protocol, original_protocol)
-        self.assertTrue(asset.storage_key.startswith("anonimizado/"))
-        self.assertEqual(asset.original_filename, "arquivo-anonimizado.txt")
+        self.assertTrue(asset.storage_key.startswith("pseudonimizado/"))
+        self.assertEqual(
+            asset.original_filename, f"arquivo-pseudonimizado-{asset.pk}.txt"
+        )
+        self.assertNotIn("documento-pessoal", asset.original_filename)
 
         self.owner.refresh_from_db()
-        self.assertEqual(self.owner.tax_id, None)
-        self.assertIn("anonimizado-", self.owner.email)
+        self.assertEqual(self.owner.tax_id, f"PSDO-{self.owner.pk}")
+        self.assertEqual(
+            self.owner.email,
+            f"pseudonimo-user-{self.owner.pk}@pseudonimizado.invalid",
+        )
         self.assertFalse(self.owner.is_active)
+        pseudonym = SubjectPseudonym.objects.get(
+            subject_hash=SubjectAnonymizationService().subject_hash_for(application)
+        )
+        self.assertEqual(pseudonym.algorithm, "AES-256-GCM")
+        self.assertTrue(pseudonym.key_version)
+        self.assertNotIn("titular@example.com", pseudonym.ciphertext)
 
         self.assertEqual(
             list(application.fee_requirements.values_list("amount", flat=True)),
@@ -241,7 +276,7 @@ class PrivacyTests(TestCase):
         )
         self.assertTrue(
             ApplicationEvent.objects.filter(
-                application=application, event_code="privacy.data_anonymized"
+                application=application, event_code="privacy.data_pseudonymized"
             ).exists()
         )
 
@@ -269,19 +304,31 @@ class PrivacyTests(TestCase):
                 application.protocol,
                 "--reason",
                 "Pedido LGPD",
+                "--actor",
+                self.admin.username,
+            )
+        with self.assertRaises(CommandError):
+            call_command(
+                "anonymize_subject",
+                "--protocol",
+                application.protocol,
+                "--reason",
+                "Pedido LGPD",
+                "--confirm",
             )
         out = StringIO()
-        call_command(
-            "anonymize_subject",
-            "--protocol",
-            application.protocol,
-            "--reason",
-            "Pedido LGPD validado.",
-            "--actor",
-            self.admin.username,
-            "--confirm",
-            stdout=out,
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            call_command(
+                "anonymize_subject",
+                "--protocol",
+                application.protocol,
+                "--reason",
+                "Pedido LGPD validado.",
+                "--actor",
+                self.admin.username,
+                "--confirm",
+                stdout=out,
+            )
         application.refresh_from_db()
-        self.assertEqual(application.researcher_name, "Titular anonimizado")
-        self.assertIn("Anonimização concluída", out.getvalue())
+        self.assertEqual(application.researcher_name, "Titular pseudonimizado")
+        self.assertIn("Pseudonimização concluída", out.getvalue())

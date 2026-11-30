@@ -71,8 +71,18 @@
             Os registros de inscrição, pagamentos e eventos são mantidos para
             cumprimento de obrigações legais, contábeis e de auditoria. Exclusões
             operacionais são lógicas (Lixeira) e não eliminam a trilha financeira.
+            A retenção contábil é separada da retenção de dados pessoais: o lastro
+            financeiro permanece íntegro mesmo após a pseudonimização da PII.
             Prazos definitivos de guarda do acervo histórico e a avaliação de impacto
             (DPIA) serão consolidados com o Encarregado de Dados da USP.
+        </p>
+        <p>
+            Quando o prazo ou a finalidade da PII se encerram, os dados pessoais são
+            pseudonimizados de forma reversível sob custódia de chave criptográfica
+            (AES-256-GCM, com versão e rotação). A chave não é armazenada no banco:
+            fica em cofre de segredos com custódia separada entre segurança e
+            administração de banco, e o acesso à reidentificação é auditado. Valores
+            contábeis, protocolos e a trilha financeira são preservados.
         </p>
     </div>
 </div>
@@ -89,9 +99,13 @@
             registro em trilha de auditoria.
         </p>
         <p>
-            A anonimização irreversível depende de análise do Encarregado/DPO e é
+            O atendimento a direitos é mediado por pessoa designada, com registro do
+            pedido (DSAR), da fundamentação e da aprovação. A pseudonimização é
             bloqueada enquanto houver fluxo em andamento ou pendência financeira,
-            preservando protocolo, valores contábeis e trilha financeira.
+            preservando protocolo, valores contábeis e trilha financeira. A
+            reidentificação é restrita ao perfil Administrador e somente ocorre com
+            motivo, identificador do DSAR e aprovação registrados, gerando trilha de
+            acesso específica.
         </p>
         <p>
             Contato do CEA: <a href="mailto:cea@ime.usp.br">cea@ime.usp.br</a>.<br>

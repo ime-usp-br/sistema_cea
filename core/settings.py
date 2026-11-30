@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import ipaddress
+import json
 import os
 import sys
 from pathlib import Path
@@ -393,6 +394,28 @@ TEACHER_READ_ALERT_WINDOW_HOURS = env.int(
     'TEACHER_READ_ALERT_WINDOW_HOURS', default=24
 )
 
+# ---- Custódia de chave de pseudonimização (RGN-015/RRS-005) ----
+# As chaves vivem exclusivamente em env/secret manager, indexadas por versão.
+# Formato: JSON {"1": "<base64/hex de 32 bytes>", "2": "..."}. Nunca são
+# gravadas no banco: a versão usada fica em ``SubjectPseudonym.key_version``.
+_pseudonym_keys_raw = env('PSEUDONYMIZATION_KEYS', default='').strip()
+if _pseudonym_keys_raw:
+    try:
+        PSEUDONYMIZATION_KEYS = json.loads(_pseudonym_keys_raw)
+    except ValueError as exc:
+        raise ImproperlyConfigured(
+            'PSEUDONYMIZATION_KEYS deve ser um JSON válido {versao: chave}.'
+        ) from exc
+    if not isinstance(PSEUDONYMIZATION_KEYS, dict):
+        raise ImproperlyConfigured(
+            'PSEUDONYMIZATION_KEYS deve ser um objeto JSON {versao: chave}.'
+        )
+else:
+    PSEUDONYMIZATION_KEYS = {}
+PSEUDONYMIZATION_ACTIVE_VERSION = env(
+    'PSEUDONYMIZATION_ACTIVE_VERSION', default=''
+).strip()
+
 # Celery
 # https://docs.celeryq.dev/en/stable/django/first-steps-with-django.html
 CELERY_BROKER_URL = REDIS_URL
@@ -639,6 +662,18 @@ if DJANGO_ENV == 'production':
 def _boot_problems() -> list[str]:
     """Configurações inaceitáveis em homologação/produção."""
     problems: list[str] = []
+    pseudonym_keys = (
+        PSEUDONYMIZATION_KEYS if isinstance(PSEUDONYMIZATION_KEYS, dict) else {}
+    )
+    available_versions = {str(version) for version in pseudonym_keys}
+    if not PSEUDONYMIZATION_ACTIVE_VERSION:
+        problems.append(
+            'PSEUDONYMIZATION_ACTIVE_VERSION ausente em homolog/prod.'
+        )
+    elif PSEUDONYMIZATION_ACTIVE_VERSION not in available_versions:
+        problems.append(
+            'PSEUDONYMIZATION_ACTIVE_VERSION não existe em PSEUDONYMIZATION_KEYS.'
+        )
     if DEBUG:
         problems.append('DEBUG não pode ser True em homolog/prod.')
     if DJANGO_ENV != 'production':

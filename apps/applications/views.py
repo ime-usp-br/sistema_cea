@@ -726,7 +726,7 @@ class ApplicationContactUpdateView(RoleRequiredMixin, View):
 
 
 class ApplicationAnonymizeView(RoleRequiredMixin, View):
-    """Anonimização irreversível de PII do titular, restrita ao Administrador."""
+    """Pseudonimização reversível de PII, restrita ao Administrador."""
 
     allowed_roles = frozenset({User.Role.ADMINISTRATOR})
 
@@ -735,7 +735,7 @@ class ApplicationAnonymizeView(RoleRequiredMixin, View):
         reason = (request.POST.get("reason") or "").strip()
         confirm = request.POST.get("confirm") == "on"
         try:
-            result = SubjectAnonymizationService().anonymize(
+            result = SubjectAnonymizationService().pseudonymize(
                 application=application,
                 actor=cast(User, request.user),
                 reason=reason,
@@ -746,9 +746,10 @@ class ApplicationAnonymizeView(RoleRequiredMixin, View):
         else:
             messages.success(
                 request,
-                "PII anonimizada para "
+                "PII pseudonimizada sob custódia de chave para "
                 f"{result['applications']} inscrição(ões); "
-                f"{result['files_removed']} arquivo(s) pessoal(is) removido(s).",
+                f"{result['files_pseudonymized']} arquivo(s) pessoal(is) "
+                f"pseudonimizado(s) (chave v{result['key_version']}).",
             )
         return redirect(reverse("applications:detail", args=[protocol]))
 

@@ -445,6 +445,85 @@ class ApplicationEvent(models.Model):
         return f"{self.application_id} - {self.event_code}"
 
 
+class SubjectPseudonym(models.Model):
+    """Payload original de PII cifrado sob custódia de chave (RGN-015).
+
+    A chave nunca é persistida no banco: ``key_version`` referencia uma entrada
+    de ``settings.PSEUDONYMIZATION_KEYS`` (env/secret manager). O
+    ``subject_hash`` é o identificador estável do titular e garante a
+    idempotência da pseudonimização.
+    """
+
+    class Algorithm(models.TextChoices):
+        AES_256_GCM = "AES-256-GCM", "AES-256-GCM"
+
+    subject_hash = models.CharField(max_length=64, unique=True)
+    algorithm = models.CharField(
+        max_length=30,
+        choices=Algorithm.choices,
+        default=Algorithm.AES_256_GCM,
+    )
+    key_version = models.CharField(max_length=50)
+    ciphertext = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "subject_pseudonyms"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["key_version"], name="idx_subject_pseudonyms_version"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Pseudônimo {self.subject_hash[:12]} (v{self.key_version})"
+
+
+class PseudonymAccessLog(models.Model):
+    """Trilha de acesso ao payload pseudonimizado (RGN-015/DSAR)."""
+
+    class Action(models.TextChoices):
+        REIDENTIFY = "reidentify", "Reidentificação"
+        KEY_ROTATION = "key_rotation", "Rotação de chave"
+
+    subject_pseudonym = models.ForeignKey(
+        SubjectPseudonym,
+        on_delete=models.PROTECT,
+        related_name="access_logs",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pseudonym_access_logs",
+    )
+    action = models.CharField(max_length=30, choices=Action.choices)
+    reason = models.TextField()
+    dsar_id = models.CharField(max_length=100, null=True, blank=True)
+    approval_id = models.CharField(max_length=100, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "pseudonym_access_logs"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["subject_pseudonym", "created_at"],
+                name="idx_pseudo_logs_subj_created",
+            ),
+            models.Index(
+                fields=["actor", "created_at"],
+                name="idx_pseudo_logs_actor_created",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.action} {self.subject_pseudonym_id}"
+
+
 class DataAccessLog(models.Model):
     """Registro de leitura docente para monitoramento de enumeração (RGN-002).
 
