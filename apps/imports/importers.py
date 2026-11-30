@@ -1,3 +1,5 @@
+import contextlib
+import hashlib
 import json
 import mimetypes
 import os
@@ -7,6 +9,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -19,7 +23,6 @@ from applications.models import (
 )
 from bank_slips.models import BankSlipPaymentInstrument
 from files.models import FileAsset
-from files.services import create_file_asset_from_bytes
 from meetings.models import ConsultationMeeting, ProjectScreening
 from payments.models import (
     FeeRequirement,
@@ -28,6 +31,8 @@ from payments.models import (
     RefundRequest,
 )
 from terms.models import AcademicTerm
+
+from . import storage_journal
 
 STATE_TO_INSTRUMENT = {
     "created": PaymentInstrument.State.CREATED,
@@ -145,23 +150,29 @@ class LegacyImporter:
 
     def import_records(self, records: list[dict[str, Any]]) -> ImportReport:
         report = ImportReport()
+        self._cleanup_orphan_files()
         for raw in records:
-            if self.dry_run:
-                # O --dry-run executa toda a validação/upsert e desfaz o lote no
-                # banco ao final de cada registro; arquivos não são gravados.
+            protocol = str(raw.get("protocol") or "").strip()
+            try:
+                # Atomicidade por inscrição (RGN-010): qualquer falha reverte
+                # somente o registro corrente e o lote segue para o próximo.
                 with transaction.atomic():
-                    try:
-                        self._import_record(raw, report)
-                    except Exception as exc:  # noqa: BLE001 - reporta por registro
-                        report.errors.append(f"{raw.get('protocol', '?')}: {exc}")
-                    finally:
-                        transaction.set_rollback(True)
-            else:
-                try:
                     self._import_record(raw, report)
-                except Exception as exc:  # noqa: BLE001 - reporta por registro
-                    report.errors.append(f"{raw.get('protocol', '?')}: {exc}")
+                    if self.dry_run:
+                        # O --dry-run valida o registro e desfaz o lote no
+                        # banco; arquivos não são gravados nesse caminho.
+                        transaction.set_rollback(True)
+            except Exception as exc:  # noqa: BLE001 - reporta por registro
+                report.errors.append(f"{raw.get('protocol', '?')}: {exc}")
+                storage_journal.cleanup_protocol(protocol)
+                continue
+            if self.dry_run:
+                storage_journal.cleanup_protocol(protocol)
         return report
+
+    def _cleanup_orphan_files(self) -> int:
+        """Remove resíduos de storage sem ``FileAsset`` (idempotente)."""
+        return storage_journal.cleanup_orphans()
 
     def _import_record(self, raw: dict[str, Any], report: ImportReport) -> None:
         protocol = str(raw.get("protocol") or "").strip()
@@ -780,6 +791,25 @@ class LegacyImporter:
             )
         return resolved
 
+    @staticmethod
+    def _storage_key(
+        application: ServiceApplication,
+        purpose: str,
+        original_filename: str,
+        checksum: str,
+    ) -> str:
+        """Chave determinística para a reimportação idempotente do arquivo."""
+        safe_name = re.sub(
+            r"[^A-Za-z0-9._-]+", "_", os.path.basename(str(original_filename or "arquivo"))
+        )[:120]
+        safe_protocol = re.sub(
+            r"[^A-Za-z0-9_-]+", "_", str(application.protocol or "sem_protocolo")
+        )[:32]
+        return (
+            f"legacy_import/{safe_protocol}/{purpose}/"
+            f"{checksum[:16]}-{safe_name}"
+        )
+
     def _create_file_asset(
         self,
         application: ServiceApplication,
@@ -810,18 +840,45 @@ class LegacyImporter:
             return existing
         with open(full_path, "rb") as handle:
             content = handle.read()
+        checksum = hashlib.sha256(content).hexdigest()
         content_type = (
             item.get("content_type")
             or mimetypes.guess_type(original_filename)[0]
             or "application/octet-stream"
         )
-        file_asset = create_file_asset_from_bytes(
-            application=application,
-            uploaded_by=None,
-            content=content,
-            filename=original_filename,
-            content_type=content_type,
-            purpose=purpose,  # TS-IMP-003
+        storage_key = self._storage_key(
+            application, purpose, str(original_filename), checksum
+        )
+        # Journal antes da escrita física: o resíduo de um processo
+        # interrompido é localizável e removível pela limpeza idempotente.
+        storage_journal.register_pending(
+            storage_key=storage_key,
+            sha256=checksum,
+            protocol=application.protocol,
+        )
+        try:
+            if default_storage.exists(storage_key):
+                default_storage.delete(storage_key)
+            stored_key = default_storage.save(storage_key, ContentFile(content))
+            file_asset = FileAsset.objects.create(
+                original_filename=re.sub(
+                    r"[^A-Za-z0-9._-]+", "_", os.path.basename(str(original_filename))
+                )[:200],
+                storage_key=stored_key,
+                content_type=content_type,
+                size_bytes=len(content),
+                sha256_checksum=checksum,
+                purpose=purpose,
+                application=application,
+                uploaded_by=None,
+            )
+        except Exception:
+            with contextlib.suppress(Exception):
+                default_storage.delete(storage_key)
+            storage_journal.discard(storage_key)
+            raise
+        transaction.on_commit(
+            lambda key=stored_key: storage_journal.mark_committed(key)
         )
         FileAsset.objects.filter(pk=file_asset.pk).update(
             original_filename=str(original_filename)[:255]

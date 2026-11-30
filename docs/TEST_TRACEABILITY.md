@@ -294,7 +294,7 @@ Atualize-a com `python scripts/gen_test_traceability.py` (ou manualmente) ao mov
 | CTN-010 | Semestre vigente, janela e leva | `apps/terms/test_ctn_terms.py::test_CTN_010_criacao_fora_da_janela_e_recusada_e_valida_usa_mais_recente`<br>`apps/terms/test_ctn_terms.py::test_CTN_010_leva_reinicia_no_novo_semestre` | Coberto |
 | CTN-011 | Divergência sem ciência impede o Parecer | `apps/applications/test_ctn_final_decision.py::test_CTN_011_divergencia_sem_justificativa_e_sem_ciencia_e_bloqueada`<br>`apps/audits/test_ctn_audit.py::test_CTN_011_divergencia_sem_ciencia_impede_parecer` | Coberto |
 | CTN-012 | Notificação obrigatória falha e é reenviada | `apps/notifications/test_ctn_notifications.py::test_CTN_012_catalogo_versionado_classifica_obrigatorias`<br>`apps/notifications/test_ctn_notifications.py::test_CTN_012_falha_transitoria_agenda_um_unico_retry_com_backoff`<br>`apps/notifications/test_ctn_notifications.py::test_TST_NOT_001_max_tentativas_e_alerta_final` | Coberto |
-| CTN-013 | Importação legada atômica por inscrição | — | Sem teste |
+| CTN-013 | Importação legada atômica por inscrição | `apps/imports/test_ctn_import_atomic.py::test_CTN_013_falha_no_meio_do_registro_reverte_tudo_sem_abortar_lote` | Coberto |
 | CTN-014 | Ambiente público contém apenas dados sintéticos | — | Sem teste |
 | CTN-015 | Uso didático com base legal distinta e transparência | — | Sem teste |
 | CTN-016 | Host de dataset fora da allowlist é recusado | — | Sem teste |

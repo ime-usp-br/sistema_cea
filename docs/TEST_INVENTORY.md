@@ -186,6 +186,10 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-IMP-019 | `apps/imports/tests.py` | `test_view_claim_queue_exibe_somente_pendentes` |
 | TST-IMP-020 | `apps/imports/tests.py` | `test_view_claim_request_exige_protocolo_de_nove_digitos` |
 | TST-IMP-021 | `apps/imports/tests.py` | `test_TST_IMP_021_legado_requires_review_preserva_devolucao` |
+| TST-IMP-101 | `apps/imports/test_ctn_import_atomic.py` | `test_TST_IMP_101_falha_apos_criacao_de_arquivo_limpa_orfao` |
+| TST-IMP-102 | `apps/imports/test_ctn_import_atomic.py` | `test_TST_IMP_102_primeiro_registro_com_taxa_invalida_nao_aborta_segundo` |
+| TST-IMP-104 | `apps/imports/test_ctn_import_atomic.py` | `test_TST_IMP_104_limpeza_inicial_remove_residuo_interrompido` |
+| TST-IMP-105 | `apps/imports/test_ctn_import_atomic.py` | `test_TST_IMP_105_update_regrava_mesma_chave_sem_duplicar_file_asset` |
 | TST-MEET-001 | `apps/meetings/test_screenings.py` | `test_TST_MEET_001_TRIAGENS_filtra_por_semestre_atual_por_default` |
 | TST-MEET-002 | `apps/meetings/test_screenings.py` | `test_TST_MEET_002_REUNIOES_nao_tem_coluna_taxa_projeto` |
 | TST-MEET-003 | `apps/meetings/test_screenings.py` | `test_TST_MEET_003_TRIAGENS_exibe_taxa_projeto_para_secretaria` |

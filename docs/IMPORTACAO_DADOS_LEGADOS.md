@@ -190,6 +190,30 @@ Com `--update`, o comando pode ser repetido com segurança:
 Sem `--update`, a segunda execução falha com `protocolo duplicado` para cada
 registro já existente. Isso é intencional.
 
+## Atomicidade, taxa desconhecida e journal de storage
+
+Cada inscrição é importada dentro de uma transação própria (`RGN-010`). Se
+qualquer etapa do registro falhar, apenas aquela inscrição é revertida; os
+registros seguintes continuam sendo processados e o comando termina com código
+de saída `!= 0` e o resumo dos erros.
+
+- **Taxa desconhecida não é mapeada:** `relativoA` fora do mapa de taxas
+  (`application_fee`, `project_fee`, `supplement_fee`) levanta
+  `UnknownFeeTypeError`. O conversor isola o registro em quarentena, reporta o
+  protocolo e a taxa inválida e não persiste nenhuma entidade daquela
+  inscrição. Não existe fallback silencioso para `application_fee`.
+- **Journal de storage:** antes de gravar um anexo ou comprovante, a importação
+  registra a intenção em `legacy_import/storage_journal.json` com
+  `storage_key`, `sha256`, protocolo e estado `pending`. Depois do commit da
+  transação o estado vira `committed`. Se a transação falhar, o arquivo e a
+  entrada são removidos; resíduos de processo interrompido são limpos no início
+  da importação seguinte (`--update` incluso).
+- **Chave determinística:** arquivos importados usam
+  `legacy_import/<protocolo>/<purpose>/<sha256>-<nome>`. A reimportação após
+  rollback regrava a mesma chave e não duplica `FileAsset`.
+- **`--dry-run`:** valida e reverte o lote, não grava arquivos nem entradas de
+  journal.
+
 ## Validação
 
 ```bash
