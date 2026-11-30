@@ -53,11 +53,17 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Sem `cache: "poetry"`: o setup-python resolve o cache executando
+      # comandos do poetry antes de instalá-lo (falha com "Unable to locate
+      # executable file: poetry"). Além disso, essa resolução cria um virtualenv
+      # de projeto; como `virtualenvs.create false` é aplicado depois, o
+      # `poetry install` usaria esse venv e os binários (ruff/mypy/pytest) não
+      # ficariam no PATH.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.14"
+
       - name: Instalar Poetry
-        # Precisa existir antes do setup-python: o cache "poetry" resolve o
-        # diretório de cache executando `poetry config`, e falha com
-        # "Unable to locate executable file: poetry" se o binário não estiver
-        # no PATH.
         run: |
           if command -v pipx >/dev/null 2>&1; then
             pipx install "poetry==2.2.1"
@@ -65,11 +71,6 @@ jobs:
             python3 -m pip install --user "poetry==2.2.1"
           fi
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: "3.14"
-          cache: "poetry"
 
       - name: Instalar cliente MariaDB (backup/restore)
         run: sudo apt-get update && sudo apt-get install -y mariadb-client
