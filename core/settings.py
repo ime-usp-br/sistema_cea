@@ -14,8 +14,9 @@ import ipaddress
 import json
 import os
 import sys
+from datetime import date
 from pathlib import Path
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 import environ
 from django.core.exceptions import ImproperlyConfigured
@@ -688,6 +689,65 @@ ALLOW_REAL_DATA_IN_PUBLIC_ENV = env.bool(
 )
 
 
+# ---- Allowlist exata de hosts de dataset e egress (RGN-013 / RRS-004) ----
+# Mapa JSON {"host:porta": {"dpa_reference", "dpa_valid_until",
+# "approver", "approved_at"}}. Sem wildcard: o host e a porta são comparados
+# exatamente. Vazio = nenhum host externo aprovado (envio por link recusado).
+def _parse_dataset_allowed_hosts(raw: str) -> dict[str, dict[str, str]]:
+    raw = (raw or '').strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ImproperlyConfigured(
+            'DATASET_ALLOWED_HOSTS deve ser um JSON válido.'
+        ) from exc
+    if not isinstance(data, dict):
+        raise ImproperlyConfigured(
+            'DATASET_ALLOWED_HOSTS deve ser um objeto JSON {host:porta: metadados}.'
+        )
+    allowed: dict[str, dict[str, str]] = {}
+    for raw_key, raw_meta in data.items():
+        if not isinstance(raw_key, str) or not isinstance(raw_meta, dict):
+            raise ImproperlyConfigured(
+                'Cada entrada de DATASET_ALLOWED_HOSTS deve mapear host:porta '
+                'para um objeto de metadados de DPA.'
+            )
+        key = raw_key.strip().lower()
+        host, separator, raw_port = key.rpartition(':')
+        if not separator or not host or not raw_port.isdigit():
+            raise ImproperlyConfigured(
+                f'DATASET_ALLOWED_HOSTS exige a chave host:porta; recebido {raw_key!r}.'
+            )
+        port = int(raw_port)
+        if not 1 <= port <= 65535:
+            raise ImproperlyConfigured(
+                f'DATASET_ALLOWED_HOSTS contém porta inválida: {raw_key!r}.'
+            )
+        allowed[f'{host}:{port}'] = {
+            'dpa_reference': str(raw_meta.get('dpa_reference', '')).strip(),
+            'dpa_valid_until': str(raw_meta.get('dpa_valid_until', '')).strip(),
+            'approver': str(raw_meta.get('approver', '')).strip(),
+            'approved_at': str(raw_meta.get('approved_at', '')).strip(),
+        }
+    return allowed
+
+
+DATASET_ALLOWED_HOSTS = _parse_dataset_allowed_hosts(
+    env('DATASET_ALLOWED_HOSTS', default='')
+)
+# Proxy de egress obrigatório em homolog/prod para envio de dataset a host
+# externo. Vazio em dev; o envio por link é recusado quando faltar em homolog/prod.
+DATASET_EGRESS_PROXY = env('DATASET_EGRESS_PROXY', default='').strip()
+if DATASET_EGRESS_PROXY:
+    _proxy = urlparse(DATASET_EGRESS_PROXY)
+    if _proxy.scheme not in {'http', 'https'} or not _proxy.netloc:
+        raise ImproperlyConfigured(
+            'DATASET_EGRESS_PROXY deve ser uma URL http(s) válida.'
+        )
+
+
 def _parse_domain_allowlist(raw: str) -> frozenset[str]:
     domains = {
         item.strip().lstrip('@').lower()
@@ -752,6 +812,24 @@ def _boot_problems() -> list[str]:
         problems.append('APP_ENV=homolog/prod exige DJANGO_ENV=production.')
     if '*' in ALLOWED_HOSTS:
         problems.append('ALLOWED_HOSTS não pode conter "*" em homolog/prod.')
+    for dataset_host, dataset_meta in DATASET_ALLOWED_HOSTS.items():
+        if not dataset_meta.get('dpa_reference'):
+            problems.append(
+                f'DATASET_ALLOWED_HOSTS {dataset_host} sem dpa_reference em homolog/prod.'
+            )
+        try:
+            dpa_valid_until = date.fromisoformat(
+                dataset_meta.get('dpa_valid_until', '')
+            )
+        except ValueError:
+            problems.append(
+                f'DATASET_ALLOWED_HOSTS {dataset_host} com dpa_valid_until inválido.'
+            )
+        else:
+            if dpa_valid_until <= date.today():
+                problems.append(
+                    f'DATASET_ALLOWED_HOSTS {dataset_host} com DPA vencido.'
+                )
     secret_key = (SECRET_KEY or '').strip()
     if len(secret_key) < 32 or any(
         marker in secret_key.lower()

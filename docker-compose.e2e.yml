@@ -38,6 +38,10 @@ x-e2e-app-environment: &e2e-app-environment
   ENABLE_LOCAL_LOGIN: "True"
   # Gateways em memória: nenhuma chamada de rede.
   PAYMENT_GATEWAY_FAKE: "True"
+  # Allowlist sintética de dataset (RGN-013). O proxy de egress dispensa a
+  # resolução DNS local e mantém a stack sem dependência de rede externa.
+  DATASET_ALLOWED_HOSTS: '{"example.com:443":{"dpa_reference":"DPA-E2E-EXAMPLE","dpa_valid_until":"2099-12-31","approver":"E2E","approved_at":"2026-11-30"}}'
+  DATASET_EGRESS_PROXY: http://egress.e2e:3128
   # Tarefas de notificação executam no processo (sem worker Celery).
   CELERY_TASK_ALWAYS_EAGER: "True"
   CELERY_TASK_EAGER_PROPAGATES: "True"

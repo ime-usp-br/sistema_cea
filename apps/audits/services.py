@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import socket
 from collections.abc import Iterable
+from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
+from django.conf import settings
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
 from django.db.models import Max
@@ -103,8 +106,82 @@ def _assert_host_not_forbidden(host: str) -> None:
         )
 
 
+def _dataset_allowlist_entry(host: str, port: int) -> dict[str, str]:
+    """Retorna o registro de DPA do host exato ou recusa o envio (RGN-013)."""
+    allowed = getattr(settings, "DATASET_ALLOWED_HOSTS", {}) or {}
+    key = f"{host.lower()}:{port}"
+    entry = allowed.get(key)
+    if entry is None:
+        raise DatasetAuditError(
+            "O host externo não está na allowlist aprovada para envio de dados."
+        )
+    dpa_reference = (entry.get("dpa_reference") or "").strip()
+    if not dpa_reference:
+        raise DatasetAuditError(
+            "O host externo não possui registro de DPA (dpa_reference)."
+        )
+    raw_valid_until = (entry.get("dpa_valid_until") or "").strip()
+    try:
+        valid_until = date.fromisoformat(raw_valid_until)
+    except ValueError as exc:
+        raise DatasetAuditError(
+            "A validade do DPA do host externo é inválida."
+        ) from exc
+    if valid_until <= date.today():
+        raise DatasetAuditError("O DPA do host externo está vencido.")
+    return entry
+
+
+def _assert_egress_policy() -> None:
+    """Em homolog/prod o envio externo exige proxy de egress configurado."""
+    app_env = getattr(settings, "APP_ENV", "")
+    proxy = (getattr(settings, "DATASET_EGRESS_PROXY", "") or "").strip()
+    if app_env in {"homolog", "prod"} and not proxy:
+        raise DatasetAuditError(
+            "O envio de dataset externo exige o proxy de egress "
+            "(DATASET_EGRESS_PROXY) configurado."
+        )
+
+
+def _getaddrinfo(host: str, port: int) -> list[Any]:
+    """Indireção testável para resolução DNS (patchada nos testes)."""
+    return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+
+
+def _assert_dns_resolves_public(host: str, port: int) -> None:
+    """Resolve o host e recusa qualquer destino privado/reservado (SSRF/DNS).
+
+    Quando há proxy de egress configurado, a resolução é delegada ao proxy
+    confiável (o app não abre conexão direta com o host).
+    """
+    if (getattr(settings, "DATASET_EGRESS_PROXY", "") or "").strip():
+        return
+    try:
+        infos = _getaddrinfo(host, port)
+    except (socket.gaierror, OSError) as exc:
+        raise DatasetAuditError(
+            "Não foi possível resolver o host externo."
+        ) from exc
+    resolved = 0
+    for info in infos:
+        sockaddr = info[4]
+        address = (sockaddr[0] if sockaddr else "") or ""
+        address = address.split("%", 1)[0]
+        if not address:
+            continue
+        resolved += 1
+        if _is_forbidden_ip(address):
+            raise DatasetAuditError(
+                "O host externo resolve para endereço de rede interno."
+            )
+    if resolved == 0:
+        raise DatasetAuditError(
+            "O host externo não resolve para nenhum endereço público."
+        )
+
+
 def validate_external_url(url: str) -> str:
-    """Valida URL externa exclusivamente HTTPS e sem SSRF (RN-029)."""
+    """Valida URL externa HTTPS, allowlist exata, DPA, DNS e egress (RGN-013)."""
     if not isinstance(url, str) or not url:
         raise DatasetAuditError("A URL externa é obrigatória para o canal por link.")
     if len(url) > URL_MAX_LENGTH:
@@ -119,8 +196,15 @@ def validate_external_url(url: str) -> str:
         raise DatasetAuditError("A URL externa não possui um domínio válido.")
     host = parsed.hostname or ""
     _assert_host_not_forbidden(host)
+    try:
+        port = parsed.port or 443
+    except ValueError as exc:
+        raise DatasetAuditError("A porta da URL externa é inválida.") from exc
     if not _URL_PATH_SAFE_RE.match(parsed.path or ""):
         raise DatasetAuditError("A URL externa contém caracteres inválidos.")
+    _assert_egress_policy()
+    _dataset_allowlist_entry(host, port)
+    _assert_dns_resolves_public(host, port)
     return url
 
 
