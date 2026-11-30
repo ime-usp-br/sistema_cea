@@ -40,6 +40,12 @@ _BASE_ENV = {
     "DB_CONNECTION": "mysql",
 }
 
+# Custódia de chave exigida pelo gate de boot em homolog/prod (RGN-015).
+_PSEUDONYM_ENV = {
+    "PSEUDONYMIZATION_KEYS": '{"1": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}',
+    "PSEUDONYMIZATION_ACTIVE_VERSION": "1",
+}
+
 _DEPLOY_ENV = {
     "APP_ENV": "homolog",
     "DJANGO_ENV": "production",
@@ -56,6 +62,7 @@ _DEPLOY_ENV = {
     "BANK_SLIP_WSDL_URL": "https://uspdigital.usp.br/wsboleto/wsdl/boleto.wsdl",
     "MAIL_DRIVER": "smtp",
     "ALLOW_PAYMENT_SIMULATION": "False",
+    **_PSEUDONYM_ENV,
 }
 
 
@@ -131,6 +138,7 @@ class DatabaseSettingsBootTests(SimpleTestCase):
                 "PIX_BASE_URL": "https://uspdigital.usp.br/wspix/api",
                 "BANK_SLIP_WSDL_URL": "https://uspdigital.usp.br/wsboleto/wsdl/boleto.wsdl",
                 "MAIL_DRIVER": "smtp",
+                **_PSEUDONYM_ENV,
             }
         )
         self.assertEqual(result.returncode, 0, result.stderr)

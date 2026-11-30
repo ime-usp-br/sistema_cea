@@ -75,8 +75,11 @@ class ImmutableDeployContractTests(SimpleTestCase):
             r"FROM python:3\.14\.10-slim-bookworm(?:@sha256:[0-9a-f]{64})? AS runtime",
         )
         self.assertIn("AS test", test_dockerfile)
-        self.assertIn("docs", test_dockerignore.splitlines())
-        self.assertIn("e2e", test_dockerignore.splitlines())
+        # A imagem de testes precisa de docs/ e e2e/: os meta-testes leem
+        # docs/TEST_SCENARIOS.md, docs/TEST_INVENTORY.md, o registro de
+        # eliminação e fixtures do diretório e2e. Apenas o runtime os exclui.
+        self.assertNotIn("docs", test_dockerignore.splitlines())
+        self.assertNotIn("e2e", test_dockerignore.splitlines())
         self.assertNotIn("**/tests/", test_dockerignore)
         self.assertNotIn("**/test_*.py", test_dockerignore)
 

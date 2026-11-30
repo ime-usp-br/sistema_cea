@@ -272,10 +272,12 @@ class FeeWaiverConcurrencyTests(TransactionTestCase):
             with raw.cursor() as cursor:
                 cursor.execute(
                     "UPDATE payment_instruments "
-                    "SET state=%s, active_unique_fee_token=NULL, paid_at=%s, "
+                    "SET state=%s, active_unique_fee_token=NULL, "
+                    "settled_unique_lock=%s, paid_at=%s, "
                     "updated_at=%s WHERE id=%s",
                     [
                         PaymentInstrument.State.PAID,
+                        self.instrument.fee_requirement_id,
                         now,
                         now,
                         self.instrument.pk,
