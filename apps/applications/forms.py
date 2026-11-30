@@ -9,6 +9,7 @@ from django.utils import timezone
 from terms.models import AcademicTerm
 from users.models import User
 
+from .consent import DATA_USE_AUTHORIZATION_TEXT
 from .models import CatalogOption, ServiceApplication
 from .validators import (
     validate_br_tax_id,
@@ -223,10 +224,7 @@ class ApplicationForm(forms.Form):
     data_already_collected = _yes_no_field("Os dados já foram coletados")
     data_use_authorization_accepted = forms.BooleanField(
         required=False,
-        label="Autorizo a utilização dos dados para fins didáticos e/ou ilustração de métodos "
-        "estatísticos em artigos científicos, desde que sejam apresentados em simpósios ou "
-        "publicações com maior concentração na área de Estatística. Em qualquer circunstância, "
-        "a fonte será citada explicitamente.",
+        label=DATA_USE_AUTHORIZATION_TEXT,
     )
     mentor_declaration_accepted = forms.BooleanField(
         required=False,

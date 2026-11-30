@@ -200,6 +200,8 @@ class ServiceApplication(models.Model):
     data_use_authorization_accepted = models.BooleanField(null=True, blank=True)
     data_use_authorization_accepted_at = models.DateTimeField(null=True, blank=True)
     data_use_authorization_version = models.CharField(max_length=20, null=True, blank=True)
+    data_use_authorization_hash = models.CharField(max_length=64, null=True, blank=True)
+    data_use_legal_basis = models.CharField(max_length=255, null=True, blank=True)
     mentor_declaration_accepted = models.BooleanField(null=True, blank=True)
 
     is_foreigner_without_cpf = models.BooleanField(default=False)
