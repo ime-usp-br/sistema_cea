@@ -13,6 +13,8 @@ import unicodedata
 from datetime import date, datetime, time
 from typing import Any
 
+from .services import UnknownFeeTypeError
+
 _ESCAPES = {
     "0": "\0",
     "b": "\b",
@@ -405,7 +407,12 @@ def _decision(value: Any) -> str | None:
 
 
 def _fee_type(value: Any) -> str:
-    return _FEE_TYPE_MAP.get(_normalize(value), "application_fee")
+    """Mapeia a taxa legada estritamente; desconhecida isola o registro."""
+    normalized = _normalize(value)
+    mapped = _FEE_TYPE_MAP.get(normalized)
+    if mapped is None:
+        raise UnknownFeeTypeError(value)
+    return mapped
 
 
 def _bank_state(value: Any) -> str:
@@ -622,7 +629,121 @@ def _group(rows: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
     return grouped
 
 
-def build_records(dump: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def _build_record(
+    app: dict[str, Any],
+    semesters: dict[int, dict[str, Any]],
+    *,
+    slips: dict[int, list[dict[str, Any]]],
+    attachments: dict[int, list[dict[str, Any]]],
+    deposit_receipts: dict[int, list[dict[str, Any]]],
+    triages: dict[int, list[dict[str, Any]]],
+    consultations: dict[int, list[dict[str, Any]]],
+    events: dict[int, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    app_id = int(app["id"])
+    semester = semesters.get(int(app["semesterID"])) if app.get("semesterID") else None
+    term = None
+    fallback_year = None
+    if semester:
+        fallback_year = int(semester["year"])
+        term = {
+            "year": semester["year"],
+            "period": _period(semester.get("period")),
+            "teaching_start_date": _parse_date(semester.get("started_at")),
+            "teaching_end_date": _parse_date(semester.get("finished_at")),
+            "submission_start_date": _parse_date(semester.get("start_date_enrollments")),
+            "submission_end_date": _parse_date(semester.get("end_date_enrollments")),
+        }
+    if fallback_year is None:
+        created = _parse_datetime(app.get("created_at"))
+        fallback_year = created.year if created else None
+
+    record: dict[str, Any] = {
+        "legacy_id": app_id,
+        "protocol": str(app.get("protocol") or "").strip(),
+        "modality": _modality(app.get("serviceType")),
+        "researcher_name": app.get("projectResponsible") or "",
+        "contact_email": app.get("email") or "",
+        "contact_phone": app.get("contactPhone") or None,
+        "tax_id": app.get("CPFCNPJ") or None,
+        "legacy_contact_email": app.get("email") or None,
+        "legacy_contact_tax_id": app.get("CPFCNPJ") or None,
+        "institution_name": app.get("institution") or None,
+        "course_name": app.get("course") or None,
+        "mentor_name": app.get("mentor") or None,
+        "project_title": app.get("projectTitle") or None,
+        "context_summary": app.get("generalAspects") or None,
+        "general_objectives": app.get("generalObjectives") or None,
+        "variables_and_measurements": app.get("features") or None,
+        "contextual_factors": app.get("otherFeatures") or None,
+        "sampling_and_limitations": app.get("limitations") or None,
+        "data_management_plan": app.get("storage") or None,
+        "expected_results": app.get("conclusions") or None,
+        "expected_support": app.get("expectedHelp") or None,
+        "data_already_collected": _bool_yes_no(app.get("dataCollect")),
+        "has_whatsapp": _bool_int(app.get("whatsapp")),
+        "wants_refund_receipt": _bool_yes_no(app.get("refundReceipt")) or False,
+        "refund_receipt_details": app.get("refundReceiptData") or None,
+        "refund_account_holder_name": app.get("bdName") or None,
+        "refund_account_holder_tax_id": app.get("bdCpfCnpj") or None,
+        "refund_bank_name": app.get("bdBankName") or None,
+        "refund_branch_number": app.get("bdAgency") or None,
+        "refund_bank_account_number": app.get("bdAccount") or None,
+        "refund_bank_account_type": (
+            "savings"
+            if _normalize(app.get("bdType")).startswith("poup")
+            else "checking"
+            if app.get("bdType")
+            else None
+        ),
+        "transfer_pending": _bool_int(app.get("transfer_pending")),
+        "lifecycle_status": _status(app.get("status")),
+        "created_at": _parse_datetime(app.get("created_at")),
+        "updated_at": _parse_datetime(app.get("updated_at")),
+        "soft_deleted_at": (
+            _parse_datetime(app.get("updated_at")) if _bool_int(app.get("deleted")) else None
+        ),
+        "catalog_options": _catalog_selections(app),
+        "payments": _build_payments(slips.get(app_id, [])),
+        "triages": [_build_triage(row, fallback_year) for row in triages.get(app_id, [])],
+        "consultation_meetings": [
+            _build_consultation(row, fallback_year)
+            for row in consultations.get(app_id, [])
+        ],
+        "events": [_build_event(row) for row in events.get(app_id, [])],
+        "attachments": [
+            {
+                "legacy_path": row.get("path"),
+                "original_filename": row.get("name"),
+                "created_at": _parse_datetime(row.get("created_at")),
+            }
+            for row in attachments.get(app_id, [])
+        ],
+        "deposit_receipts": [
+            {
+                "legacy_path": row.get("path"),
+                "original_filename": row.get("name"),
+                "created_at": _parse_datetime(row.get("created_at")),
+            }
+            for row in deposit_receipts.get(app_id, [])
+        ],
+    }
+    if term:
+        record["term"] = term
+    return record
+
+
+def build_records(
+    dump: dict[str, list[dict[str, Any]]],
+    conversion_errors: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Converte o dump em registros do importador.
+
+    Falhas de conversão de uma inscrição (taxa legada desconhecida) são
+    isoladas por registro: quando ``conversion_errors`` é informado, o
+    protocolo e a taxa inválida são registrados e o lote continua. Sem a
+    lista, o erro é propagado (compatibilidade com chamadas antigas).
+    """
     semesters = {int(row["id"]): row for row in dump["semesters"]}
     slips = _group(dump["bank_slips"])
     attachments = _group(dump["attachments"])
@@ -633,95 +754,27 @@ def build_records(dump: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]
 
     records: list[dict[str, Any]] = []
     for app in dump["applications"]:
-        app_id = int(app["id"])
-        semester = semesters.get(int(app["semesterID"])) if app.get("semesterID") else None
-        term = None
-        fallback_year = None
-        if semester:
-            fallback_year = int(semester["year"])
-            term = {
-                "year": semester["year"],
-                "period": _period(semester.get("period")),
-                "teaching_start_date": _parse_date(semester.get("started_at")),
-                "teaching_end_date": _parse_date(semester.get("finished_at")),
-                "submission_start_date": _parse_date(semester.get("start_date_enrollments")),
-                "submission_end_date": _parse_date(semester.get("end_date_enrollments")),
-            }
-        if fallback_year is None:
-            created = _parse_datetime(app.get("created_at"))
-            fallback_year = created.year if created else None
-
-        record: dict[str, Any] = {
-            "legacy_id": app_id,
-            "protocol": str(app.get("protocol") or "").strip(),
-            "modality": _modality(app.get("serviceType")),
-            "researcher_name": app.get("projectResponsible") or "",
-            "contact_email": app.get("email") or "",
-            "contact_phone": app.get("contactPhone") or None,
-            "tax_id": app.get("CPFCNPJ") or None,
-            "legacy_contact_email": app.get("email") or None,
-            "legacy_contact_tax_id": app.get("CPFCNPJ") or None,
-            "institution_name": app.get("institution") or None,
-            "course_name": app.get("course") or None,
-            "mentor_name": app.get("mentor") or None,
-            "project_title": app.get("projectTitle") or None,
-            "context_summary": app.get("generalAspects") or None,
-            "general_objectives": app.get("generalObjectives") or None,
-            "variables_and_measurements": app.get("features") or None,
-            "contextual_factors": app.get("otherFeatures") or None,
-            "sampling_and_limitations": app.get("limitations") or None,
-            "data_management_plan": app.get("storage") or None,
-            "expected_results": app.get("conclusions") or None,
-            "expected_support": app.get("expectedHelp") or None,
-            "data_already_collected": _bool_yes_no(app.get("dataCollect")),
-            "has_whatsapp": _bool_int(app.get("whatsapp")),
-            "wants_refund_receipt": _bool_yes_no(app.get("refundReceipt")) or False,
-            "refund_receipt_details": app.get("refundReceiptData") or None,
-            "refund_account_holder_name": app.get("bdName") or None,
-            "refund_account_holder_tax_id": app.get("bdCpfCnpj") or None,
-            "refund_bank_name": app.get("bdBankName") or None,
-            "refund_branch_number": app.get("bdAgency") or None,
-            "refund_bank_account_number": app.get("bdAccount") or None,
-            "refund_bank_account_type": (
-                "savings"
-                if _normalize(app.get("bdType")).startswith("poup")
-                else "checking"
-                if app.get("bdType")
-                else None
-            ),
-            "transfer_pending": _bool_int(app.get("transfer_pending")),
-            "lifecycle_status": _status(app.get("status")),
-            "created_at": _parse_datetime(app.get("created_at")),
-            "updated_at": _parse_datetime(app.get("updated_at")),
-            "soft_deleted_at": (
-                _parse_datetime(app.get("updated_at")) if _bool_int(app.get("deleted")) else None
-            ),
-            "catalog_options": _catalog_selections(app),
-            "payments": _build_payments(slips.get(app_id, [])),
-            "triages": [_build_triage(row, fallback_year) for row in triages.get(app_id, [])],
-            "consultation_meetings": [
-                _build_consultation(row, fallback_year)
-                for row in consultations.get(app_id, [])
-            ],
-            "events": [_build_event(row) for row in events.get(app_id, [])],
-            "attachments": [
+        try:
+            record = _build_record(
+                app,
+                semesters,
+                slips=slips,
+                attachments=attachments,
+                deposit_receipts=deposit_receipts,
+                triages=triages,
+                consultations=consultations,
+                events=events,
+            )
+        except UnknownFeeTypeError as exc:
+            if conversion_errors is None:
+                raise
+            conversion_errors.append(
                 {
-                    "legacy_path": row.get("path"),
-                    "original_filename": row.get("name"),
-                    "created_at": _parse_datetime(row.get("created_at")),
+                    "protocol": str(app.get("protocol") or "").strip(),
+                    "fee_type": exc.fee_type,
+                    "error": str(exc),
                 }
-                for row in attachments.get(app_id, [])
-            ],
-            "deposit_receipts": [
-                {
-                    "legacy_path": row.get("path"),
-                    "original_filename": row.get("name"),
-                    "created_at": _parse_datetime(row.get("created_at")),
-                }
-                for row in deposit_receipts.get(app_id, [])
-            ],
-        }
-        if term:
-            record["term"] = term
+            )
+            continue
         records.append(record)
     return records

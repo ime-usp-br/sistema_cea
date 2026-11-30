@@ -31,6 +31,29 @@ class LegacyClaimError(ValueError):
     """Erro de domínio para o fluxo de resgate de inscrições legadas."""
 
 
+class UnknownFeeTypeError(ValueError):
+    """Taxa legada não mapeada; o registro deve ser isolado e reportado.
+
+    ``RGN-010`` veda o mapeamento silencioso de taxa desconhecida para
+    ``application_fee``. O conversor captura esta falha por registro, mantém a
+    inscrição fora do lote e continua os registros posteriores.
+    """
+
+    def __init__(self, fee_type: Any) -> None:
+        self.fee_type = fee_type
+        super().__init__(f"taxa legada desconhecida: {fee_type!r}")
+
+
+def format_conversion_error(error: dict[str, Any]) -> str:
+    """Formata um erro de conversão para o relatório do comando."""
+    protocol = error.get("protocol") or "?"
+    fee_type = error.get("fee_type")
+    return (
+        f"{protocol}: taxa legada desconhecida {fee_type!r}; "
+        "registro não importado (quarentena)."
+    )
+
+
 def _hash_token(token: str) -> str:
     payload = f"{token}:{settings.SECRET_KEY}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
