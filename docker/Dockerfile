@@ -4,7 +4,7 @@
 # Builder: instala dependências em um virtualenv isolado.
 # Nenhuma ferramenta de build vai para a imagem final.
 # ---------------------------------------------------------------------------
-FROM python:3.14.10-slim-bookworm AS builder
+FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS builder
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -36,7 +36,7 @@ RUN poetry install --no-interaction --no-ansi --no-root --only main
 # para que o contexto de runtime possa excluir docs/e2e/testes no
 # `.dockerignore` sem retirar a suíte do alvo de testes.
 # ---------------------------------------------------------------------------
-FROM python:3.14.10-slim-bookworm AS runtime
+FROM python:3.14.10-slim-bookworm@sha256:e60ad028afdcdd14772a3d46decf0eaf616720f9102aeb4397a2045ff6718c3d AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

@@ -47,6 +47,12 @@ services:
       target: test
     image: sistema-cea-app:test
     environment: *test-environment
+    mem_limit: "${TEST_APP_MEM_LIMIT:-1g}"
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
     depends_on:
       db:
         condition: service_healthy
@@ -56,10 +62,14 @@ services:
       - default
 
   db:
-    image: mariadb:10.5.21
+    image: mariadb:10.5.21@sha256:f3ec8c1d1cd3d62a21e7c6e3dee4cb33227c7df6dab5644bf2c077e21dfbc63d
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
+    mem_limit: "${TEST_DB_MEM_LIMIT:-512m}"
+    pids_limit: 256
+    security_opt:
+      - "no-new-privileges:true"
     environment:
       MARIADB_DATABASE: cea_test
       MARIADB_USER: cea_test
@@ -74,7 +84,11 @@ services:
       - default
 
   redis:
-    image: redis:7.4.12-alpine
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    mem_limit: "${TEST_REDIS_MEM_LIMIT:-192m}"
+    pids_limit: 128
+    security_opt:
+      - "no-new-privileges:true"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

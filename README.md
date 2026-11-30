@@ -35,7 +35,9 @@ Pré-requisitos: Docker e Docker Compose.
 ```bash
 cp .env.example .env
 # Preencha SECRET_KEY, DB_* (MariaDB), SENHAUNICA_* e demais segredos.
-docker compose up -d --build
+# A stack de deploy não compila imagem: para desenvolvimento com hot reload use
+# o overlay local, que é o único com `build:` (OPR-019/DTC-008).
+make up-local
 ```
 
 O banco é **externo** e acessado por domínio (`DB_HOST`); a stack da aplicação

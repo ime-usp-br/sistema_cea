@@ -76,6 +76,16 @@ services:
       dockerfile: docker/Dockerfile
       target: runtime
     environment: *e2e-app-environment
+    mem_limit: "${E2E_WEB_MEM_LIMIT:-768m}"
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    # MEDIA_ROOT precisa ser gravável pelo appuser da imagem (uid 1000). O
+    # tmpfs evita depender do dono do bind mount do host (OPR-023/DTC-008).
+    tmpfs:
+      - /tmp/cea-e2e-media:mode=1777
     depends_on:
       db:
         condition: service_healthy
@@ -95,10 +105,14 @@ services:
       start_period: 20s
 
   db:
-    image: mariadb:10.5.21
+    image: mariadb:10.5.21@sha256:f3ec8c1d1cd3d62a21e7c6e3dee4cb33227c7df6dab5644bf2c077e21dfbc63d
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
+    mem_limit: "${E2E_DB_MEM_LIMIT:-512m}"
+    pids_limit: 256
+    security_opt:
+      - "no-new-privileges:true"
     environment:
       MARIADB_DATABASE: e2e
       MARIADB_USER: e2e
@@ -111,12 +125,20 @@ services:
       retries: 20
 
   redis:
-    image: redis:7.4.12-alpine
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    mem_limit: "${E2E_REDIS_MEM_LIMIT:-192m}"
+    pids_limit: 128
+    security_opt:
+      - "no-new-privileges:true"
 
   # Faker oficial da USPdev para o handshake OAuth1 da Senha Única.
   # Nunca é exposto fora da rede interna do compose.
   senhaunica-faker:
-    image: uspdev/senhaunica-faker:1.0.3
+    image: uspdev/senhaunica-faker:1.0.3@sha256:9736cf1fc77a84d1f46a7114ae68342eb983ec7e61860ba54af669cf49a86c88
+    mem_limit: "${E2E_FAKER_MEM_LIMIT:-256m}"
+    pids_limit: 128
+    security_opt:
+      - "no-new-privileges:true"
     environment:
       APP_URL: http://senhaunica-faker:3141
       APP_ENV: local
@@ -139,6 +161,10 @@ services:
     build:
       context: ./e2e
     working_dir: /workspace
+    mem_limit: "${E2E_RUNNER_MEM_LIMIT:-1g}"
+    pids_limit: 512
+    security_opt:
+      - "no-new-privileges:true"
     depends_on:
       web:
         condition: service_healthy

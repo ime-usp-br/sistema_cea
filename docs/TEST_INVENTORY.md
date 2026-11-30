@@ -257,6 +257,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-NOT-105 | `apps/notifications/tests.py` | `test_TST_NOT_105_GAP_001_mudanca_de_modalidade_anexa_novo_boleto_ao_email` |
 | TST-NOT-106 | `apps/notifications/tests.py` | `test_TST_NOT_106_GAP_002_email_nova_inscricao_deve_conter_pdf_ficha_e_anexos` |
 | TST-NOT-107 | `apps/notifications/tests.py` | `test_TST_NOT_107_MOD_GAP_002_mudanca_modalidade_sem_boleto_previo_nao_anexa_pdf` |
+| TST-OPS-001 | `apps/base/test_TST_OPS_config.py` | `test_TST_OPS_001_pinning_hardening_scan_sbom_e_media_e2e` |
 | TST-PAY-001 | `apps/payments/tests.py` | `test_TST_PAY_001_MOD_GAP_001_mudanca_de_modalidade_cancela_boleto_via_soap` |
 | TST-PAY-002 | `apps/payments/tests.py` | `test_TST_PAY_002_MOD_GAP_001b_cancelamento_externo_nao_bloqueia_fluxo` |
 | TST-PAY-003 | `apps/payments/tests.py` | `test_TST_PAY_003_GAP_001_confirmacao_manual_cancela_boleto_externo` |
