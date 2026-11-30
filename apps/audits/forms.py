@@ -1,6 +1,7 @@
 from django import forms
 
 from .models import DatasetAuditReview, DatasetAuditSubmission
+from .services import DatasetAuditError, validate_external_url
 
 
 class DatasetSubmissionForm(forms.Form):
@@ -48,6 +49,11 @@ class DatasetSubmissionForm(forms.Form):
         elif channel == DatasetAuditSubmission.Channel.EXTERNAL_LINK.value:
             if not external_url:
                 self.add_error("external_url", "Informe a URL externa.")
+            else:
+                try:
+                    validate_external_url(external_url)
+                except DatasetAuditError as exc:
+                    self.add_error("external_url", str(exc))
             if file:
                 self.add_error("file", "Não envie um arquivo ao escolher o canal por link.")
             if not declaration:

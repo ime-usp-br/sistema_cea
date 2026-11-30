@@ -84,6 +84,17 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-AUD-008 | `apps/audits/tests.py` | `test_TST_AUD_008_GAP_001b_url_publica_continua_aceita` |
 | TST-AUD-009 | `apps/audits/tests.py` | `test_TST_AUD_009_revisao_exige_justificativa` |
 | TST-AUD-010 | `apps/audits/tests.py` | `test_TST_AUD_010_correcao_bloqueada_para_mesmo_revisor` |
+| TST-AUD-ALLOW-001 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_001_host_permitido_sem_dpa_e_recusado` |
+| TST-AUD-ALLOW-002 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_002_host_fora_da_allowlist_e_recusado` |
+| TST-AUD-ALLOW-003 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_003_matching_exato_sem_wildcard` |
+| TST-AUD-ALLOW-004 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_004_porta_precisa_corresponder_exatamente` |
+| TST-AUD-ALLOW-005 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_005_dpa_vencido_e_recusado` |
+| TST-AUD-ALLOW-006 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_006_dns_privado_e_recusado` |
+| TST-AUD-ALLOW-007 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_007_egress_exige_proxy_em_homolog` |
+| TST-AUD-ALLOW-008 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_008_formulario_associa_erro_ao_campo_url` |
+| TST-AUD-ALLOW-009 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_009_comando_strict_aceita_csv_consistente` |
+| TST-AUD-ALLOW-010 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_010_comando_strict_falha_quando_csv_diverge` |
+| TST-AUD-ALLOW-011 | `apps/audits/test_ctn_allowlist.py` | `test_TST_AUD_ALLOW_011_comando_strict_recusa_dpa_ausente` |
 | TST-AUTH-101 | `apps/users/test_security_hardening.py` | `test_TST_AUTH_101_login_local_de_docente_negado_em_homolog` |
 | TST-AUTH-102 | `apps/users/test_security_hardening.py` | `test_TST_AUTH_102_login_local_de_candidato_em_dev_permitido` |
 | TST-BASE-001 | `apps/base/test_rate_limit.py` | `test_login_limita_por_ip_e_username` |

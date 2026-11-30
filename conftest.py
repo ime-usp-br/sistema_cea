@@ -2,8 +2,56 @@
 
 from __future__ import annotations
 
+import socket
+
 import pytest
 from django.conf import settings
+
+
+@pytest.fixture(autouse=True)
+def _dataset_allowlist_environment(settings, monkeypatch) -> None:
+    """Fixa hosts de dataset sintéticos e DNS público para a suíte.
+
+    O envio por link externo passou a exigir allowlist exata com DPA e resolução
+    DNS pública (RGN-013). Os testes usam hosts sintéticos; testes específicos
+    sobrescrevem este ambiente para validar recusas (CTN-016).
+    """
+    settings.DATASET_ALLOWED_HOSTS = {
+        "example.com:443": {
+            "dpa_reference": "DPA-TEST-EXAMPLE",
+            "dpa_valid_until": "2099-12-31",
+            "approver": "CEA",
+            "approved_at": "2026-11-30",
+        },
+        "drive.example.com:443": {
+            "dpa_reference": "DPA-TEST-DRIVE",
+            "dpa_valid_until": "2099-12-31",
+            "approver": "CEA",
+            "approved_at": "2026-11-30",
+        },
+        "offline.example.com:443": {
+            "dpa_reference": "DPA-TEST-OFFLINE",
+            "dpa_valid_until": "2099-12-31",
+            "approver": "CEA",
+            "approved_at": "2026-11-30",
+        },
+    }
+    settings.DATASET_EGRESS_PROXY = "http://egress.test:3128"
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        return [
+            (
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                ("93.184.216.34", port or 443),
+            )
+        ]
+
+    from audits import services as audit_services
+
+    monkeypatch.setattr(audit_services, "_getaddrinfo", fake_getaddrinfo)
 
 
 @pytest.fixture(autouse=True)
