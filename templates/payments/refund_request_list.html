@@ -58,7 +58,7 @@
                                     <span class="text-muted readonly-value">Valor integral: R$ {{ refund.amount|floatformat:2 }}</span>
                                     <label for="receipt-file-{{ refund.pk }}" class="visually-hidden">Comprovante de devolução</label>
                                     <input type="file" id="receipt-file-{{ refund.pk }}" name="receipt_file" required>
-                                    <button type="submit" class="btn btn-sm btn-secondary">Executar</button>
+                                    <button type="submit" class="btn btn-sm btn-secondary">Executar reembolso integral</button>
                                 </form>
                             {% endif %}
                             {% if refund.status == 'requested' or refund.status == 'approved' %}
