@@ -341,9 +341,18 @@ STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 
-# Use WhiteNoise storage only in production (DEBUG=False)
+# Use WhiteNoise storage only in production (DEBUG=False).
+# ``STATICFILES_STORAGE`` foi removido no Django 5.1; a configuração canônica é
+# ``STORAGES``, incluindo explicitamente o storage ``default`` (DTC-008/DOS-037).
 if not DEBUG:
-    STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+    STORAGES = {
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+        },
+    }
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

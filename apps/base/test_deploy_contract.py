@@ -66,8 +66,14 @@ class ImmutableDeployContractTests(SimpleTestCase):
         ).read_text(encoding="utf-8")
         for pattern in ("docs", "e2e", "**/tests/", "**/test_*.py", "**/factories.py"):
             self.assertIn(pattern, dockerignore)
-        self.assertIn("FROM python:3.14.10-slim-bookworm AS builder", dockerfile)
-        self.assertIn("FROM python:3.14.10-slim-bookworm AS runtime", dockerfile)
+        self.assertRegex(
+            dockerfile,
+            r"FROM python:3\.14\.10-slim-bookworm(?:@sha256:[0-9a-f]{64})? AS builder",
+        )
+        self.assertRegex(
+            dockerfile,
+            r"FROM python:3\.14\.10-slim-bookworm(?:@sha256:[0-9a-f]{64})? AS runtime",
+        )
         self.assertIn("AS test", test_dockerfile)
         self.assertIn("docs", test_dockerignore.splitlines())
         self.assertIn("e2e", test_dockerignore.splitlines())

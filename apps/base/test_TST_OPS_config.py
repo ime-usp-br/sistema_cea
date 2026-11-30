@@ -1,0 +1,199 @@
+"""Higiene de configuração, empacotamento e containers (DOS-037 / DTC-008).
+
+O teste lê os arquivos de infraestrutura do repositório sem depender de Docker:
+valida pinning de imagens, jobs de scan/SBOM no CI, hardening de runtime,
+``STORAGES`` e o ``MEDIA_ROOT`` gravável da stack E2E.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from django.conf import settings
+from django.test import SimpleTestCase
+
+BASE_DIR = Path(settings.BASE_DIR)
+
+FLOATING_TAGS = {
+    "latest",
+    "stable",
+    "edge",
+    "main",
+    "master",
+    "dev",
+    "develop",
+    "nightly",
+    "canary",
+    "rolling",
+    "current",
+}
+VERSION_TAG_RE = re.compile(r"^v?\d+(?:\.\d+)*(?:[-_.][A-Za-z0-9]+)*$")
+
+SERVICES_HEADER_RE = re.compile(r"^services:\s*$")
+TOP_LEVEL_END_RE = re.compile(r"^(?:networks|volumes|secrets|configs):\s*$")
+SERVICE_HEADER_RE = re.compile(r"^  (?P<name>[A-Za-z0-9_.-]+):\s*$")
+BUILD_RE = re.compile(r"^    build:\s*$")
+IMAGE_RE = re.compile(r"^    image:\s*(?P<value>.+?)\s*$")
+
+
+def _compose_images(path: Path) -> dict[str, str]:
+    """Mapeia serviço -> imagem, ignorando serviços com ``build`` local."""
+
+    images: dict[str, str] = {}
+    built: set[str] = set()
+    current: str | None = None
+    in_services = False
+
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.rstrip()
+        if SERVICES_HEADER_RE.match(line):
+            in_services = True
+            continue
+        if not in_services:
+            continue
+        if TOP_LEVEL_END_RE.match(line):
+            in_services = False
+            continue
+        header = SERVICE_HEADER_RE.match(line)
+        if header is not None:
+            current = header.group("name")
+            continue
+        if current is None:
+            continue
+        if BUILD_RE.match(line):
+            built.add(current)
+            continue
+        match = IMAGE_RE.match(line)
+        if match is not None:
+            images[current] = match.group("value").strip().strip("\"'")
+
+    return {
+        service: image
+        for service, image in images.items()
+        if service not in built
+    }
+
+
+def _image_reference(image: str) -> tuple[str, str]:
+    reference = image.split("@", 1)[0]
+    name, separator, tag = reference.rpartition(":")
+    if not separator or "/" in tag:
+        return reference, ""
+    return name, tag
+
+
+class OpsConfigTests(SimpleTestCase):
+    # TST-OPS-001
+    def test_TST_OPS_001_pinning_hardening_scan_sbom_e_media_e2e(self) -> None:
+        root = BASE_DIR
+        compose_files = sorted(root.glob("docker-compose*.yml"))
+        self.assertTrue(compose_files, "nenhum docker-compose*.yml encontrado")
+
+        redis_or_mariadb: list[str] = []
+        for path in compose_files:
+            for service, image in _compose_images(path).items():
+                if "${" in image:
+                    # APP_IMAGE é interpolado e validado pelo deploy (prod-check).
+                    continue
+                name, tag = _image_reference(image)
+                if "@sha256:" in image:
+                    pinned = True
+                else:
+                    pinned = bool(tag) and tag.lower() not in FLOATING_TAGS and bool(
+                        VERSION_TAG_RE.match(tag)
+                    )
+                self.assertTrue(
+                    pinned,
+                    f"{path.name}:{service} usa imagem não fixada: {image!r}",
+                )
+                if re.search(r"(?:^|/)redis(?::|$)", name) or re.search(
+                    r"(?:^|/)mariadb(?::|$)", name
+                ):
+                    redis_or_mariadb.append(image)
+                    self.assertIn(
+                        "@sha256:",
+                        image,
+                        f"{path.name}:{service} deve fixar {name} por digest",
+                    )
+
+        self.assertTrue(
+            any("redis" in image for image in redis_or_mariadb),
+            "redis deve estar presente e fixado por digest",
+        )
+        self.assertTrue(
+            any("mariadb" in image for image in redis_or_mariadb),
+            "mariadb deve estar presente e fixado por digest",
+        )
+
+        main_compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
+        for required in (
+            "pids_limit:",
+            "cap_drop:",
+            "no-new-privileges:true",
+        ):
+            self.assertIn(required, main_compose)
+
+        # FIS-002: o limite do cgroup do redis deve exceder o --maxmemory com
+        # headroom para o fork/COW do BGSAVE (senão o OOM-killer derruba o
+        # broker/cache sob carga).
+        mem_limit_match = re.search(
+            r"REDIS_MEM_LIMIT:-(\d+)m", main_compose
+        )
+        maxmemory_match = re.search(
+            r'"--maxmemory",\s*"(\d+)mb"', main_compose
+        )
+        self.assertIsNotNone(mem_limit_match, "REDIS_MEM_LIMIT default ausente")
+        self.assertIsNotNone(maxmemory_match, "--maxmemory do redis ausente")
+        assert mem_limit_match is not None and maxmemory_match is not None
+        redis_mem_limit = int(mem_limit_match.group(1))
+        redis_maxmemory = int(maxmemory_match.group(1))
+        self.assertGreater(
+            redis_mem_limit,
+            redis_maxmemory + 64,
+            "REDIS_MEM_LIMIT deve exceder --maxmemory + 64mb de headroom "
+            f"(limite={redis_mem_limit}mb, maxmemory={redis_maxmemory}mb)",
+        )
+        self.assertRegex(main_compose, r"cap_drop:\s*\n\s*- ALL")
+        self.assertGreaterEqual(
+            main_compose.count("<<: *app-runtime"),
+            3,
+            "web, worker e beat devem herdar o hardening via âncora",
+        )
+
+        settings_source = (root / "core/settings.py").read_text(encoding="utf-8")
+        self.assertIn("STORAGES", settings_source)
+        self.assertNotRegex(settings_source, r"(?m)^\s*STATICFILES_STORAGE\s*=")
+        self.assertIn(
+            "whitenoise.storage.CompressedManifestStaticFilesStorage",
+            settings_source,
+        )
+        self.assertIn("default", settings.STORAGES)
+        self.assertIn("staticfiles", settings.STORAGES)
+
+        e2e_compose = (root / "docker-compose.e2e.yml").read_text(encoding="utf-8")
+        self.assertIn("MEDIA_ROOT: /tmp/cea-e2e-media", e2e_compose)
+        self.assertRegex(
+            e2e_compose,
+            r"tmpfs:\s*\n\s*- /tmp/cea-e2e-media",
+            "o MEDIA_ROOT do E2E deve ter tmpfs gravável",
+        )
+
+        workflow = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("image-scan:", workflow)
+        self.assertIn("sbom:", workflow)
+        self.assertIn("trivy image", workflow)
+        self.assertIn("syft", workflow)
+        self.assertIn("cyclonedx", workflow)
+
+        # FIS-001/FIS-003: o SBOM gerado deve ser retido como artefato do job,
+        # com a action pinada por SHA completa, em vez de apenas ter o hash
+        # impresso e o arquivo descartado ao fim do runner.
+        sbom_job = workflow.split("sbom:", 1)[1]
+        self.assertRegex(
+            sbom_job,
+            r"uses:\s*actions/upload-artifact@[0-9a-f]{40}\b",
+            "o job sbom deve publicar o SBOM com actions/upload-artifact pinada por SHA",
+        )
+        self.assertIn("path: sbom.cdx.json", sbom_job)
+        self.assertIn("retention-days:", sbom_job)

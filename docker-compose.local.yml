@@ -9,6 +9,9 @@
 #
 # Este é o ÚNICO arquivo que mantém `build:`: a stack principal de deploy usa
 # apenas a imagem imutável publicada no GHCR (`APP_IMAGE`).
+#
+# O hardening de runtime (pids_limit/cap_drop/no-new-privileges) vem da âncora
+# `x-app-runtime` do docker-compose.yml e é preservado na mesclagem do overlay.
 
 services:
   web:
