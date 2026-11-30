@@ -48,10 +48,12 @@ def format_conversion_error(error: dict[str, Any]) -> str:
     """Formata um erro de conversão para o relatório do comando."""
     protocol = error.get("protocol") or "?"
     fee_type = error.get("fee_type")
-    return (
-        f"{protocol}: taxa legada desconhecida {fee_type!r}; "
-        "registro não importado (quarentena)."
+    detail = (
+        f"taxa legada desconhecida {fee_type!r}"
+        if fee_type is not None
+        else str(error.get("error") or "registro legado inválido")
     )
+    return f"{protocol}: {detail}; registro não importado (quarentena)."
 
 
 def _hash_token(token: str) -> str:

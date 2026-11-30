@@ -388,7 +388,7 @@ class SqlDumpTests(TestCase):
             os.unlink(path)
         shutil.rmtree(self.media_root, ignore_errors=True)
 
-    # TST-IMP-001
+    # TST-IMP-107
     def test_read_dump_extrai_tabelas(self) -> None:
         dump = read_dump(self.dump_path)
         self.assertEqual(len(dump["applications"]), 2)
@@ -442,6 +442,11 @@ class SqlDumpTests(TestCase):
         self.assertEqual(
             record["triages"][0]["teacher_feedback"], "screening_completed"
         )
+        self.assertEqual(record["final_decision"], "approved_as_project")
+        self.assertEqual(record["dataset_audit_state"], "approved")
+        event_codes = [event["event_code"] for event in record["events"]]
+        self.assertIn("legacy.audit_review", event_codes)
+        self.assertIn("legacy.final_decision", event_codes)
         self.assertEqual(record["events"][0]["event_code"], "legacy.Taxa de inscrição")
         self.assertEqual(record["attachments"][0]["original_filename"], "arquivo.pdf")
         self.assertEqual(
@@ -459,6 +464,14 @@ class SqlDumpTests(TestCase):
         self.assertEqual(
             consultation["consultation_meetings"][0]["teacher_feedback"],
             "consultation_completed",
+        )
+        self.assertIsNone(consultation["final_decision"])
+        self.assertIsNone(consultation["dataset_audit_state"])
+        self.assertTrue(
+            any(
+                event["event_code"] == "legacy.audit_review"
+                for event in consultation["events"]
+            )
         )
 
     # TST-IMP-003

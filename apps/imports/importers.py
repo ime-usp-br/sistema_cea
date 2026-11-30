@@ -6,6 +6,7 @@ import os
 import re
 from datetime import date, datetime, time
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,18 @@ from payments.models import (
 from terms.models import AcademicTerm
 
 from . import storage_journal
+
+_LEGACY_FINAL_DECISION = {
+    "approved_as_project": "approved_as_project",
+    "approved_as_consultation": "approved_as_consultation",
+    "not_approved": "not_approved",
+}
+
+_LEGACY_DATASET_AUDIT_STATE = {
+    "approved_as_project": "approved",
+    "approved_as_consultation": "approved",
+    "not_approved": "rejected",
+}
 
 STATE_TO_INSTRUMENT = {
     "created": PaymentInstrument.State.CREATED,
@@ -198,13 +211,20 @@ class LegacyImporter:
 
         self._apply_fields(application, raw, created=created)
         self._apply_dates(application, raw)
+        self._apply_legacy_decision(application, raw)
         self._import_catalog(application, raw.get("catalog_options"))
         self._import_payments(application, raw.get("payments"), raw.get("legacy_id"))
         self._import_triages(application, raw.get("triages"), report)
         self._import_consultations(
             application, raw.get("consultation_meetings"), report
         )
-        self._import_events(application, raw.get("events"))
+        self._import_events(
+            application,
+            [
+                *self._derive_legacy_events(raw),
+                *(raw.get("events") or []),
+            ],
+        )
         self._import_attachments(application, raw.get("attachments"), report)
         self._import_deposit_receipts(
             application, raw.get("deposit_receipts"), report
@@ -312,6 +332,75 @@ class LegacyImporter:
             application.dataset_audit_required = False  # TS-IMP-005
             application.dataset_audit_state = None
         application.save()
+
+    def _apply_legacy_decision(
+        self, application: ServiceApplication, raw: dict[str, Any]
+    ) -> None:
+        """Preserva o parecer final e o estado de auditoria do legado (RGN-010).
+
+        A decisão acadêmica é gravada em campo próprio, separada do
+        ``lifecycle_status`` (RGN-006). Não há usuário legado confiável para
+        ``final_decision_recorded_by``; a trilha fica nos eventos importados.
+        """
+        final_decision = raw.get(
+            "final_decision"
+        ) or _LEGACY_FINAL_DECISION.get(application.lifecycle_status)
+        if not final_decision:
+            return
+        if final_decision not in ServiceApplication.FinalDecision.values:
+            raise ValueError(
+                f"decisão final legada desconhecida: {final_decision!r}"
+            )
+        note = raw.get("final_decision_note")
+        recorded_at = _parse_legacy_datetime(
+            raw.get("final_decision_recorded_at")
+        )
+        if note is None or recorded_at is None:
+            history_key = (
+                "consultation_meetings"
+                if application.modality
+                == ServiceApplication.Modality.CONSULTATION
+                else "triages"
+            )
+            matching = [
+                item
+                for item in (raw.get(history_key) or [])
+                if item.get("decision") == final_decision
+            ]
+            chosen = matching[-1] if matching else None
+            if chosen is not None:
+                if note is None:
+                    note = chosen.get("decision_note")
+                if recorded_at is None:
+                    recorded_at = _parse_legacy_datetime(
+                        chosen.get("updated_at") or chosen.get("created_at")
+                    )
+        if recorded_at is None:
+            recorded_at = _parse_legacy_datetime(raw.get("updated_at"))
+        audit_state = raw.get(
+            "dataset_audit_state"
+        ) or _LEGACY_DATASET_AUDIT_STATE.get(application.lifecycle_status)
+        if audit_state and audit_state not in ServiceApplication.DatasetAuditState.values:
+            raise ValueError(
+                f"estado de auditoria legado desconhecido: {audit_state!r}"
+            )
+        application.final_decision = final_decision
+        application.final_decision_note = note
+        application.final_decision_recorded_at = recorded_at
+        application.final_decision_divergence_alert = False
+        application.dataset_audit_required = True
+        application.dataset_audit_state = audit_state
+        application.save(
+            update_fields=[
+                "final_decision",
+                "final_decision_note",
+                "final_decision_recorded_at",
+                "final_decision_divergence_alert",
+                "dataset_audit_required",
+                "dataset_audit_state",
+                "updated_at",
+            ]
+        )
 
     def _apply_dates(
         self, application: ServiceApplication, raw: dict[str, Any]
@@ -697,6 +786,65 @@ class LegacyImporter:
     # Eventos
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _derive_legacy_events(raw: dict[str, Any]) -> list[dict[str, Any]]:
+        """Sintetiza a trilha de auditoria/parecer do legado (RGN-010).
+
+        O conversor do dump já emite esses eventos; a derivação aqui cobre o
+        caminho JSON (``import_legacy_data``) e é deduplicada por
+        ``event_code`` + ``legacy_id`` no importador de eventos.
+        """
+        events: list[dict[str, Any]] = []
+        sources = (
+            ("project_screening", raw.get("triages") or []),
+            ("consultation_meeting", raw.get("consultation_meetings") or []),
+        )
+        for source, items in sources:
+            for item in items:
+                decision = item.get("decision")
+                feedback = item.get("teacher_feedback")
+                note = item.get("decision_note")
+                if not (decision or feedback or note):
+                    continue
+                events.append(
+                    {
+                        "event_code": "legacy.audit_review",
+                        "description": note
+                        or "Histórico de auditoria/triagem legado.",
+                        "occurred_at": item.get("updated_at")
+                        or item.get("created_at"),
+                        "metadata": {
+                            "legacy_id": item.get("legacy_id"),
+                            "source": source,
+                            "decision": decision,
+                            "teacher_feedback": feedback,
+                            "note": note,
+                        },
+                    }
+                )
+        final_decision = raw.get("final_decision") or _LEGACY_FINAL_DECISION.get(
+            str(raw.get("lifecycle_status") or "")
+        )
+        if final_decision:
+            source_id = raw.get("legacy_id") or raw.get("protocol")
+            events.append(
+                {
+                    "event_code": "legacy.final_decision",
+                    "description": raw.get("final_decision_note")
+                    or f"Parecer final legado: {final_decision}.",
+                    "occurred_at": raw.get("final_decision_recorded_at")
+                    or raw.get("updated_at"),
+                    "metadata": {
+                        "legacy_id": f"status-{source_id}",
+                        "source": "application_status",
+                        "status": raw.get("lifecycle_status"),
+                        "final_decision": final_decision,
+                        "note": raw.get("final_decision_note"),
+                    },
+                }
+            )
+        return events
+
     def _import_events(
         self, application: ServiceApplication, events: Any
     ) -> None:
@@ -878,7 +1026,7 @@ class LegacyImporter:
             storage_journal.discard(storage_key)
             raise
         transaction.on_commit(
-            lambda key=stored_key: storage_journal.mark_committed(key)
+            partial(storage_journal.mark_committed, stored_key)
         )
         FileAsset.objects.filter(pk=file_asset.pk).update(
             original_filename=str(original_filename)[:255]

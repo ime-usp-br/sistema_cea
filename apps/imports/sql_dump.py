@@ -165,6 +165,18 @@ _STATUS_MAP = {
     "aguardando resultado da reuniao de consulta": "awaiting_consultation_result",
 }
 
+_FINAL_DECISION_MAP = {
+    "approved_as_project": "approved_as_project",
+    "approved_as_consultation": "approved_as_consultation",
+    "not_approved": "not_approved",
+}
+
+_DATASET_AUDIT_STATE_MAP = {
+    "approved_as_project": "approved",
+    "approved_as_consultation": "approved",
+    "not_approved": "rejected",
+}
+
 _FEE_TYPE_MAP = {
     "taxa de inscricao": "application_fee",
     "taxa de inscricao (substituido)": "application_fee",
@@ -572,6 +584,7 @@ def _build_triage(row: dict[str, Any], fallback_year: int | None) -> dict[str, A
     if _normalize(row.get("decision")) not in _STATUS_MAP:
         decision = None
     return {
+        "legacy_id": row.get("id"),
         "scheduled_date": _parse_date(row.get("date"), fallback_year),
         "scheduled_time": _parse_time(row.get("hour")),
         "meeting_mode": "in_person" if _normalize(row.get("meetingMode")).startswith("presencial") else "online",
@@ -597,6 +610,7 @@ def _build_consultation(row: dict[str, Any], fallback_year: int | None) -> dict[
     if _normalize(row.get("decision")) not in _STATUS_MAP:
         decision = None
     return {
+        "legacy_id": row.get("id"),
         "scheduled_date": _parse_date(row.get("date"), fallback_year),
         "scheduled_time": _parse_time(row.get("hour")),
         "meeting_mode": "in_person" if _normalize(row.get("meetingMode")).startswith("presencial") else "online",
@@ -629,6 +643,92 @@ def _group(rows: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
     return grouped
 
 
+def _legacy_decision_context(
+    items: list[dict[str, Any]],
+    app: dict[str, Any],
+    *,
+    final_decision: str | None,
+) -> tuple[str | None, datetime | None]:
+    """Deriva a nota e o instante da decisão final a partir do histórico."""
+    if not final_decision:
+        return None, None
+    ordered = sorted(
+        items,
+        key=lambda item: (
+            item.get("updated_at")
+            or item.get("created_at")
+            or datetime.min
+        ),
+    )
+    matching = [item for item in ordered if item.get("decision") == final_decision]
+    chosen = matching[-1] if matching else (ordered[-1] if ordered else None)
+    note = (chosen or {}).get("decision_note") or None
+    recorded_at = (
+        (chosen or {}).get("updated_at")
+        or (chosen or {}).get("created_at")
+        or _parse_datetime(app.get("updated_at"))
+    )
+    return note, recorded_at
+
+
+def _legacy_history_events(
+    triage_items: list[dict[str, Any]],
+    consultation_items: list[dict[str, Any]],
+    *,
+    app_id: int,
+    lifecycle_status: str,
+    final_decision: str | None,
+    final_decision_note: str | None,
+    final_decision_at: datetime | None,
+) -> list[dict[str, Any]]:
+    """Transforma triagens/reuniões e o parecer em eventos de trilha."""
+    events: list[dict[str, Any]] = []
+    sources = (
+        ("project_screening", triage_items),
+        ("consultation_meeting", consultation_items),
+    )
+    for source, items in sources:
+        for item in items:
+            decision = item.get("decision")
+            feedback = item.get("teacher_feedback")
+            note = item.get("decision_note")
+            if not (decision or feedback or note):
+                continue
+            events.append(
+                {
+                    "event_code": "legacy.audit_review",
+                    "description": note
+                    or "Histórico de auditoria/triagem legado.",
+                    "occurred_at": item.get("updated_at")
+                    or item.get("created_at"),
+                    "metadata": {
+                        "legacy_id": item.get("legacy_id"),
+                        "source": source,
+                        "decision": decision,
+                        "teacher_feedback": feedback,
+                        "note": note,
+                    },
+                }
+            )
+    if final_decision:
+        events.append(
+            {
+                "event_code": "legacy.final_decision",
+                "description": final_decision_note
+                or f"Parecer final legado: {final_decision}.",
+                "occurred_at": final_decision_at,
+                "metadata": {
+                    "legacy_id": f"status-{app_id}",
+                    "source": "application_status",
+                    "status": lifecycle_status,
+                    "final_decision": final_decision,
+                    "note": final_decision_note,
+                },
+            }
+        )
+    return events
+
+
 def _build_record(
     app: dict[str, Any],
     semesters: dict[int, dict[str, Any]],
@@ -658,10 +758,37 @@ def _build_record(
         created = _parse_datetime(app.get("created_at"))
         fallback_year = created.year if created else None
 
+    lifecycle_status = _status(app.get("status"))
+    modality = _modality(app.get("serviceType"))
+    triage_items = [
+        _build_triage(row, fallback_year) for row in triages.get(app_id, [])
+    ]
+    consultation_items = [
+        _build_consultation(row, fallback_year)
+        for row in consultations.get(app_id, [])
+    ]
+    final_decision = _FINAL_DECISION_MAP.get(lifecycle_status)
+    dataset_audit_state = _DATASET_AUDIT_STATE_MAP.get(lifecycle_status)
+    decision_items = (
+        triage_items if modality == "project" else consultation_items
+    )
+    final_decision_note, final_decision_at = _legacy_decision_context(
+        decision_items, app, final_decision=final_decision
+    )
+    derived_events = _legacy_history_events(
+        triage_items,
+        consultation_items,
+        app_id=app_id,
+        lifecycle_status=lifecycle_status,
+        final_decision=final_decision,
+        final_decision_note=final_decision_note,
+        final_decision_at=final_decision_at,
+    )
+
     record: dict[str, Any] = {
         "legacy_id": app_id,
         "protocol": str(app.get("protocol") or "").strip(),
-        "modality": _modality(app.get("serviceType")),
+        "modality": modality,
         "researcher_name": app.get("projectResponsible") or "",
         "contact_email": app.get("email") or "",
         "contact_phone": app.get("contactPhone") or None,
@@ -697,7 +824,12 @@ def _build_record(
             else None
         ),
         "transfer_pending": _bool_int(app.get("transfer_pending")),
-        "lifecycle_status": _status(app.get("status")),
+        "lifecycle_status": lifecycle_status,
+        "final_decision": final_decision,
+        "final_decision_note": final_decision_note,
+        "final_decision_recorded_at": final_decision_at,
+        "dataset_audit_required": bool(final_decision),
+        "dataset_audit_state": dataset_audit_state,
         "created_at": _parse_datetime(app.get("created_at")),
         "updated_at": _parse_datetime(app.get("updated_at")),
         "soft_deleted_at": (
@@ -705,12 +837,12 @@ def _build_record(
         ),
         "catalog_options": _catalog_selections(app),
         "payments": _build_payments(slips.get(app_id, [])),
-        "triages": [_build_triage(row, fallback_year) for row in triages.get(app_id, [])],
-        "consultation_meetings": [
-            _build_consultation(row, fallback_year)
-            for row in consultations.get(app_id, [])
+        "triages": triage_items,
+        "consultation_meetings": consultation_items,
+        "events": [
+            *[_build_event(row) for row in events.get(app_id, [])],
+            *derived_events,
         ],
-        "events": [_build_event(row) for row in events.get(app_id, [])],
         "attachments": [
             {
                 "legacy_path": row.get("path"),
@@ -772,6 +904,16 @@ def build_records(
                 {
                     "protocol": str(app.get("protocol") or "").strip(),
                     "fee_type": exc.fee_type,
+                    "error": str(exc),
+                }
+            )
+            continue
+        except ValueError as exc:
+            if conversion_errors is None:
+                raise
+            conversion_errors.append(
+                {
+                    "protocol": str(app.get("protocol") or "").strip(),
                     "error": str(exc),
                 }
             )

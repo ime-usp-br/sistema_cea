@@ -165,7 +165,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-DOC-015 | `apps/documents/tests.py` | `test_pdf_completo_sem_regressao_n_mais_1` |
 | TST-DOC-099 | `apps/documents/tests.py` | `test_TST_DOC_099_pdf_sem_weasyprint_falha_em_producao` |
 | TST-ENV-001 | `e2e/test_remaining_processes_e2e.py` | `test_E2E_ENV_001_stack_sem_gateways_externos` |
-| TST-IMP-001 | `apps/imports/test_sql_dump.py` | `test_read_dump_extrai_tabelas` |
+| TST-IMP-001 | `apps/imports/tests.py` | `test_TST_IMP_001_historico_de_auditoria_e_decisao_final_legada` |
 | TST-IMP-002 | `apps/imports/test_sql_dump.py` | `test_build_records_mapeia_inscricao_completa` |
 | TST-IMP-003 | `apps/imports/test_sql_dump.py` | `test_command_importa_com_storage_e_reimporta_sem_duplicar` |
 | TST-IMP-004 | `apps/imports/test_sql_dump.py` | `test_command_sem_storage_ignora_arquivos_e_avisa` |
@@ -188,8 +188,10 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-IMP-021 | `apps/imports/tests.py` | `test_TST_IMP_021_legado_requires_review_preserva_devolucao` |
 | TST-IMP-101 | `apps/imports/test_ctn_import_atomic.py` | `test_TST_IMP_101_falha_apos_criacao_de_arquivo_limpa_orfao` |
 | TST-IMP-102 | `apps/imports/test_ctn_import_atomic.py` | `test_TST_IMP_102_primeiro_registro_com_taxa_invalida_nao_aborta_segundo` |
+| TST-IMP-103 | `apps/imports/tests.py` | `test_TST_IMP_103_falha_apos_gravar_anexo_e_primeiro_registro_invalido` |
 | TST-IMP-104 | `apps/imports/test_ctn_import_atomic.py` | `test_TST_IMP_104_limpeza_inicial_remove_residuo_interrompido` |
 | TST-IMP-105 | `apps/imports/test_ctn_import_atomic.py` | `test_TST_IMP_105_update_regrava_mesma_chave_sem_duplicar_file_asset` |
+| TST-IMP-107 | `apps/imports/test_sql_dump.py` | `test_read_dump_extrai_tabelas` |
 | TST-MEET-001 | `apps/meetings/test_screenings.py` | `test_TST_MEET_001_TRIAGENS_filtra_por_semestre_atual_por_default` |
 | TST-MEET-002 | `apps/meetings/test_screenings.py` | `test_TST_MEET_002_REUNIOES_nao_tem_coluna_taxa_projeto` |
 | TST-MEET-003 | `apps/meetings/test_screenings.py` | `test_TST_MEET_003_TRIAGENS_exibe_taxa_projeto_para_secretaria` |
