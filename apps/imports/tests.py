@@ -21,7 +21,7 @@ from audits.models import DatasetAuditSubmission
 from audits.services import DatasetAuditService
 from files.models import FileAsset
 from imports import storage_journal
-from imports.importers import LegacyImporter
+from imports.importers import LegacyImporter, _safe_imported_link
 from imports.models import LegacyOwnershipClaim
 from imports.services import LegacyClaimError, LegacyClaimService
 from notifications.models import NotificationDispatch
@@ -47,6 +47,37 @@ LEGACY_RECORD: dict[str, Any] = {
     "lifecycle_status": ServiceApplication.LifecycleStatus.AWAITING_PAYMENT,
     "term": {"year": 2025, "period": "first"},
 }
+
+
+class LegacyLinkNormalizationTests(TestCase):
+    def test_TST_IMP_LINK_001_normaliza_link_sem_esquema(self):
+        self.assertEqual(
+            _safe_imported_link("meet.google.com/jko-qyvx-vfo"),
+            "https://meet.google.com/jko-qyvx-vfo",
+        )
+        self.assertEqual(
+            _safe_imported_link("//meet.google.com/jko-qyvx-vfo"),
+            "https://meet.google.com/jko-qyvx-vfo",
+        )
+        self.assertEqual(
+            _safe_imported_link("https://meet.google.com/jko-qyvx-vfo"),
+            "https://meet.google.com/jko-qyvx-vfo",
+        )
+        self.assertEqual(
+            _safe_imported_link("ttps://meet.google.com/jko-qyvx-vfo"),
+            "https://meet.google.com/jko-qyvx-vfo",
+        )
+
+    def test_TST_IMP_LINK_002_rejeita_link_invalido_ou_perigoso(self):
+        for value in (
+            None,
+            "",
+            "javascript:alert(1)",
+            "data:text/html,<b>x</b>",
+            "ftp://example.com/file",
+            "meet.google.com/sala com espaco",
+        ):
+            self.assertIsNone(_safe_imported_link(value))
 
 
 class LegacyImportScenarioTests(TestCase):
