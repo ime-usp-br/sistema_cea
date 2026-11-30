@@ -117,18 +117,34 @@ def _safe_imported_link(value: Any) -> str | None:
     """Mantém apenas links http/https importados do legado (DTC-010).
 
     Links legados podem trazer esquemas perigosos (``javascript:``,
-    ``data:``); eles não são persistidos nem renderizados.
+    ``data:``); eles não são persistidos nem renderizados. Links sem esquema
+    (``meet.google.com/sala``) são normalizados para ``https``.
     """
     if not value:
         return None
     text = str(value).strip()
-    if not text:
+    if not text or any(ch.isspace() or ord(ch) < 0x20 for ch in text):
         return None
+    # Corrige o erro de digitação recorrente no legado (``ttps://``).
+    lowered = text.lower()
+    if lowered.startswith("ttps://") or lowered.startswith("ttp://"):
+        text = f"h{text}"
     try:
-        scheme = urlparse(text).scheme.lower()
+        parsed = urlparse(text)
     except ValueError:
         return None
-    return text if scheme in {"http", "https"} else None
+    if not parsed.scheme:
+        candidate = f"https:{text}" if text.startswith("//") else f"https://{text}"
+        try:
+            parsed = urlparse(candidate)
+        except ValueError:
+            return None
+        if parsed.scheme == "https" and parsed.netloc:
+            return candidate
+        return None
+    if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+        return text
+    return None
 
 
 def _chronological(items: Any) -> list[dict[str, Any]]:
