@@ -24,5 +24,3 @@ playwright-report
 htmlcov
 .coverage
 coverage.xml
-docs
-e2e

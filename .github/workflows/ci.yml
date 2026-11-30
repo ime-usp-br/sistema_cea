@@ -78,6 +78,9 @@ jobs:
       - name: Testes (MariaDB 10.5.21)
         run: pytest
 
+      - name: Deriva documental (DTC-007 / DOS-036)
+        run: python scripts/check_docs_drift.py
+
       - name: Allowlist de dataset (RGN-013)
         run: python manage.py check_dataset_allowlist --strict
 

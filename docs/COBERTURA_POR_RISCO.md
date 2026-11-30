@@ -54,7 +54,7 @@
 | C-13 | Retenção/hard delete | `soft_deleted_at`; importador `--update` não apaga; Admin blindado | `TS-APP-010`, `TS-IMP-012`, `TS-SEC-008` |
 | C-14 | Conversão para Projeto sem auditoria | Conversão habilita auditoria conforme dono/estado | `TS-MOD-006`, `TS-MOD-007` |
 | C-15 | “216/216” como prova de correção | Substituído por matriz de risco + gate de cobertura | Este documento; `TEST_TRACEABILITY.md` |
-| C-16 | Levantamento histórico tratado como atual | Documento marcado como diagnóstico histórico; código/rotas prevalecem | `LEVANTAMENTO_PROCESSOS_E2E.md` (contexto), `ARCHITECTURE.md` §42 |
+| C-16 | Levantamento histórico tratado como atual | Documento marcado como diagnóstico histórico; código/rotas prevalecem | `docs/auditoria/_arquivo/relatorios_20261129-052056/LEVANTAMENTO_PROCESSOS_E2E.md` (contexto), `ARCHITECTURE.md` §42 |
 | C-17 | Funcionalidades “ausentes” já implementadas | Lixeira, histórico, filtros e relatórios existem | `TS-ACAD-005`, `TS-REP-013/016` |
 | C-18 | Isenção sem zerar valor | `FeeWaiverService` zera `amount` e registra motivo/responsável | `TS-FEE-010/011`; `fee_waivers` |
 | C-19 | Docente/candidato com acesso financeiro indevido | Autorização por objeto em downloads e telas financeiras | `TS-SEC-009`; `TS-FILE-002/003` |

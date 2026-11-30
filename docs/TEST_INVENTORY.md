@@ -159,7 +159,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-DEPLOY-011 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_011_tags_de_imagem_base_estao_pinadas` |
 | TST-DEPLOY-012 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_012_ci_tem_auditoria_coverage_gate_e_deploy_check` |
 | TST-DEPLOY-013 | `apps/base/test_deploy_contract.py` | `test_TST_DEPLOY_013_e2e_roda_em_push_main_sem_socket_no_pr` |
-| TST-DOC-001 | `apps/documents/tests.py` | `test_render_application_full_pdf_generates_bytes` |
+| TST-DOC-001 | `apps/base/test_TST_OPS_config.py` | `test_TST_DOC_001_documentos_citam_componentes_existentes` |
 | TST-DOC-002 | `apps/documents/tests.py` | `test_render_payment_receipt_pdf_generates_bytes` |
 | TST-DOC-003 | `apps/documents/tests.py` | `test_render_screening_summary_pdf_generates_bytes` |
 | TST-DOC-004 | `apps/documents/tests.py` | `test_pdf_fallback_sem_weasyprint_retorna_mock` |
@@ -174,6 +174,8 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-DOC-013 | `apps/documents/tests.py` | `test_primeira_pagina_docente_pode_baixar` |
 | TST-DOC-014 | `apps/documents/tests.py` | `test_primeira_pagina_outro_candidato_nao_pode_baixar` |
 | TST-DOC-015 | `apps/documents/tests.py` | `test_pdf_completo_sem_regressao_n_mais_1` |
+| TST-DOC-016 | `apps/documents/tests.py` | `test_render_application_full_pdf_generates_bytes` |
+| TST-DOC-017 | `apps/base/test_TST_OPS_config.py` | `test_TST_DOC_017_detector_reporta_referencias_inexistentes` |
 | TST-DOC-099 | `apps/documents/tests.py` | `test_TST_DOC_099_pdf_sem_weasyprint_falha_em_producao` |
 | TST-ENV-001 | `e2e/test_remaining_processes_e2e.py` | `test_E2E_ENV_001_stack_sem_gateways_externos` |
 | TST-IMP-001 | `apps/imports/tests.py` | `test_TST_IMP_001_historico_de_auditoria_e_decisao_final_legada` |

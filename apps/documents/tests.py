@@ -84,7 +84,8 @@ class DocumentRenderingServiceTests(TestCase):
             pdf_bytes = method(self.application)
         return pdf_bytes.decode("utf-8")
 
-    # TST-DOC-001
+    # TST-DOC-016 (renumerado: TST-DOC-001 passa a identificar a verificação
+    # de deriva documental em apps/base/test_TST_OPS_config.py)
     def test_render_application_full_pdf_generates_bytes(self) -> None:
         with patch.object(
             DocumentRenderingService, "_convert_to_pdf", staticmethod(_capture_html)
