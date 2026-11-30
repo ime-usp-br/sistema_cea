@@ -90,6 +90,57 @@ Mapeamento da variável nativa do Django:
 - `APP_ENV=prod` → `DJANGO_ENV=production`, `DEBUG=false` (o app recusa subir
   com `DEBUG=true`, `DJANGO_ENV≠production` ou `ALLOW_PAYMENT_SIMULATION=true`).
 
+### Postura de segurança institucional (`RGN-011` / `RRS-002`)
+
+O entrypoint executa `verify_institutional_security` após `migrate`. O boot
+falha quando:
+
+- um `codpes` de `ADMIN_CODPES` não possui `AdminCodpesApproval` ativa, com
+  aprovador distinto e segundo fator verificável e não expirado;
+- `APP_ENV=dev|homolog` (domínio público) contém usuário fora da allowlist
+  sintética (`SYNTHETIC_USER_EMAIL_ALLOWLIST` / `SYNTHETIC_USER_CODPES`) sem
+  `ALLOW_REAL_DATA_IN_PUBLIC_ENV=True`.
+
+A promoção no login pela Senha Única só ocorre com aprovação ativa; adicionar o
+`codpes` à env sem aprovação **não** promove a conta e gera
+`SecurityAccessLog` + alerta ao `NOTIFICATION_CENTER_EMAIL`. Remover um `codpes`
+da env não rebaixa automaticamente (DEC-053).
+
+Aprovação com segundo fator (uma das formas abaixo):
+
+```bash
+# 1) out_of_band: hash do token em ADMIN_CODPES_APPROVAL_TOKEN_HASH
+python manage.py approve_admin_codpes_change \
+  --codpes 123456 --approver admin@dominio \
+  --second-factor-kind out_of_band --second-factor-token "<token>"
+
+# 2) admin_signature: registro assinado por outro Administrador (SHA-256)
+python manage.py approve_admin_codpes_change \
+  --codpes 123456 --approver <codpes-ou-email-do-administrador> \
+  --second-factor-kind admin_signature --second-factor-token "<payload-assinado>"
+
+# 3) admin_token: token administrativo de uso único (hash persistido)
+python manage.py approve_admin_codpes_change \
+  --codpes 123456 --approver <codpes-ou-email-do-administrador> \
+  --second-factor-kind admin_token --second-factor-token "<token-unico>"
+```
+
+Cada aprovação registra aprovador, tipo e hash do segundo fator, instante e
+validade (`ADMIN_CODPES_APPROVAL_TTL_HOURS`). Para criar a primeira aprovação em
+um banco sem Administrador, use `manage.py createsuperuser` e marque o usuário
+como `role=administrator`.
+
+`SecurityAccessLog` registra promoções negadas/concedidas, aprovações, acessos
+privilegiados e anomalias; a retenção de 365 dias
+(`SECURITY_ACCESS_LOG_RETENTION_DAYS`) é aplicada pela task
+`purge_security_access_logs_task` no beat, e a consulta é restrita ao perfil
+Administrador no Django Admin. Os alertas não carregam nome nem e-mail completo.
+
+Saneamento de ambiente público: remova/substitua os dados reais, ajuste a
+allowlist sintética e rode `python manage.py verify_institutional_security`.
+Durante o saneamento, `RUN_SECURITY_VERIFICATION=false` pula a checagem no
+entrypoint; reative logo depois.
+
 ### Entrega imutável (GHCR)
 
 O workflow `.github/workflows/ci.yml` possui o job `build-and-push`, que só roda

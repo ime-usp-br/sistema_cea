@@ -89,6 +89,16 @@ else
     log "RUN_MIGRATIONS=false: migrações não serão aplicadas."
 fi
 
+# Postura de segurança institucional (RGN-011): falha o boot quando
+# ADMIN_CODPES mudou sem aprovação ativa ou quando DEV/HOMOLOG público contém
+# usuário fora da allowlist sintética. Desative apenas para saneamento.
+if [ "${RUN_SECURITY_VERIFICATION:-true}" = "true" ]; then
+    log "Verificando postura de segurança institucional..."
+    python manage.py verify_institutional_security
+else
+    log "RUN_SECURITY_VERIFICATION=false: verificação de segurança ignorada."
+fi
+
 # collectstatic é idempotente e necessário em todos os modos (WhiteNoise serve
 # o STATIC_ROOT mesmo em DEBUG, pois usamos whitenoise.runserver_nostatic).
 log "Coletando arquivos estáticos..."

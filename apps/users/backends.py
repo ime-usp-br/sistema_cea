@@ -5,7 +5,8 @@ from django.contrib.auth.backends import ModelBackend
 from django.utils import timezone
 from senhaunica_socialite.backends import SenhaUnicaBackend
 
-from users.models import IdentityProviderLink, User
+from users.models import IdentityProviderLink, SecurityAccessLog, User
+from users.security import get_active_admin_approval, log_security_event
 from users.senhaunica import get_senhaunica_client
 
 logger = logging.getLogger(__name__)
@@ -151,14 +152,40 @@ class CustomSenhaUnicaBackend(SenhaUnicaBackend):
             if not user.email_verified_at:
                 user.email_verified_at = now
 
-            # Promoção por lista de números USP (ADMIN_CODPES). A remoção da
-            # env NÃO rebaixa automaticamente no login seguinte (DEC-053).
+            # Promoção por lista de números USP (ADMIN_CODPES). Nenhuma
+            # promoção ocorre sem AdminCodpesApproval ativo no login, com
+            # aprovador distinto e segundo fator verificável (RGN-011).
+            # A remoção da env NÃO rebaixa automaticamente (DEC-053).
+            approval = None
             if codpes in settings.ADMIN_CODPES:
-                user.role = User.Role.ADMINISTRATOR
-                user.is_staff = True
-                user.is_superuser = True
+                approval = get_active_admin_approval(
+                    codpes,
+                    candidate_user_id=user.pk or None,
+                )
+                if approval is not None:
+                    user.role = User.Role.ADMINISTRATOR
+                    user.is_staff = True
+                    user.is_superuser = True
 
             user.save()
+
+            if codpes in settings.ADMIN_CODPES:
+                if approval is not None:
+                    log_security_event(
+                        SecurityAccessLog.Event.PROMOTION_GRANTED,
+                        actor=user,
+                        codpes=codpes,
+                        detail="ADMIN_CODPES promovido com aprovação ativa",
+                    )
+                else:
+                    log_security_event(
+                        SecurityAccessLog.Event.PROMOTION_DENIED,
+                        actor=user,
+                        codpes=codpes,
+                        detail="ADMIN_CODPES sem AdminCodpesApproval ativa",
+                        alert=True,
+                        alert_subject="Promoção de administrador negada",
+                    )
 
             conflicting_link = (
                 IdentityProviderLink.objects.filter(
