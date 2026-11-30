@@ -143,7 +143,7 @@ class NotificationOutboxBrokerDownTests(TransactionTestCase):
         )
 
     # TS-NOT-018
-    def test_TS_NOT_018_redis_indisponivel_mantem_pending(self) -> None:
+    def test_TS_NOT_018_redis_indisponivel_marca_dispatch_failed(self) -> None:
         from django.db import transaction
 
         with patch(
@@ -155,27 +155,35 @@ class NotificationOutboxBrokerDownTests(TransactionTestCase):
             template__code="application_submitted_candidate"
         ).first()
         assert dispatch is not None
-        self.assertEqual(dispatch.status, NotificationDispatch.Status.PENDING)
+        # Obrigatória? Não: informativa fica FAILED sem retry, mas registrada.
+        self.assertEqual(dispatch.status, NotificationDispatch.Status.FAILED)
+        self.assertIn("redis down", dispatch.error_message or "")
 
     # TS-NOT-019
-    def test_TS_NOT_019_varredura_reenfileira_pending(self) -> None:
+    def test_TS_NOT_019_varredura_reenfileira_failed_obrigatoria(self) -> None:
         from datetime import timedelta
 
         from django.utils import timezone
 
         from notifications.models import NotificationTemplate
 
+        template = NotificationTemplate.objects.create(
+            code="payment_confirmed",
+            name="Pagamento confirmado",
+            audience="candidate",
+            subject="Pagamento confirmado {{ protocol }}",
+            body="Corpo {{ protocol }}",
+            is_mandatory=True,
+            catalog_version=1,
+        )
         dispatch = NotificationDispatch.objects.create(
-            template=NotificationTemplate.objects.get(
-                code="application_submitted_candidate"
-            ),
+            template=template,
             application=self.application,
             recipient_email="outbox_down@example.com",
-            status=NotificationDispatch.Status.PENDING,
+            status=NotificationDispatch.Status.FAILED,
+            attempts=1,
+            next_retry_at=timezone.now() - timedelta(minutes=1),
             payload={"schema_version": 1, "context": {}},
-        )
-        NotificationDispatch.objects.filter(pk=dispatch.pk).update(
-            created_at=timezone.now() - timedelta(minutes=10)
         )
         with patch(
             "notifications.tasks.send_notification_task.delay"
@@ -183,3 +191,7 @@ class NotificationOutboxBrokerDownTests(TransactionTestCase):
             count = retry_pending_notification_dispatches_task()
         self.assertEqual(count, 1)
         mocked_delay.assert_called_once()
+        dispatch.refresh_from_db()
+        self.assertIsNotNone(dispatch.next_retry_at)
+        assert dispatch.next_retry_at is not None
+        self.assertGreater(dispatch.next_retry_at, timezone.now())

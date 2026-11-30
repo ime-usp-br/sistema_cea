@@ -15,3 +15,21 @@ def _disable_rate_limiting() -> None:
     configuração e contêiner próprios e não carrega este conftest.
     """
     settings.RATE_LIMIT_ENABLED = False
+
+
+@pytest.fixture(autouse=True)
+def _execute_notification_enqueue_callbacks(monkeypatch) -> None:
+    """Executa o enfileiramento de notificações imediatamente nos testes.
+
+    Em produção o enqueue é agendado com ``transaction.on_commit``. Os testes
+    de unidade rodam dentro da transação do ``TestCase`` e, portanto, o commit
+    nunca acontece antes das asserções. Este hook troca apenas o callback do
+    serviço de notificações (não o ``transaction`` global) para preservar o
+    determinismo; ``test_ctn_notifications`` restaura o hook real para validar
+    a semântica pós-commit.
+    """
+    from notifications import services
+
+    monkeypatch.setattr(
+        services, "_run_after_commit", lambda callback: callback()
+    )

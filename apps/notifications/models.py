@@ -17,6 +17,9 @@ class NotificationTemplate(models.Model):
     subject = models.CharField(max_length=255)
     body = models.TextField()
     is_active = models.BooleanField(default=True)
+    # Semeado a partir do catálogo versionado (notifications.catalog).
+    is_mandatory = models.BooleanField(default=False)
+    catalog_version = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -68,6 +71,10 @@ class NotificationDispatch(models.Model):
     rendered_body = models.TextField(null=True, blank=True)
     payload = models.JSONField(default=dict, blank=True)
     attempts = models.PositiveIntegerField(default=0)
+    next_retry_at = models.DateTimeField(null=True, blank=True)
+    # Marca o alerta operacional de falha definitiva (teto de tentativas),
+    # garantindo que a varredura não o repita a cada execução.
+    final_alert_sent = models.BooleanField(default=False)
     sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
