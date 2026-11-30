@@ -476,6 +476,7 @@ Política e continuidade (`DEC-048`):
 ```bash
 cp .env.example .env          # apenas local; o deploy usa o Portainer
 # edite DB_HOST/credenciais do ambiente de dev
+chmod 600 .env                # o entrypoint reforça esta permissão no boot
 
 make config                   # valida a stack
 make config-monitoring        # valida stack + overlay do beszel-agent
@@ -488,6 +489,11 @@ make test                     # pytest em stack isolada (banco efêmero)
 make test-e2e                 # Playwright em stack descartável
 make down
 ```
+
+O `.env` local contém segredos e deve ser legível apenas pelo dono. O
+entrypoint aplica `chmod 600 /app/.env` no boot (quando o arquivo existe); o
+deploy em Portainer não cria `.env` e recebe os valores por variáveis de
+ambiente.
 
 Hot reload local (opcional, fora do contrato de deploy):
 

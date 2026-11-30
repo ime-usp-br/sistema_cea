@@ -311,8 +311,8 @@
                 <div><dt>Canal</dt><dd>{{ submission.get_submission_channel_display }}</dd></div>
                 <div><dt>Submetida por</dt><dd>{{ submission.submitted_by|default:"—" }}</dd></div>
                 <div><dt>Enviada em</dt><dd>{{ submission.submitted_at|date:"d/m/Y H:i" }}</dd></div>
-                {% if submission.external_url %}
-                    <div><dt>Link externo</dt><dd><a href="{{ submission.external_url }}" target="_blank" rel="noopener noreferrer">{{ submission.external_url }}</a></dd></div>
+                {% if submission.safe_external_url %}
+                    <div><dt>Link externo</dt><dd><a href="{{ submission.safe_external_url }}" target="_blank" rel="noopener noreferrer">{{ submission.safe_external_url }}</a></dd></div>
                 {% endif %}
                 {% if submission.file_asset %}
                     <div><dt>Arquivo</dt><dd>{{ submission.file_asset.original_filename }}</dd></div>
