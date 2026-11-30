@@ -315,6 +315,13 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-REP-017 | `apps/reports/tests.py` | `test_relatorio_financeiro_sem_regressao_n_mais_1` |
 | TST-REP-018 | `apps/reports/tests.py` | `test_TST_REP_018_relatorio_auditoria_inclui_parecer_e_divergencia` |
 | TST-REP-019 | `apps/reports/tests.py` | `test_TST_REP_019_exportacao_auditoria_restrita_e_registrada` |
+| TST-SEC-001 | `apps/users/test_ctn_security_posture.py` | `test_TST_SEC_001_login_com_codpes_na_env_sem_aprovacao_nao_promove` |
+| TST-SEC-002 | `apps/users/test_ctn_security_posture.py` | `test_TST_SEC_002_login_com_aprovacao_ativa_promove_e_registra` |
+| TST-SEC-003 | `apps/users/test_ctn_security_posture.py` | `test_TST_SEC_003_security_access_log_retencao_e_acesso` |
+| TST-SEC-004 | `apps/users/test_ctn_security_posture.py` | `test_TST_SEC_004_out_of_band_exige_token_configurado_e_valido` |
+| TST-SEC-005 | `apps/users/test_ctn_security_posture.py` | `test_TST_SEC_005_admin_token_e_de_uso_unico` |
+| TST-SEC-006 | `apps/users/test_ctn_security_posture.py` | `test_TST_SEC_006_aprovador_deve_ser_distinto_do_promovido` |
+| TST-SEC-007 | `apps/users/test_ctn_security_posture.py` | `test_TST_SEC_007_usuario_sem_email_nao_escapa_da_allowlist_sintetica` |
 | TST-SEC-101 | `apps/users/test_security_hardening.py` | `test_TST_SEC_101_candidato_nao_baixa_boleto_de_terceiro` |
 | TST-SEC-102 | `apps/users/test_security_hardening.py` | `test_TST_SEC_102_candidato_nao_baixa_qrcode_de_terceiro` |
 | TST-SEC-103 | `apps/users/test_security_hardening.py` | `test_TST_SEC_103_candidato_nao_baixa_anexo_de_terceiro` |

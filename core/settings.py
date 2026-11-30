@@ -139,6 +139,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'users.middleware.SecurityAccessLogMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'core.middleware.RequestIDMiddleware',
@@ -463,6 +464,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "users.tasks.cleanup_expired_auth_data_task",
         "schedule": 86400.0,
     },
+    # Retenção de 365 dias dos logs de acesso privilegiado (RGN-011).
+    "purge-security-access-logs": {
+        "task": "users.tasks.purge_security_access_logs_task",
+        "schedule": 86400.0,
+    },
     "cleanup-refund-receipt-uploads": {
         "task": "payments.tasks.cleanup_refund_receipt_uploads_task",
         "schedule": 3600.0,
@@ -647,9 +653,61 @@ LOGGING = {
 APP_URL = env('APP_URL', default='').strip().rstrip('/')
 
 # Números USP promovidos a Administrador no login pela Senha Única.
+# A promoção exige AdminCodpesApproval ativa (segundo fator), criada por
+# `manage.py approve_admin_codpes_change` (RGN-011).
 ADMIN_CODPES = frozenset(
     int(item)
     for item in env('ADMIN_CODPES', default='').replace(';', ',').split(',')
+    if item.strip().isdigit()
+)
+
+# ---- Postura de segurança institucional (RGN-011 / RRS-002) ----
+# Hash SHA-256 do token out-of-band usado em AdminCodpesApproval.
+ADMIN_CODPES_APPROVAL_TOKEN_HASH = env(
+    'ADMIN_CODPES_APPROVAL_TOKEN_HASH', default=''
+).strip()
+# Validade padrão de uma aprovação de ADMIN_CODPES (horas).
+ADMIN_CODPES_APPROVAL_TTL_HOURS = env.int(
+    'ADMIN_CODPES_APPROVAL_TTL_HOURS', default=72
+)
+# Retenção da trilha de segurança (SecurityAccessLog), em dias.
+SECURITY_ACCESS_LOG_RETENTION_DAYS = env.int(
+    'SECURITY_ACCESS_LOG_RETENTION_DAYS', default=365
+)
+# Limiar de acessos privilegiados por ator na janela para alerta de anomalia.
+SECURITY_PRIVILEGED_ACCESS_ALERT_THRESHOLD = env.int(
+    'SECURITY_PRIVILEGED_ACCESS_ALERT_THRESHOLD', default=60
+)
+SECURITY_PRIVILEGED_ACCESS_WINDOW_SECONDS = env.int(
+    'SECURITY_PRIVILEGED_ACCESS_WINDOW_SECONDS', default=300
+)
+# DEV/HOMOLOG publicados só podem conter dados sintéticos. Em ambiente
+# isolado, defina ALLOW_REAL_DATA_IN_PUBLIC_ENV=True explicitamente.
+ALLOW_REAL_DATA_IN_PUBLIC_ENV = env.bool(
+    'ALLOW_REAL_DATA_IN_PUBLIC_ENV', default=False
+)
+
+
+def _parse_domain_allowlist(raw: str) -> frozenset[str]:
+    domains = {
+        item.strip().lstrip('@').lower()
+        for item in raw.replace(';', ',').split(',')
+        if item.strip()
+    }
+    return frozenset(domains)
+
+
+SYNTHETIC_USER_EMAIL_ALLOWLIST = _parse_domain_allowlist(
+    env(
+        'SYNTHETIC_USER_EMAIL_ALLOWLIST',
+        default='example.com,example.org,example.net,test.local,localhost',
+    )
+)
+SYNTHETIC_USER_CODPES = frozenset(
+    int(item)
+    for item in env('SYNTHETIC_USER_CODPES', default='')
+    .replace(';', ',')
+    .split(',')
     if item.strip().isdigit()
 )
 

@@ -143,6 +143,20 @@
             user-agent). Esses registros são mantidos por até 180 dias — entre 90 e 365
             dias — e as origens pseudonimizadas são anonimizadas após 30 dias.
         </p>
+        <p>
+            Acessos de contas com privilégio administrativo são registrados em trilha de
+            segurança própria, retida por 365 dias e acessível somente ao perfil
+            Administrador. A inclusão de novos administradores exige aprovação com
+            segundo fator, registrada com aprovador distinto e validade limitada; sem
+            essa aprovação a promoção é negada e a equipe do CEA é alertada. O corpo
+            desses registros e alertas não contém nome nem e-mail completo.
+        </p>
+        <p>
+            Ambientes de desenvolvimento e homologação publicados em domínio público
+            operam apenas com dados sintéticos. O boot do sistema é interrompido quando
+            há administrador sem aprovação ativa ou usuário fora da allowlist sintética,
+            e os acessos privilegiados anômalos geram alerta operacional.
+        </p>
     </div>
 </div>
 {% endblock %}

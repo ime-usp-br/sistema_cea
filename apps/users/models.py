@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
 
 
 class User(AbstractUser):
@@ -96,3 +97,101 @@ class IdentityProviderLink(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user_id} - {self.provider} ({self.external_id})"
+
+
+class AdminCodpesApproval(models.Model):
+    """Aprovação com segundo fator para promoção de um ``codpes`` a Administrador.
+
+    Nenhuma promoção por ``ADMIN_CODPES`` ocorre no login sem um registro
+    ativo aqui (RGN-011). O segundo fator não é MFA global: é uma aprovação
+    verificável emitida fora da sessão do candidato à promoção, assinada por
+    outro Administrador ou lastreada em token administrativo de uso único.
+    """
+
+    class SecondFactorKind(models.TextChoices):
+        OUT_OF_BAND = "out_of_band", "Aprovação fora de banda"
+        ADMIN_SIGNATURE = "admin_signature", "Assinatura de Administrador"
+        ADMIN_TOKEN = "admin_token", "Token administrativo de uso único"
+
+    codpes = models.IntegerField()
+    approver = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="admin_codpes_approvals",
+    )
+    second_factor_kind = models.CharField(
+        max_length=32, choices=SecondFactorKind.choices
+    )
+    second_factor_hash = models.CharField(max_length=128)
+    payload_hash = models.CharField(max_length=64, blank=True, default="")
+    reason = models.CharField(max_length=255, blank=True, default="")
+    approved_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "admin_codpes_approvals"
+        ordering = ["-approved_at"]
+        indexes = [
+            models.Index(
+                fields=["codpes", "expires_at"],
+                name="idx_admin_approval_codpes_exp",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Aprovação {self.codpes} por {self.approver_id}"
+
+    @property
+    def is_active(self) -> bool:
+        now = timezone.now()
+        return self.approved_at <= now < self.expires_at
+
+
+class SecurityAccessLog(models.Model):
+    """Trilha de segurança de promoções, aprovações e acessos privilegiados.
+
+    Retenção de 365 dias (``SECURITY_ACCESS_LOG_RETENTION_DAYS``), acesso
+    restrito a Administrador. O corpo dos eventos nunca inclui nome ou e-mail
+    completo do titular (RGN-011).
+    """
+
+    class Event(models.TextChoices):
+        PROMOTION_DENIED = "promotion_denied", "Promoção negada"
+        PROMOTION_GRANTED = "promotion_granted", "Promoção concedida"
+        APPROVAL_CREATED = "approval_created", "Aprovação criada"
+        PRIVILEGED_ACCESS = "privileged_access", "Acesso privilegiado"
+        ANOMALOUS_ACCESS = "anomalous_access", "Acesso privilegiado anômalo"
+        BOOT_VERIFIED = "boot_verified", "Verificação de boot"
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name="security_access_logs",
+        null=True,
+        blank=True,
+    )
+    event = models.CharField(max_length=32, choices=Event.choices)
+    codpes = models.IntegerField(null=True, blank=True)
+    path = models.CharField(max_length=255, blank=True, default="")
+    method = models.CharField(max_length=10, blank=True, default="")
+    ip_address = models.CharField(max_length=64, blank=True, default="")
+    detail = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "security_access_logs"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["actor", "created_at"],
+                name="idx_sec_access_actor_created",
+            ),
+            models.Index(
+                fields=["event", "created_at"],
+                name="idx_sec_access_event_created",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.event} ({self.actor_id})"
