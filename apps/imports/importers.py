@@ -203,7 +203,7 @@ class LegacyImporter:
         ):
             report.warnings.append(
                 f"{protocol}: inscrição já movimentada no novo portal; "
-                "estado atual preservado (RN-039)."
+                "estado atual preservado."
             )
             return
         if application is None:

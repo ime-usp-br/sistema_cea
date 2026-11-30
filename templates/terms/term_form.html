@@ -23,10 +23,7 @@
     <div class="card-body">
         <form method="post" class="form">
             {% csrf_token %}
-            {% if form.non_field_errors %}
-                <div class="alert alert-error">{{ form.non_field_errors }}</div>
-            {% endif %}
-            {{ form.as_p }}
+            {% include "base/_form_fields.html" with form=form %}
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">
                     {% if object %}Salvar alterações{% else %}Cadastrar semestre{% endif %}

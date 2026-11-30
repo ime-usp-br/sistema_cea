@@ -440,7 +440,7 @@
         </p>
         <form method="post" action="{% url 'applications:contact_update' object.protocol %}" class="form">
             {% csrf_token %}
-            {{ contact_form.as_p }}
+            {% include "base/_form_fields.html" with form=contact_form %}
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Salvar correção cadastral</button>
             </div>

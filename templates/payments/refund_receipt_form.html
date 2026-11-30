@@ -25,10 +25,7 @@
         </dl>
         <form method="post" enctype="multipart/form-data" class="form">
             {% csrf_token %}
-            {{ form.as_p }}
-            {% if form.non_field_errors %}
-                <div class="alert alert-error" role="alert">{{ form.non_field_errors }}</div>
-            {% endif %}
+            {% include "base/_form_fields.html" with form=form %}
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Executar reembolso</button>
             </div>

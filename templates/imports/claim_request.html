@@ -20,12 +20,7 @@
     <div class="card-body">
         <form method="post" novalidate class="form">
             {% csrf_token %}
-            {{ form.as_p }}
-            {% if form.non_field_errors %}
-                <div class="alert alert-error">
-                    {% for error in form.non_field_errors %}{{ error }}{% endfor %}
-                </div>
-            {% endif %}
+            {% include "base/_form_fields.html" with form=form %}
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Enviar código</button>
             </div>

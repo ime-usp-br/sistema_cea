@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.views import View
 
 from applications.models import ServiceApplication
+from base.errors import public_domain_error
 from users.mixins import RoleRequiredMixin
 from users.models import User
 
@@ -54,7 +55,7 @@ class ClaimRequestView(LoginRequiredMixin, View):
                 ip=_request_ip(request),
             )
         except LegacyClaimError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             return render(
                 request, self.template_name, {"form": form}, status=400
             )
@@ -101,7 +102,7 @@ class ClaimConfirmView(LoginRequiredMixin, View):
                 ip=_request_ip(request),
             )
         except LegacyClaimError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             return render(
                 request, self.template_name, {"form": form, "claim": claim}, status=400
             )
@@ -162,7 +163,7 @@ class ClaimApproveView(RoleRequiredMixin, View):
                 note=form.cleaned_data.get("review_note"),
             )
         except LegacyClaimError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             context = self.get_context(claim)
             context["form"] = form
             return render(request, self.template_name, context, status=400)
@@ -184,7 +185,7 @@ class ClaimRejectView(RoleRequiredMixin, View):
                 reason=(request.POST.get("reason") or "").strip(),
             )
         except LegacyClaimError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
         else:
             messages.success(request, "Solicitação de resgate rejeitada.")
         return redirect(reverse("imports:claim_queue"))
@@ -214,7 +215,7 @@ class ManualOwnerLinkView(RoleRequiredMixin, View):
                 justification=form.cleaned_data["justification"],
             )
         except LegacyClaimError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
         else:
             messages.success(request, "Titular vinculado manualmente.")
         return redirect(reverse("applications:detail", args=[protocol]))

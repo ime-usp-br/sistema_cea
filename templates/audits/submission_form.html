@@ -21,10 +21,7 @@
     <div class="card-body">
         <form method="post" enctype="multipart/form-data" class="form">
             {% csrf_token %}
-            {{ form.as_p }}
-            {% if form.non_field_errors %}
-                <div class="alert alert-error">{{ form.non_field_errors }}</div>
-            {% endif %}
+            {% include "base/_form_fields.html" with form=form %}
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">Enviar</button>
                 <a href="{% url 'applications:detail' application.protocol %}" class="btn btn-ghost">Voltar</a>

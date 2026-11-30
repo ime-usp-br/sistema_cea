@@ -101,6 +101,8 @@
 
     {% block extra_js %}{% endblock %}
 
+    <script src="{% static 'base/js/form_errors.js' %}" defer></script>
+
     <script>
     (function () {
         document.querySelectorAll("form").forEach(function (form) {

@@ -12,7 +12,7 @@ from django.views import View
 
 from applications.access_log import record_read_access
 from applications.models import ServiceApplication
-from base.errors import user_facing_error
+from base.errors import public_domain_error, user_facing_error
 from users.mixins import RoleRequiredMixin
 from users.models import User
 
@@ -70,7 +70,12 @@ class DatasetSubmitView(LoginRequiredMixin, View):
                 note=form.cleaned_data.get("note") or None,
             )
         except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
-            form.add_error(None, str(exc) if isinstance(exc, DatasetAuditError) else user_facing_error(exc))
+            form.add_error(
+                None,
+                public_domain_error(exc)
+                if isinstance(exc, DatasetAuditError)
+                else user_facing_error(exc),
+            )
             return render(
                 request,
                 self.template_name,
@@ -130,9 +135,14 @@ class AuditSelectionActionView(RoleRequiredMixin, View):
                 applications=applications, selected_by=cast(User, request.user)
             )
         except DatasetAuditError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
         except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
-            messages.error(request, str(exc) if isinstance(exc, DatasetAuditError) else user_facing_error(exc))
+            messages.error(
+                request,
+                public_domain_error(exc)
+                if isinstance(exc, DatasetAuditError)
+                else user_facing_error(exc),
+            )
         else:
             messages.success(
                 request,
@@ -261,7 +271,12 @@ class SubmissionReviewView(RoleRequiredMixin, View):
                 note=form.cleaned_data.get("note") or None,
             )
         except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
-            form.add_error(None, str(exc) if isinstance(exc, DatasetAuditError) else user_facing_error(exc))
+            form.add_error(
+                None,
+                public_domain_error(exc)
+                if isinstance(exc, DatasetAuditError)
+                else user_facing_error(exc),
+            )
             return render(
                 request,
                 self.template_name,
@@ -332,7 +347,7 @@ class CorrectiveReviewView(RoleRequiredMixin, View):
         except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
             form.add_error(
                 None,
-                str(exc)
+                public_domain_error(exc)
                 if isinstance(exc, DatasetAuditError)
                 else user_facing_error(exc),
             )
