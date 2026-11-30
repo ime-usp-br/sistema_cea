@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from django.contrib import messages
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse_lazy
 from django.views import View
@@ -11,8 +12,8 @@ from django.views.generic import CreateView, ListView, UpdateView
 from users.mixins import RoleRequiredMixin
 from users.models import User
 
-from .forms import AcademicTermForm
-from .models import AcademicTerm
+from .forms import AcademicTermExtensionForm, AcademicTermForm
+from .models import AcademicTerm, TermSelectionError, TermSelectionLog
 
 
 class SecretariatTermMixin(RoleRequiredMixin):
@@ -76,7 +77,37 @@ class AcademicTermUpdateView(SecretariatTermMixin, UpdateView):
     success_url = reverse_lazy("terms:list")
 
     def form_valid(self, form: AcademicTermForm):
-        response = super().form_valid(form)
+        # O ``ModelForm`` já aplicou os campos no mesmo objeto de ``self.object``;
+        # recupera o valor persistido para detectar a prorrogação real.
+        persisted = AcademicTerm.objects.get(pk=self.object.pk)
+        previous_end = persisted.submission_end_date
+        new_end = form.cleaned_data.get("submission_end_date")
+        reason = (form.cleaned_data.get("reason") or "").strip()
+        extending = new_end is not None and (
+            previous_end is None or new_end > previous_end
+        )
+        if extending and previous_end is not None and not reason:
+            form.add_error(
+                "reason",
+                "Informe o motivo da prorrogação da janela de inscrições.",
+            )
+            return self.form_invalid(form)
+        latest = AcademicTerm.objects.order_by("-year", "-period").first()
+        was_latest = latest is not None and latest.pk == persisted.pk
+        with transaction.atomic():
+            response = super().form_valid(form)
+            if extending and previous_end is not None:
+                TermSelectionLog.objects.create(
+                    term=self.object,
+                    actor=cast(User, self.request.user),
+                    reason=reason,
+                    manual=True,
+                    action=TermSelectionLog.Action.EXTEND_WINDOW,
+                    was_latest=was_latest,
+                    alert=True,
+                    previous_submission_end_date=previous_end,
+                    new_submission_end_date=new_end,
+                )
         messages.success(
             self.request,
             f"Semestre {self.object} atualizado com sucesso.",
@@ -85,14 +116,60 @@ class AcademicTermUpdateView(SecretariatTermMixin, UpdateView):
 
 
 class AcademicTermSetCurrentView(SecretariatTermMixin, View):
-    """Define o semestre vigente (POST com confirmação explícita — RN-006)."""
+    """Define o semestre vigente com ator, motivo e alerta registrados."""
 
     def post(self, request, pk: int):
         term = get_object_or_404(AcademicTerm, pk=pk)
-        AcademicTerm.set_current(term)
-        messages.success(
+        latest = AcademicTerm.objects.order_by("-year", "-period").first()
+        try:
+            AcademicTerm.set_current(
+                term,
+                actor=request.user,
+                reason=request.POST.get("reason", ""),
+                manual=True,
+            )
+        except TermSelectionError as exc:
+            messages.error(request, str(exc))
+            return redirect("terms:list")
+        if latest is not None and latest.pk != term.pk:
+            messages.warning(
+                request,
+                f"Alerta: o semestre {term} não é o mais recente. "
+                "A escolha manual foi registrada com motivo.",
+            )
+        else:
+            messages.success(
+                request,
+                f"Semestre {term} definido como vigente.",
+            )
+        return redirect("terms:list")
+
+
+class AcademicTermExtendWindowView(SecretariatTermMixin, View):
+    """Prorroga a janela de inscrições com motivo e alerta (RGN-007)."""
+
+    def post(self, request, pk: int):
+        term = get_object_or_404(AcademicTerm, pk=pk)
+        form = AcademicTermExtensionForm(request.POST)
+        if not form.is_valid():
+            messages.error(
+                request,
+                "Informe a nova data final e o motivo da prorrogação.",
+            )
+            return redirect("terms:list")
+        try:
+            term.extend_submission_window(
+                new_end_date=form.cleaned_data["new_submission_end_date"],
+                actor=request.user,
+                reason=form.cleaned_data["reason"],
+            )
+        except TermSelectionError as exc:
+            messages.error(request, str(exc))
+            return redirect("terms:list")
+        messages.warning(
             request,
-            f"Semestre {term} definido como vigente.",
+            f"Alerta: janela de inscrições de {term} prorrogada para "
+            f"{term.submission_end_date:%d/%m/%Y}.",
         )
         return redirect("terms:list")
 

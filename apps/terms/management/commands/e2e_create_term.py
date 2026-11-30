@@ -121,7 +121,11 @@ class Command(BaseCommand):
                 )
         # O formulário usa o período vigente para decidir se Projetos estão
         # abertos; no E2E o período do teste precisa ser o vigente.
-        AcademicTerm.set_current(term)
+        AcademicTerm.set_current(
+            term,
+            reason="Setup do período E2E",
+            manual=False,
+        )
         self.stdout.write(
             json.dumps(
                 {

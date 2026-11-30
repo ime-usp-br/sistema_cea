@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from files.models import FileAsset
 from files.services import create_file_asset
+from terms.models import AcademicTerm
 
 from .events import record_application_event
 from .models import (
@@ -258,6 +259,14 @@ class TermTransferService:
             )
 
 
+class ApplicationSubmissionError(RuntimeError):
+    """Erro de domínio na criação da inscrição."""
+
+
+class ApplicationOutsideWindowError(ApplicationSubmissionError):
+    """A criação foi solicitada fora da janela de inscrição do semestre."""
+
+
 class ProtocolGenerationError(RuntimeError):
     """Erro quando não é possível gerar um protocolo único."""
 
@@ -299,7 +308,7 @@ class ApplicationSubmissionService:
     def create_application(
         self,
         *,
-        term: Any,
+        term: Any = None,
         owner: Any,
         modality: str,
         researcher_name: str,
@@ -336,6 +345,8 @@ class ApplicationSubmissionService:
         catalog_other_text: str | None = None,
         attachments: list[UploadedFile] | None = None,
     ) -> ServiceApplication:
+        term = self._resolve_term(term)
+        self._assert_submission_window(term, modality)
         dataset_audit_required = (
             modality == ServiceApplication.Modality.PROJECT and owner is not None
         )
@@ -440,6 +451,30 @@ class ApplicationSubmissionService:
 
         NotificationService().notify_application_submitted(application)
         return application
+
+    @staticmethod
+    def _resolve_term(term: Any) -> AcademicTerm:
+        resolved = term if term is not None else AcademicTerm.current()
+        if resolved is None:
+            raise ApplicationSubmissionError(
+                "Nenhum semestre vigente está cadastrado para receber inscrições."
+            )
+        return resolved
+
+    @staticmethod
+    def _assert_submission_window(term: AcademicTerm, modality: str) -> None:
+        if modality != ServiceApplication.Modality.PROJECT:
+            return
+        start = term.submission_start_date
+        end = term.submission_end_date
+        if start is None or end is None:
+            return
+        today = timezone.localdate()
+        if not (start <= today <= end):
+            raise ApplicationOutsideWindowError(
+                "A inscrição está fora do período de inscrições de Projetos "
+                f"({start:%d/%m/%Y} a {end:%d/%m/%Y})."
+            )
 
     def _add_catalog_selections(
         self,
