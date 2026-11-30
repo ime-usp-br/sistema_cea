@@ -219,7 +219,7 @@ jobs:
 
       - name: Scan de vulnerabilidades da imagem (Trivy)
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.58.1/contrib/install.sh | sh -s -- -b /usr/local/bin v0.58.1
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.76.2/contrib/install.sh | sh -s -- -b /usr/local/bin v0.76.2
           trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$IMAGE"
 
   sbom:
