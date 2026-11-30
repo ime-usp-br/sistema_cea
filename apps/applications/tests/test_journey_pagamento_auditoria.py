@@ -493,7 +493,7 @@ class AuditProjectJourneyTests(TestCase):
         self.client.force_login(self.teacher)
         response = self.client.post(
             reverse("audits:review", args=[submission.pk]),
-            {"outcome": "approved"},
+            {"outcome": "approved", "note": "Dados adequados."},
         )
         self.assertEqual(response.status_code, 302)
 

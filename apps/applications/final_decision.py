@@ -57,7 +57,9 @@ def current_audit_reviewer_id(application: ServiceApplication) -> int | None:
         DatasetAuditReview.objects.filter(
             submission__application=application,
             submission__is_current=True,
+            is_current=True,
         )
+        .order_by("-revision_number", "-reviewed_at", "-pk")
         .values_list("reviewer_id", flat=True)
         .first()
     )
@@ -246,6 +248,37 @@ class FinalDecisionService:
         if application.lifecycle_status not in allowed:
             raise FinalDecisionError(
                 "A inscrição não está em estado que permita o Parecer Final."
+            )
+        self._assert_reanalysis_completed(application)
+
+    @staticmethod
+    def _assert_reanalysis_completed(application: ServiceApplication) -> None:
+        """Bloqueia o Parecer enquanto a submissão corrigida não for reanalisada.
+
+        Uma revisão corretiva reabre a submissão vigente (``state=submitted``)
+        preservando uma revisão ``is_current``; nesse intervalo o Parecer Final
+        não pode ser registrado, independentemente de quem seja o decisor.
+        """
+        from audits.models import DatasetAuditReview, DatasetAuditSubmission
+
+        submission = (
+            DatasetAuditSubmission.objects.filter(
+                application=application, is_current=True
+            )
+            .order_by("-submitted_at", "-pk")
+            .first()
+        )
+        if (
+            submission is None
+            or submission.state != DatasetAuditSubmission.State.SUBMITTED
+        ):
+            return
+        if DatasetAuditReview.objects.filter(
+            submission=submission, is_current=True
+        ).exists():
+            raise FinalDecisionError(
+                "O Parecer Final está bloqueado até a reanálise da submissão "
+                "de auditoria corrigida."
             )
 
     def _assert_valid_evaluation(

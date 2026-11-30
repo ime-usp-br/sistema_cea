@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     AuditSelectionActionView,
     AuditSelectionListView,
+    CorrectiveReviewView,
     DatasetSubmitView,
     SubmissionFileDownloadView,
     SubmissionReviewView,
@@ -24,6 +25,11 @@ urlpatterns = [
         "auditoria/submissao/<int:submission_id>/revisar/",
         SubmissionReviewView.as_view(),
         name="review",
+    ),
+    path(
+        "auditoria/<int:submission_id>/corrigir/",
+        CorrectiveReviewView.as_view(),
+        name="corrective_review",
     ),
     path(
         "auditoria/submissao/<int:submission_id>/arquivo/",

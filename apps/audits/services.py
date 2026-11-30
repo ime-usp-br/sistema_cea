@@ -381,6 +381,7 @@ class DatasetAuditService:
                 "Apenas docente, secretaria ou administrador pode revisar auditoria."
             )
         outcome_enum = DatasetAuditReview.Outcome(outcome)
+        note = self._assert_review_note(note)
         from users.permissions import assert_no_conflict_of_interest
 
         now = timezone.now()
@@ -403,11 +404,25 @@ class DatasetAuditService:
                     "Apenas submissões em análise podem ser revisadas."
                 )
             self._assert_submission_not_reviewed(submission)
+            previous_review = self._current_review(submission, for_update=True)
+            if previous_review is not None:
+                previous_review.is_current = False
+                previous_review.current_unique_lock = None
+                previous_review.save(
+                    update_fields=["is_current", "current_unique_lock"]
+                )
+            revision_number = (
+                (previous_review.revision_number if previous_review else 0) + 1
+            )
             review = DatasetAuditReview.objects.create(
                 submission=submission,
                 reviewer=reviewer,
                 outcome=outcome_enum.value,
                 note=note,
+                revision_number=revision_number,
+                is_current=True,
+                supersedes=previous_review,
+                current_unique_lock=submission.pk,
                 reviewed_at=now,
             )
             self._apply_review_outcome(submission, application, outcome_enum, note)
@@ -418,10 +433,135 @@ class DatasetAuditService:
                 description=f"Auditoria revisada: {outcome_enum.value}.",
                 metadata={
                     "submission_id": submission.pk,
+                    "review_id": review.pk,
+                    "revision_number": revision_number,
                     "outcome": outcome_enum.value,
                 },
             )
         return review
+
+    def correct_review(
+        self,
+        *,
+        submission: DatasetAuditSubmission,
+        reviewer: Any,
+        outcome: str,
+        note: str | None = None,
+    ) -> DatasetAuditReview:
+        """Cria revisão corretiva preservando a anterior e reabre a análise."""
+        from users.models import User
+        from users.permissions import assert_no_conflict_of_interest
+
+        if not (
+            getattr(reviewer, "is_superuser", False)
+            or getattr(reviewer, "role", None)
+            in {User.Role.SECRETARIAT, User.Role.ADMINISTRATOR}
+        ):
+            raise DatasetAuditError(
+                "A correção de revisão é exclusiva da Secretaria ou Administrador."
+            )
+        outcome_enum = DatasetAuditReview.Outcome(outcome)
+        cleaned_note = self._assert_review_note(note)
+
+        now = timezone.now()
+        with transaction.atomic():
+            application = ServiceApplication.objects.select_for_update().get(
+                pk=submission.application_id
+            )
+            submission = DatasetAuditSubmission.objects.select_for_update().get(
+                pk=submission.pk
+            )
+            previous_review = self._current_review(submission, for_update=True)
+            if previous_review is None:
+                raise DatasetAuditError(
+                    "Não há revisão vigente para corrigir."
+                )
+            if (
+                previous_review.reviewer_id is not None
+                and previous_review.reviewer_id == getattr(reviewer, "pk", None)
+            ):
+                raise DatasetAuditError(
+                    "O revisor da revisão anterior não pode corrigi-la."
+                )
+            assert_no_conflict_of_interest(
+                reviewer, application=application, submission=submission
+            )
+            if not submission.is_current:
+                raise DatasetAuditError(
+                    "Apenas a submissão vigente pode ter a revisão corrigida."
+                )
+            if (
+                application.lifecycle_status
+                != ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION
+            ):
+                raise DatasetAuditError(
+                    "A correção só é permitida após a auditoria e antes do "
+                    "Parecer Final."
+                )
+            if (
+                application.final_decision is not None
+                or application.final_decision_recorded_at is not None
+            ):
+                raise DatasetAuditError(
+                    "A revisão não pode ser corrigida após o Parecer Final."
+                )
+
+            previous_review.is_current = False
+            previous_review.current_unique_lock = None
+            previous_review.save(update_fields=["is_current", "current_unique_lock"])
+            revision_number = previous_review.revision_number + 1
+            new_review = DatasetAuditReview.objects.create(
+                submission=submission,
+                reviewer=reviewer,
+                outcome=outcome_enum.value,
+                note=cleaned_note,
+                revision_number=revision_number,
+                is_current=True,
+                supersedes=previous_review,
+                current_unique_lock=submission.pk,
+                reviewed_at=now,
+            )
+
+            submission.state = DatasetAuditSubmission.State.SUBMITTED
+            submission.is_current = True
+            submission.current_unique_lock = submission.application_id
+            submission.save(
+                update_fields=[
+                    "state",
+                    "is_current",
+                    "current_unique_lock",
+                    "updated_at",
+                ]
+            )
+            application.lifecycle_status = (
+                ServiceApplication.LifecycleStatus.AWAITING_DATASET_REVIEW
+            )
+            application.dataset_audit_state = (
+                ServiceApplication.DatasetAuditState.AWAITING_REVIEW
+            )
+            application.save(
+                update_fields=[
+                    "lifecycle_status",
+                    "dataset_audit_state",
+                    "updated_at",
+                ]
+            )
+            record_application_event(
+                application=application,
+                event_code="audit.review_corrected",
+                actor=reviewer,
+                description=(
+                    f"Revisão de auditoria corrigida para {outcome_enum.value}."
+                ),
+                metadata={
+                    "previous_review_id": previous_review.pk,
+                    "new_review_id": new_review.pk,
+                    "revision_number": revision_number,
+                    "reason": cleaned_note,
+                    "outcome": outcome_enum.value,
+                },
+            )
+        return new_review
 
     @staticmethod
     def _record_submission_event(
@@ -466,8 +606,28 @@ class DatasetAuditService:
                 )
 
     def _assert_submission_not_reviewed(self, submission: DatasetAuditSubmission) -> None:
-        if submission.reviews.exists():
+        if submission.state != DatasetAuditSubmission.State.SUBMITTED:
             raise DatasetAuditError("Esta submissão já foi revisada.")
+
+    @staticmethod
+    def _assert_review_note(note: str | None) -> str:
+        cleaned = (note or "").strip()
+        if not cleaned:
+            raise DatasetAuditError(
+                "A revisão de auditoria exige justificativa registrada."
+            )
+        return cleaned
+
+    @staticmethod
+    def _current_review(
+        submission: DatasetAuditSubmission, *, for_update: bool = False
+    ) -> DatasetAuditReview | None:
+        queryset = DatasetAuditReview.objects.filter(
+            submission=submission, is_current=True
+        )
+        if for_update:
+            queryset = queryset.select_for_update()
+        return queryset.order_by("-revision_number", "-reviewed_at", "-pk").first()
 
     def _move_to_review(self, application: ServiceApplication) -> None:
         application.lifecycle_status = (

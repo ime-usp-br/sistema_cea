@@ -410,6 +410,7 @@ class AuditScenarioTests(TestCase):
             submission=submission,
             reviewer=self.teacher,
             outcome="approved",
+            note="Dados adequados para aprovação.",
         )
         self.assertEqual(review.outcome, "approved")
         submission.refresh_from_db()
@@ -428,6 +429,42 @@ class AuditScenarioTests(TestCase):
             fee_type="application_fee", base_amount="80.00"
         )
         self.assertEqual(fee.amount, Decimal("80.00"))
+
+    # TST-AUD-009
+    def test_TST_AUD_009_revisao_exige_justificativa(self) -> None:
+        application = self.create_project()
+        self.pay_application_fee(application)
+        submission = self.submit_file(application)
+        with self.assertRaises(DatasetAuditError):
+            self.service.review_submission(
+                submission=submission,
+                reviewer=self.teacher,
+                outcome="approved",
+                note="   ",
+            )
+        submission.refresh_from_db()
+        self.assertEqual(submission.state, DatasetAuditSubmission.State.SUBMITTED)
+        self.assertFalse(submission.reviews.exists())
+
+    # TST-AUD-010
+    def test_TST_AUD_010_correcao_bloqueada_para_mesmo_revisor(self) -> None:
+        application = self.create_project()
+        self.pay_application_fee(application)
+        submission = self.submit_file(application)
+        self.service.review_submission(
+            submission=submission,
+            reviewer=self.secretariat,
+            outcome="approved",
+            note="Revisão original da Secretaria.",
+        )
+        with self.assertRaises(DatasetAuditError):
+            self.service.correct_review(
+                submission=submission,
+                reviewer=self.secretariat,
+                outcome="rejected",
+                note="Tentativa de correção pelo mesmo revisor.",
+            )
+        self.assertEqual(submission.reviews.count(), 1)
 
     # TS-AUD-012
     def test_TS_AUD_012_docente_rejeita_auditoria(self) -> None:
@@ -488,6 +525,7 @@ class AuditScenarioTests(TestCase):
             submission=submission,
             reviewer=self.teacher,
             outcome="rejected",
+            note="Dados insuficientes para aprovação.",
         )
         FinalDecisionService().record_final_decision(
             application=application,
@@ -514,6 +552,7 @@ class AuditScenarioTests(TestCase):
             submission=submission,
             reviewer=self.teacher,
             outcome="rejected",
+            note="Dados insuficientes para transferência.",
         )
         TermTransferService().transfer_to_next_semester(
             application, decided_by=self.secretariat,
@@ -597,7 +636,7 @@ class AuditScenarioTests(TestCase):
             ServiceApplication.LifecycleStatus.AWAITING_FINAL_DECISION,
         )
 
-    # TST-AUD-001
+    # TST-AUD-006
     def test_validate_external_url_helper(self) -> None:
         self.assertEqual(
             validate_external_url("https://example.com/p"),
@@ -609,7 +648,7 @@ class AuditScenarioTests(TestCase):
             validate_external_url("")
 
     # TS-AUD-GAP-001 — SSRF: bloqueia loopback e endereços de rede local/interna.
-    def test_TST_AUD_002_GAP_001_link_externo_nao_pode_apontar_para_localhost_ssrf(self) -> None:
+    def test_TST_AUD_007_GAP_001_link_externo_nao_pode_apontar_para_localhost_ssrf(self) -> None:
         application = self.create_project()
         self.pay_application_fee(application)
         bad_urls = [
@@ -629,7 +668,7 @@ class AuditScenarioTests(TestCase):
                 self.submit_link(application, url=bad_url)
         self.assertEqual(DatasetAuditSubmission.objects.count(), 0)
 
-    def test_TST_AUD_003_GAP_001b_url_publica_continua_aceita(self) -> None:
+    def test_TST_AUD_008_GAP_001b_url_publica_continua_aceita(self) -> None:
         """Garante que a proteção SSRF não rejeita URLs públicas legítimas."""
         application = self.create_project()
         self.pay_application_fee(application)

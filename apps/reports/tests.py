@@ -3,12 +3,14 @@ from decimal import Decimal
 from typing import Any
 
 from django.core.cache import cache
+from django.core.exceptions import PermissionDenied
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from applications.final_decision import FinalDecisionService
 from applications.models import ServiceApplication
 from applications.services import ApplicationSubmissionService
 from audits.services import DatasetAuditService
@@ -151,6 +153,7 @@ class ReportScenarioTests(TestCase):
             submission=submission,
             reviewer=self.teacher,
             outcome="approved",
+            note="Submissão aprovada para o relatório.",
         )
         rows = self.service.build_audit_report_data()
         row = next(r for r in rows if r["protocol"] == app.protocol)
@@ -159,6 +162,75 @@ class ReportScenarioTests(TestCase):
         self.assertEqual(row["teacher_decision"], "Aprovado")
         self.assertEqual(row["submissions"], 1)
         self.assertEqual(row["corrections"], 0)
+
+    # TST-REP-018
+    def test_TST_REP_018_relatorio_auditoria_inclui_parecer_e_divergencia(self):
+        app = self.create_project()
+        self.create_paid_instrument(app, PaymentInstrument.Method.PIX)
+        audit_service = DatasetAuditService()
+        app.lifecycle_status = (
+            ServiceApplication.LifecycleStatus.AWAITING_AUDIT_SELECTION
+        )
+        app.dataset_audit_required = True
+        app.save(
+            update_fields=["lifecycle_status", "dataset_audit_required", "updated_at"]
+        )
+        audit_service.select_for_audit(
+            applications=[app], selected_by=self.secretariat
+        )
+        app.refresh_from_db()
+        submission = audit_service.submit_dataset(
+            application=app,
+            submitted_by=self.candidate,
+            channel="external_link",
+            external_url="https://example.com/relatorio",
+            external_link_declaration=True,
+            desidentification_declared=True,
+        )
+        audit_service.review_submission(
+            submission=submission,
+            reviewer=self.teacher,
+            outcome="approved",
+            note="Auditoria aprovada no relatório.",
+        )
+        app.refresh_from_db()
+        FinalDecisionService().record_final_decision(
+            application=app,
+            decided_by=self.secretariat,
+            decision="not_approved",
+            note="Divergência fundamentada da auditoria.",
+            acknowledge_divergence=True,
+        )
+        rows = self.service.build_audit_report_data(term=self.term)
+        row = next(item for item in rows if item["protocol"] == app.protocol)
+        self.assertEqual(row["final_decision"], "Não aprovado")
+        self.assertTrue(row["divergence"])
+
+    # TST-REP-019
+    def test_TST_REP_019_exportacao_auditoria_restrita_e_registrada(self):
+        with self.assertRaises(PermissionDenied):
+            self.service.export_audit_csv(user=self.candidate)
+        self.assertFalse(FinancialExportAuditLog.objects.exists())
+
+        self.client.force_login(self.candidate)
+        denied = self.client.get(
+            reverse("reports:audit_csv"), {"term": "all", "confirm": "1"}
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        self.client.force_login(self.secretariat)
+        response = self.client.get(
+            reverse("reports:audit_csv"), {"term": "all", "confirm": "1"}
+        )
+        self.assertEqual(response.status_code, 200)
+        log = FinancialExportAuditLog.objects.get()
+        self.assertEqual(
+            log.report_type, FinancialExportAuditLog.ReportType.AUDIT
+        )
+        self.assertEqual(
+            log.export_format, FinancialExportAuditLog.ExportFormat.CSV
+        )
+        self.assertEqual(log.filters["term"], "all")
 
     # TST-REP-001
     def test_views_requerem_permissao_secretaria(self):
@@ -375,6 +447,7 @@ class ReportScenarioTests(TestCase):
             submission=first,
             reviewer=self.teacher,
             outcome="needs_correction",
+            note="Solicitada correção da primeira submissão.",
         )
         app.refresh_from_db()
         second = audit_service.submit_dataset(
@@ -389,6 +462,7 @@ class ReportScenarioTests(TestCase):
             submission=second,
             reviewer=self.teacher,
             outcome="approved",
+            note="Segunda submissão aprovada.",
         )
         rows = self.service.build_audit_report_data(term=self.term)
         self.assertEqual(len(rows), 2)

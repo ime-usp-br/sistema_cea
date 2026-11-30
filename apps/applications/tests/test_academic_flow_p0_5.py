@@ -108,6 +108,7 @@ class AcademicFlowTests(TestCase):
             submission=submission,
             reviewer=self.teacher,
             outcome="approved",
+            note="Auditoria aprovada no fluxo acadêmico.",
         )
         application.refresh_from_db()
         return application

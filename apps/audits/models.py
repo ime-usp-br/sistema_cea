@@ -133,6 +133,16 @@ class DatasetAuditReview(models.Model):
     )
     outcome = models.CharField(max_length=20, choices=Outcome.choices)
     note = models.TextField(null=True, blank=True)
+    revision_number = models.PositiveIntegerField(default=1)
+    is_current = models.BooleanField(default=True)
+    supersedes = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="superseded_by",
+    )
+    current_unique_lock = models.BigIntegerField(null=True, blank=True, unique=True)
     reviewed_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -140,8 +150,21 @@ class DatasetAuditReview(models.Model):
         db_table = "dataset_audit_reviews"
         constraints = [
             models.UniqueConstraint(
-                fields=["submission"],
-                name="uq_dataset_audit_reviews_submission",
+                fields=["submission", "revision_number"],
+                name="uq_dataset_audit_reviews_submission_revision",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        is_current=True,
+                        current_unique_lock=models.F("submission_id"),
+                    )
+                    | models.Q(
+                        is_current=False,
+                        current_unique_lock__isnull=True,
+                    )
+                ),
+                name="chk_audit_reviews_current_lock",
             ),
             models.CheckConstraint(
                 condition=models.Q(

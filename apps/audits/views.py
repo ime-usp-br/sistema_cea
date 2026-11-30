@@ -17,7 +17,7 @@ from users.mixins import RoleRequiredMixin
 from users.models import User
 
 from .forms import DatasetReviewForm, DatasetSubmissionForm
-from .models import DatasetAuditSubmission
+from .models import DatasetAuditReview, DatasetAuditSubmission
 from .services import DatasetAuditError, DatasetAuditService
 
 logger = logging.getLogger(__name__)
@@ -268,4 +268,86 @@ class SubmissionReviewView(RoleRequiredMixin, View):
                 {"submission": submission, "form": form},
                 status=400,
             )
+        return redirect("audits:teacher_queue")
+
+
+class CorrectiveReviewView(RoleRequiredMixin, View):
+    """Secretaria/Administração corrige a revisão vigente, preservando-a."""
+
+    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+    template_name = "audits/corrective_review_form.html"
+
+    def get_submission(self, submission_id: int) -> DatasetAuditSubmission:
+        return get_object_or_404(
+            DatasetAuditSubmission.objects.select_related(
+                "application", "submitted_by", "file_asset"
+            ).filter(application__soft_deleted_at__isnull=True),
+            pk=submission_id,
+        )
+
+    @staticmethod
+    def _current_review(
+        submission: DatasetAuditSubmission,
+    ) -> DatasetAuditReview | None:
+        return (
+            submission.reviews.filter(is_current=True)
+            .order_by("-revision_number", "-reviewed_at", "-pk")
+            .first()
+        )
+
+    def get(self, request, submission_id: int):
+        submission = self.get_submission(submission_id)
+        form = DatasetReviewForm()
+        return render(
+            request,
+            self.template_name,
+            {
+                "submission": submission,
+                "previous_review": self._current_review(submission),
+                "form": form,
+            },
+        )
+
+    def post(self, request, submission_id: int):
+        submission = self.get_submission(submission_id)
+        form = DatasetReviewForm(request.POST)
+        if not form.is_valid():
+            return render(
+                request,
+                self.template_name,
+                {
+                    "submission": submission,
+                    "previous_review": self._current_review(submission),
+                    "form": form,
+                },
+                status=400,
+            )
+        try:
+            _service.correct_review(
+                submission=submission,
+                reviewer=cast(User, request.user),
+                outcome=form.cleaned_data["outcome"],
+                note=form.cleaned_data.get("note") or None,
+            )
+        except Exception as exc:  # noqa: BLE001 - erro exibido como mensagem
+            form.add_error(
+                None,
+                str(exc)
+                if isinstance(exc, DatasetAuditError)
+                else user_facing_error(exc),
+            )
+            return render(
+                request,
+                self.template_name,
+                {
+                    "submission": submission,
+                    "previous_review": self._current_review(submission),
+                    "form": form,
+                },
+                status=400,
+            )
+        messages.success(
+            request,
+            "Revisão corrigida. A inscrição foi reaberta para nova análise.",
+        )
         return redirect("audits:teacher_queue")
