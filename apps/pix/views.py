@@ -6,7 +6,7 @@ from core.middleware import client_ip
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, RequestDataTooBig
 from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
@@ -20,12 +20,20 @@ from payments.services import FeeSelectionService
 from users.models import User
 
 from .models import PixPaymentInstrument
-from .services import PixPaymentDomainError, PixPaymentService
+from .services import (
+    PixPaymentDomainError,
+    PixPaymentService,
+    webhook_token_is_valid,
+)
 
 logger = logging.getLogger(__name__)
 
 _pix_service = PixPaymentService()
 _fee_selection = FeeSelectionService()
+
+# Limites de defesa do webhook: corpo e número de campos aceitos (DTC-010).
+_PIX_WEBHOOK_MAX_BODY_BYTES = 64 * 1024
+_PIX_WEBHOOK_MAX_FIELDS = 64
 
 
 @csrf_exempt
@@ -41,13 +49,40 @@ def pix_webhook(request: HttpRequest) -> HttpResponse:
             extra={"client_ip": client_ip(request)},
         )
         return JsonResponse({"error": "origem não autorizada"}, status=403)
+
     token = request.headers.get("X-Token")
+    if not webhook_token_is_valid(token):
+        # Recusa antes de ler o corpo e de criar qualquer PixWebhookEvent.
+        logger.warning("Webhook Pix recusado por token ausente ou inválido.")
+        return JsonResponse({"error": "token inválido"}, status=401)
+
+    max_bytes = int(
+        getattr(settings, "PIX_WEBHOOK_MAX_BODY_BYTES", _PIX_WEBHOOK_MAX_BODY_BYTES)
+    )
+    declared_length = request.META.get("CONTENT_LENGTH")
+    if declared_length:
+        try:
+            if int(declared_length) > max_bytes:
+                return JsonResponse({"error": "payload muito grande"}, status=413)
+        except (TypeError, ValueError):
+            return JsonResponse({"error": "payload inválido"}, status=400)
     try:
-        payload = json.loads(request.body.decode("utf-8"))
+        raw_body = request.body
+    except RequestDataTooBig:
+        return JsonResponse({"error": "payload muito grande"}, status=413)
+    if len(raw_body) > max_bytes:
+        return JsonResponse({"error": "payload muito grande"}, status=413)
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError):
         return JsonResponse({"error": "payload inválido"}, status=400)
     if not isinstance(payload, dict):
         return JsonResponse({"error": "payload deve ser um objeto JSON"}, status=400)
+    max_fields = int(
+        getattr(settings, "PIX_WEBHOOK_MAX_FIELDS", _PIX_WEBHOOK_MAX_FIELDS)
+    )
+    if len(payload) > max_fields:
+        return JsonResponse({"error": "payload com campos demais"}, status=413)
     event = _pix_service.process_webhook_payload(raw_payload=payload, token=token)
     if not event.token_valid:
         return JsonResponse({"error": "token inválido"}, status=401)

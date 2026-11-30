@@ -22,6 +22,7 @@ from django.urls import include, path
 
 from base.health import health_live, health_ready
 from base.views import index, logout_view, privacy_notice
+from users.senhaunica import safe_next_url
 from users.views import UserLoginView
 
 
@@ -31,10 +32,25 @@ def _admin_login_redirect(request):
     Não existe formulário de senha local para o ``/admin/login/``: o usuário é
     redirecionado para a Senha Única preservando o destino ``next``.
     """
-    nxt = request.GET.get("next", "")
-    if nxt.startswith("/"):
+    nxt = safe_next_url(request, request.GET.get("next", ""))
+    if nxt:
         request.session["post_login_redirect"] = nxt
     return redirect("users:senhaunica_login")
+
+
+class AppUrlPasswordResetView(auth_views.PasswordResetView):
+    """Injeta ``APP_URL`` no contexto do e-mail de redefinição (DTC-010).
+
+    O link absoluto deve vir da URL canônica, nunca do Host header da
+    requisição (anti Host Header Poisoning).
+    """
+
+    def form_valid(self, form):
+        self.extra_email_context = {
+            **(self.extra_email_context or {}),
+            "app_url": settings.APP_URL,
+        }
+        return super().form_valid(form)
 
 
 urlpatterns = [
@@ -50,7 +66,7 @@ urlpatterns = [
     path('auth/login/', UserLoginView.as_view(), name='login'),
     path(
         'auth/password_reset/',
-        auth_views.PasswordResetView.as_view(
+        AppUrlPasswordResetView.as_view(
             template_name='registration/password_reset_form.html',
             email_template_name='registration/password_reset_email.html',
             subject_template_name='registration/password_reset_subject.txt',

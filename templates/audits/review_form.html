@@ -28,10 +28,10 @@
             <a href="{% url 'audits:download_file' submission.pk %}" class="btn btn-secondary btn-sm" title="Baixar arquivo enviado">
                 Baixar arquivo
             </a>
-        {% elif submission.submission_channel == 'external_link' and submission.external_url %}
+        {% elif submission.submission_channel == 'external_link' and submission.safe_external_url %}
             <p>Link externo:
-                <a href="{{ submission.external_url }}" target="_blank" rel="noopener noreferrer">
-                    {{ submission.external_url }}
+                <a href="{{ submission.safe_external_url }}" target="_blank" rel="noopener noreferrer">
+                    {{ submission.safe_external_url }}
                 </a>
             </p>
         {% endif %}

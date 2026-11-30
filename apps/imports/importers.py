@@ -9,6 +9,7 @@ from decimal import Decimal
 from functools import partial
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
@@ -110,6 +111,24 @@ def _decimal(value: Any) -> Decimal:
     if value in (None, ""):
         return Decimal("0.00")
     return Decimal(str(value))
+
+
+def _safe_imported_link(value: Any) -> str | None:
+    """Mantém apenas links http/https importados do legado (DTC-010).
+
+    Links legados podem trazer esquemas perigosos (``javascript:``,
+    ``data:``); eles não são persistidos nem renderizados.
+    """
+    if not value:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        scheme = urlparse(text).scheme.lower()
+    except ValueError:
+        return None
+    return text if scheme in {"http", "https"} else None
 
 
 def _chronological(items: Any) -> list[dict[str, Any]]:
@@ -738,7 +757,7 @@ class LegacyImporter:
                     "scheduled_date": scheduled_date,
                     "scheduled_time": scheduled_time,
                     "meeting_mode": item.get("meeting_mode", "online"),
-                    "virtual_link": item.get("virtual_link"),
+                    "virtual_link": _safe_imported_link(item.get("virtual_link")),
                     "place": item.get("place"),
                     "decision": item.get("decision"),
                     "decision_note": item.get("decision_note"),
@@ -770,7 +789,7 @@ class LegacyImporter:
                     "scheduled_date": scheduled_date,
                     "scheduled_time": scheduled_time,
                     "meeting_mode": item.get("meeting_mode", "online"),
-                    "virtual_link": item.get("virtual_link"),
+                    "virtual_link": _safe_imported_link(item.get("virtual_link")),
                     "place": item.get("place"),
                     "decision": item.get("decision"),
                     "decision_note": item.get("decision_note"),

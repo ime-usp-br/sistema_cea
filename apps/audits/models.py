@@ -1,5 +1,9 @@
+from urllib.parse import urlparse
+
 from django.conf import settings
 from django.db import models
+
+_ALLOWED_EXTERNAL_LINK_SCHEMES = frozenset({"http", "https"})
 
 
 class DatasetAuditSubmission(models.Model):
@@ -109,6 +113,22 @@ class DatasetAuditSubmission(models.Model):
 
     def __str__(self) -> str:
         return f"Submissão #{self.pk} ({self.submission_channel})"
+
+    @property
+    def safe_external_url(self) -> str:
+        """URL externa apenas com esquema http/https (DTC-010).
+
+        Links importados do legado podem conter esquemas perigosos
+        (``javascript:``, ``data:``); a ficha só renderiza http/https.
+        """
+        url = (self.external_url or "").strip()
+        if not url:
+            return ""
+        try:
+            scheme = urlparse(url).scheme.lower()
+        except ValueError:
+            return ""
+        return url if scheme in _ALLOWED_EXTERNAL_LINK_SCHEMES else ""
 
 
 class DatasetAuditReview(models.Model):

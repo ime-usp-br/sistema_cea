@@ -22,6 +22,13 @@ die() {
     exit 1
 }
 
+# Segredos do .env local não podem ser legíveis por outros usuários do host
+# (DTC-010). O deploy usa variáveis do Portainer e não cria este arquivo.
+if [ -f /app/.env ]; then
+    chmod 600 /app/.env 2>/dev/null \
+        || log "AVISO: não foi possível ajustar permissões de /app/.env."
+fi
+
 if [ "$#" -gt 0 ]; then
     log "Executando comando explícito: $*"
     exec "$@"

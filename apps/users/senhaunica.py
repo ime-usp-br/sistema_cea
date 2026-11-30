@@ -16,9 +16,33 @@ from django.contrib.auth import authenticate, login
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from senhaunica_socialite.client import SenhaUnicaClient
 
 logger = logging.getLogger(__name__)
+
+
+def safe_next_url(request: HttpRequest, candidate: str | None) -> str:
+    """Devolve ``candidate`` apenas quando é um destino local seguro (DTC-010).
+
+    Rejeita URLs absolutas para outro host, esquema-relativas (``//host``) e
+    variações com barra invertida que o navegador normaliza para ``//host``.
+    Retorna string vazia quando o destino não é confiável.
+    """
+    if not candidate:
+        return ""
+    candidate = str(candidate).strip()
+    if not candidate:
+        return ""
+    if candidate.replace("\\", "/").startswith("//"):
+        return ""
+    if url_has_allowed_host_and_scheme(
+        candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return candidate
+    return ""
 
 
 def get_senhaunica_client(request: HttpRequest) -> SenhaUnicaClient | None:
@@ -44,8 +68,8 @@ def get_senhaunica_client(request: HttpRequest) -> SenhaUnicaClient | None:
 
 def senhaunica_login(request: HttpRequest) -> HttpResponse:
     """Inicia o handshake OAuth1 e redireciona para a autorização externa."""
-    nxt = request.GET.get("next", "")
-    if nxt.startswith("/"):
+    nxt = safe_next_url(request, request.GET.get("next", ""))
+    if nxt:
         request.session["post_login_redirect"] = nxt
     client = get_senhaunica_client(request)
     if client is None:
@@ -86,7 +110,9 @@ def senhaunica_callback(request: HttpRequest) -> HttpResponse:
     if user is None:
         return HttpResponse("Falha na autenticação pela Senha Única.", status=403)
     login(request, user)
-    target = request.session.pop(
-        "post_login_redirect", ""
-    ) or settings.SENHAUNICA_LOGIN_REDIRECT_URL or "/"
+    target = (
+        safe_next_url(request, request.session.pop("post_login_redirect", ""))
+        or safe_next_url(request, settings.SENHAUNICA_LOGIN_REDIRECT_URL)
+        or "/"
+    )
     return redirect(target)

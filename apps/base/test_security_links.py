@@ -35,3 +35,28 @@ class SecurityLinkTests(TestCase):
         )
         self.assertFalse(form.is_valid())
         self.assertIn("external_url", form.errors)
+
+    def test_CTN_025_link_importado_so_renderiza_http_https(self) -> None:
+        from audits.models import DatasetAuditSubmission
+
+        submission = DatasetAuditSubmission(external_url="javascript:alert(1)")
+        self.assertEqual(submission.safe_external_url, "")
+        submission.external_url = "data:text/html,<script>alert(1)</script>"
+        self.assertEqual(submission.safe_external_url, "")
+        submission.external_url = "//host-externo.example/dados"
+        self.assertEqual(submission.safe_external_url, "")
+        submission.external_url = "https://example.com/dados"
+        self.assertEqual(submission.safe_external_url, "https://example.com/dados")
+        submission.external_url = "http://example.com/dados"
+        self.assertEqual(submission.safe_external_url, "http://example.com/dados")
+
+    def test_CTN_025_ficha_nao_renderiza_external_url_cru(self) -> None:
+        base = Path(settings.BASE_DIR) / "templates"
+        for relative in (
+            "applications/application_detail.html",
+            "audits/review_form.html",
+        ):
+            content = (base / relative).read_text(encoding="utf-8")
+            with self.subTest(template=relative):
+                self.assertIn("submission.safe_external_url", content)
+                self.assertNotIn('href="{{ submission.external_url }}"', content)

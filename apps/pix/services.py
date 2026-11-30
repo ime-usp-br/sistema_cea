@@ -35,6 +35,20 @@ class PixPaymentDomainError(ValueError):
     """Erro de domínio do módulo Pix."""
 
 
+def webhook_token_is_valid(token: str | None) -> bool:
+    """Compara o ``X-Token`` com o segredo configurado em tempo constante.
+
+    A validação fica isolada para que o endpoint possa recusar a entrega
+    antes de ler ou persistir o payload (DTC-010).
+    """
+    expected = getattr(settings, "PIX_WEBHOOK_TOKEN", "") or ""
+    if not token or not expected:
+        return False
+    return secrets.compare_digest(
+        str(token).encode("utf-8"), str(expected).encode("utf-8")
+    )
+
+
 def parse_ptbr_amount(raw: str | None) -> Decimal | None:
     """Converte um valor em pt-BR (ex: '80,00') para Decimal."""
     if raw is None:
@@ -218,10 +232,7 @@ class PixPaymentService:
         token: str | None,
     ) -> PixWebhookEvent:
         """Processa o payload de webhook do Pix (idempotente)."""
-        expected = settings.PIX_WEBHOOK_TOKEN
-        token_valid = bool(token) and bool(expected) and secrets.compare_digest(
-            str(token).encode("utf-8"), str(expected).encode("utf-8")
-        )
+        token_valid = webhook_token_is_valid(token)
         pix_reference = str(raw_payload.get("idfpix", ""))
         event = PixWebhookEvent.objects.create(
             pix_reference=pix_reference,

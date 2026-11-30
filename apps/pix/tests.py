@@ -535,8 +535,10 @@ class PixWebhookViewTests(TestCase):
             HTTP_X_TOKEN="errado",
         )
         self.assertEqual(response.status_code, 401)
-        event = PixWebhookEvent.objects.get(pix_reference=pix.pix_reference)
-        self.assertFalse(event.token_valid)
+        # DTC-010: token inválido é recusado antes de persistir o payload.
+        self.assertFalse(
+            PixWebhookEvent.objects.filter(pix_reference=pix.pix_reference).exists()
+        )
 
     @override_settings(PIX_WEBHOOK_ALLOWED_IPS=frozenset({"203.0.113.10"}))
     # TST-PIX-016
