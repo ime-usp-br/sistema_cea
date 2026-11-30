@@ -73,19 +73,33 @@ jobs:
       - name: Instalar cliente MariaDB (backup/restore)
         run: sudo apt-get update && sudo apt-get install -y mariadb-client
 
-      - name: Preparar banco de testes (Django cria test_uspdb)
-        # O serviço MariaDB concede ao usuário apenas ALL ON uspdb.*; o runner
-        # de testes do Django precisa de CREATE/DROP para test_uspdb.
-        run: |
-          mysql --protocol=tcp -h 127.0.0.1 -P 3306 -uroot -pusproot \
-            -e "GRANT ALL PRIVILEGES ON *.* TO 'uspuser'@'%'; FLUSH PRIVILEGES;"
-
       - name: Instalar dependências
         env:
           VIRTUAL_ENV: ${{ github.workspace }}/.venv
         run: |
           poetry config virtualenvs.create false
           poetry install --no-interaction --no-ansi --no-root
+
+      - name: Preparar banco de testes (Django cria test_uspdb)
+        # O serviço MariaDB concede ao usuário apenas ALL ON uspdb.*; o runner
+        # de testes do Django precisa de CREATE/DROP para test_uspdb. Usa o
+        # pymysql (mesmo driver do app) porque o cliente CLI do Ubuntu exige
+        # TLS, que o MariaDB 10.5.21 do serviço não oferece.
+        run: |
+          python - <<'PY'
+          import pymysql
+
+          conn = pymysql.connect(
+              host="127.0.0.1",
+              port=3306,
+              user="root",
+              password="usproot",
+              autocommit=True,
+          )
+          with conn.cursor() as cursor:
+              cursor.execute("GRANT ALL PRIVILEGES ON *.* TO 'uspuser'@'%'")
+          conn.close()
+          PY
 
       - name: Lint (Ruff S/DJ)
         run: ruff check .
