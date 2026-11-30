@@ -302,6 +302,7 @@ class LegacyImportScenarioTests(TestCase):
         review_event = approved_app.events.get(
             event_code="legacy.audit_review"
         )
+        assert review_event.metadata is not None
         self.assertEqual(
             review_event.metadata["decision"], "approved_as_project"
         )
@@ -311,6 +312,7 @@ class LegacyImportScenarioTests(TestCase):
         decision_event = approved_app.events.get(
             event_code="legacy.final_decision"
         )
+        assert decision_event.metadata is not None
         self.assertEqual(
             decision_event.metadata["final_decision"], "approved_as_project"
         )

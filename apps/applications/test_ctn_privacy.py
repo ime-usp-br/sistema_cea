@@ -603,11 +603,14 @@ class PseudonymizationTests(TestCase):
         )
         self.assertEqual(retention["pseudonymized"], 1)
         self.assertGreaterEqual(retention["preserved_accounting"], 3)
-        log = RetentionExecutionLog.objects.latest("executed_at")
-        self.assertEqual(log.category, RetentionExecutionLog.Category.PII)
-        self.assertEqual(log.pseudonymized_applications, 1)
-        self.assertGreaterEqual(log.preserved_accounting_records, 3)
-        self.assertEqual(log.details["pii_retention_days"], 1)
+        retention_log = RetentionExecutionLog.objects.latest("executed_at")
+        self.assertEqual(
+            retention_log.category, RetentionExecutionLog.Category.PII
+        )
+        self.assertEqual(retention_log.pseudonymized_applications, 1)
+        self.assertGreaterEqual(retention_log.preserved_accounting_records, 3)
+        assert retention_log.details is not None
+        self.assertEqual(retention_log.details["pii_retention_days"], 1)
 
     # TST-PRV-010
     def test_TST_PRV_010_ausencia_de_pii_em_todos_os_modelos_inventariados(
@@ -1194,6 +1197,7 @@ class PseudonymizationTests(TestCase):
             application=application,
             event_code="privacy.retained_data_accessed",
         )
+        assert event.metadata is not None
         self.assertEqual(event.actor, self.admin)
         self.assertEqual(event.metadata["protocol"], application.protocol)
         self.assertEqual(event.metadata["actor_id"], self.admin.pk)

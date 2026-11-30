@@ -178,6 +178,7 @@ class AuditCorrectiveReviewTests(TestCase):
         )
 
         event = application.events.get(event_code="audit.review_corrected")
+        assert event.metadata is not None
         self.assertEqual(event.metadata["previous_review_id"], previous.pk)
         self.assertEqual(event.metadata["new_review_id"], corrected.pk)
         self.assertEqual(event.metadata["revision_number"], corrected.revision_number)

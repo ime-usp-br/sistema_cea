@@ -245,6 +245,7 @@ class SettlementNormativeTests(TestCase):
         self.assertEqual(
             slip.bank_status, BankSlipPaymentInstrument.BankStatus.PAID
         )
+        assert slip.paid_amount is not None
         self.assertEqual(Decimal(slip.paid_amount), slip_fee.amount)
 
 

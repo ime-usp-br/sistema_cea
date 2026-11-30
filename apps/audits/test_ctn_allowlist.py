@@ -258,7 +258,7 @@ class DatasetAllowlistTests(TestCase):
         )
         self.assertFalse(form.is_valid())
         self.assertIn("external_url", form.errors)
-        self.assertIn("allowlist", form.errors["external_url"][0].lower())
+        self.assertIn("allowlist", str(form.errors["external_url"][0]).lower())
 
     # TST-AUD-ALLOW-009
     @override_settings(

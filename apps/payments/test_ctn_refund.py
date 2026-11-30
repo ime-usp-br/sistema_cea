@@ -382,7 +382,7 @@ class RefundConcurrencyTests(TransactionTestCase):
             status__in=RefundRequest.ACTIVE_STATES,
         )
         self.assertEqual(active.count(), 1)
-        self.assertEqual(active.first().active_refund_lock, self.application.pk)
+        self.assertEqual(active.get().active_refund_lock, self.application.pk)
 
     def test_TST_REF_CONC_002_duas_execucoes_intercaladas_sem_reler_estado(
         self,

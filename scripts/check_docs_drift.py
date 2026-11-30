@@ -292,8 +292,8 @@ def _state_machine_values(root: Path) -> dict[str, set[str]]:
                 if isinstance(child, ast.ClassDef):
                     nested[f"{parent.name}.{child.name}"] = _choice_values(child)
     machines: dict[str, set[str]] = {}
-    for field, (parent, child) in STATE_MACHINE_CLASSES.items():
-        values = nested.get(f"{parent}.{child}")
+    for field, (parent_class, child_class) in STATE_MACHINE_CLASSES.items():
+        values = nested.get(f"{parent_class}.{child_class}")
         if values:
             machines[field] = values
     return machines
