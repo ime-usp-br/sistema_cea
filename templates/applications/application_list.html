@@ -57,18 +57,19 @@
 {% include "base/_pagination.html" with page_obj=page_obj %}
 
 {% if rows %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Fichas de inscrição">
         <table class="table">
+            <caption class="visually-hidden">Fichas de inscrição</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Data da<br>inscrição</th>
-                    <th>Modalidade</th>
-                    <th>Nome do pesquisador</th>
-                    <th>E-mail</th>
-                    <th>Status</th>
-                    <th>Boleto</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Data da<br>inscrição</th>
+                    <th scope="col">Modalidade</th>
+                    <th scope="col">Nome do pesquisador</th>
+                    <th scope="col">E-mail</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Boleto</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

@@ -18,16 +18,17 @@
 </div>
 
 {% if queued %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Inscrições aguardando Parecer Final">
         <table class="table">
+            <caption class="visually-hidden">Inscrições aguardando Parecer Final</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Candidato(a)</th>
-                    <th>Semestre</th>
-                    <th>Estado</th>
-                    <th>Auditoria</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Candidato(a)</th>
+                    <th scope="col">Semestre</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Auditoria</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

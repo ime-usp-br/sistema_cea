@@ -55,14 +55,15 @@
 {% if can_manage %}
 <h2>Aguardando agendamento</h2>
 {% if awaiting %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Triagens aguardando agendamento">
         <table class="table">
+            <caption class="visually-hidden">Triagens aguardando agendamento</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Nome do pesquisador</th>
-                    <th>Modalidade</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Nome do pesquisador</th>
+                    <th scope="col">Modalidade</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>
@@ -87,20 +88,21 @@
 {% include "base/_pagination.html" with page_obj=page_obj %}
 
 {% if rows %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Triagens">
         <table class="table">
+            <caption class="visually-hidden">Triagens</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Nome do pesquisador</th>
-                    <th>Modalidade</th>
-                    <th>Data</th>
-                    <th>Local ou Link</th>
-                    <th>Resultado</th>
-                    {% if can_manage %}<th>Taxa Projeto</th>{% endif %}
-                    <th>Observações</th>
-                    <th>Feedback do Professor</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Nome do pesquisador</th>
+                    <th scope="col">Modalidade</th>
+                    <th scope="col">Data</th>
+                    <th scope="col">Local ou Link</th>
+                    <th scope="col">Resultado</th>
+                    {% if can_manage %}<th scope="col">Taxa Projeto</th>{% endif %}
+                    <th scope="col">Observações</th>
+                    <th scope="col">Feedback do Professor</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

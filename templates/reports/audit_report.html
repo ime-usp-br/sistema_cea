@@ -53,23 +53,24 @@
 {% include "base/_pagination.html" with page_obj=page_obj %}
 
 {% if rows %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Relatório de auditoria">
         <table class="table">
+            <caption class="visually-hidden">Relatório de auditoria</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Projeto</th>
-                    <th>Candidato</th>
-                    <th>Submissão</th>
-                    <th>Canal</th>
-                    <th>Estado da análise</th>
-                    <th>Estado da submissão</th>
-                    <th>Decisão docente</th>
-                    <th>Decisão administrativa</th>
-                    <th>Parecer final</th>
-                    <th>Divergência</th>
-                    <th>Submissões</th>
-                    <th>Correções</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Projeto</th>
+                    <th scope="col">Candidato</th>
+                    <th scope="col">Submissão</th>
+                    <th scope="col">Canal</th>
+                    <th scope="col">Estado da análise</th>
+                    <th scope="col">Estado da submissão</th>
+                    <th scope="col">Decisão docente</th>
+                    <th scope="col">Decisão administrativa</th>
+                    <th scope="col">Parecer final</th>
+                    <th scope="col">Divergência</th>
+                    <th scope="col">Submissões</th>
+                    <th scope="col">Correções</th>
                 </tr>
             </thead>
             <tbody>

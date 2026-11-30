@@ -43,18 +43,19 @@
             Enviar e-mail de cobrança para os selecionados
         </button>
     </div>
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Boletos vencidos">
         <table class="table">
+            <caption class="visually-hidden">Boletos vencidos</caption>
             <thead>
                 <tr>
-                    <th><input type="checkbox" id="selectAll" title="Selecionar todos" aria-label="Selecionar todos os boletos vencidos"></th>
-                    <th>Protocolo</th>
-                    <th>Nome</th>
-                    <th>E-mail</th>
-                    <th>Taxa(s) Vencida(s)</th>
-                    <th>Valor Devido</th>
-                    <th>Histórico de Cobrança</th>
-                    <th>Ações</th>
+                    <th scope="col"><input type="checkbox" id="selectAll" title="Selecionar todos" aria-label="Selecionar todos os boletos vencidos"></th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Nome</th>
+                    <th scope="col">E-mail</th>
+                    <th scope="col">Taxa(s) Vencida(s)</th>
+                    <th scope="col">Valor Devido</th>
+                    <th scope="col">Histórico de Cobrança</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

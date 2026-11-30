@@ -56,16 +56,17 @@
 {% include "base/_pagination.html" with page_obj=page_obj %}
 
 {% if applications %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Fichas de inscrição excluídas">
         <table class="table">
+            <caption class="visually-hidden">Fichas de inscrição excluídas</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Modalidade</th>
-                    <th>Nome do pesquisador</th>
-                    <th>E-mail</th>
-                    <th>Excluída em</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Modalidade</th>
+                    <th scope="col">Nome do pesquisador</th>
+                    <th scope="col">E-mail</th>
+                    <th scope="col">Excluída em</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

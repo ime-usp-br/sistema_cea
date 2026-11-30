@@ -17,16 +17,17 @@
 </div>
 
 {% if submissions %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Submissões pendentes de análise">
         <table class="table">
+            <caption class="visually-hidden">Submissões pendentes de análise</caption>
             <thead>
                 <tr>
-                    <th>Submissão</th>
-                    <th>Inscrição</th>
-                    <th>Canal</th>
-                    <th>Enviado por</th>
-                    <th>Data</th>
-                    <th>Ações</th>
+                    <th scope="col">Submissão</th>
+                    <th scope="col">Inscrição</th>
+                    <th scope="col">Canal</th>
+                    <th scope="col">Enviado por</th>
+                    <th scope="col">Data</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

@@ -21,15 +21,16 @@
 {% if eligible %}
     <form method="post" action="{% url 'audits:selection_action' %}">
         {% csrf_token %}
-        <div class="table-responsive">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Inscrições elegíveis para seleção">
             <table class="table">
+                <caption class="visually-hidden">Inscrições elegíveis para seleção</caption>
                 <thead>
                     <tr>
-                        <th><span class="visually-hidden">Selecionar</span></th>
-                        <th>Protocolo</th>
-                        <th>Candidato(a)</th>
-                        <th>Semestre</th>
-                        <th>Criada em</th>
+                        <th scope="col"><span class="visually-hidden">Selecionar</span></th>
+                        <th scope="col">Protocolo</th>
+                        <th scope="col">Candidato(a)</th>
+                        <th scope="col">Semestre</th>
+                        <th scope="col">Criada em</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -65,14 +66,15 @@
 
 {% if already_selected %}
     <h2 class="section-title">Convocações recentes</h2>
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Convocações recentes">
         <table class="table">
+            <caption class="visually-hidden">Convocações recentes</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Leva</th>
-                    <th>Estado da auditoria</th>
-                    <th>Convocada em</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Leva</th>
+                    <th scope="col">Estado da auditoria</th>
+                    <th scope="col">Convocada em</th>
                 </tr>
             </thead>
             <tbody>

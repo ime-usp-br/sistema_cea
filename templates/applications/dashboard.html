@@ -83,16 +83,17 @@
 
 {% if is_candidate %}
 {% if applications %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Minhas inscrições">
         <table class="table">
+            <caption class="visually-hidden">Minhas inscrições</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Modalidade</th>
-                    <th>Status</th>
-                    <th>Período</th>
-                    <th>Data</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Modalidade</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Período</th>
+                    <th scope="col">Data</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

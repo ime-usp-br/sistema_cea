@@ -21,16 +21,17 @@
 {% endif %}
 
 {% if refunds %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Solicitações de reembolso">
         <table class="table">
+            <caption class="visually-hidden">Solicitações de reembolso</caption>
             <thead>
                 <tr>
-                    <th>#</th>
-                    <th>Inscrição</th>
-                    <th>Valor</th>
-                    <th>Status</th>
-                    <th>Solicitado por</th>
-                    <th>Ações</th>
+                    <th scope="col">#</th>
+                    <th scope="col">Inscrição</th>
+                    <th scope="col">Valor</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Solicitado por</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

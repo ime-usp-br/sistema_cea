@@ -17,17 +17,18 @@
 </div>
 
 {% if claims %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Solicitações de resgate">
         <table class="table">
+            <caption class="visually-hidden">Solicitações de resgate</caption>
             <thead>
                 <tr>
-                    <th>ID</th>
-                    <th>Protocolo</th>
-                    <th>Candidato</th>
-                    <th>E-mail</th>
-                    <th>Status</th>
-                    <th>Criada em</th>
-                    <th>Ações</th>
+                    <th scope="col">ID</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Candidato</th>
+                    <th scope="col">E-mail</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Criada em</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

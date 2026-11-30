@@ -22,17 +22,18 @@
 </div>
 
 {% if terms %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Semestres cadastrados">
         <table class="table">
+            <caption class="visually-hidden">Semestres cadastrados</caption>
             <thead>
                 <tr>
-                    <th>Ano</th>
-                    <th>Período</th>
-                    <th>Data inicial</th>
-                    <th>Data final</th>
-                    <th>Início das inscrições</th>
-                    <th>Fim das inscrições</th>
-                    <th>Ações</th>
+                    <th scope="col">Ano</th>
+                    <th scope="col">Período</th>
+                    <th scope="col">Data inicial</th>
+                    <th scope="col">Data final</th>
+                    <th scope="col">Início das inscrições</th>
+                    <th scope="col">Fim das inscrições</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

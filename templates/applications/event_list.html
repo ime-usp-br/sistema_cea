@@ -55,15 +55,16 @@
 {% include "base/_pagination.html" with page_obj=page_obj %}
 
 {% if events %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Histórico de eventos">
         <table class="table">
+            <caption class="visually-hidden">Histórico de eventos</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Nome do pesquisador</th>
-                    <th>E-mail</th>
-                    <th>Descrição</th>
-                    <th>Data</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Nome do pesquisador</th>
+                    <th scope="col">E-mail</th>
+                    <th scope="col">Descrição</th>
+                    <th scope="col">Data</th>
                 </tr>
             </thead>
             <tbody>
