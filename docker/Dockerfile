@@ -21,14 +21,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN python -m venv /opt/venv \
-    && pip install --no-cache-dir "poetry==${POETRY_VERSION}"
+    && python -m venv /opt/poetry-venv \
+    && /opt/poetry-venv/bin/pip install --no-cache-dir "poetry==${POETRY_VERSION}"
 
 WORKDIR /app
 
 COPY pyproject.toml poetry.lock ./
 
-# Somente dependências de runtime na imagem de produção.
-RUN poetry install --no-interaction --no-ansi --no-root --only main
+# Somente dependências de runtime na imagem de produção. O Poetry fica no
+# venv próprio (/opt/poetry-venv), que não é copiado para o runtime, para não
+# embarcar poetry/dulwich/msgpack/urllib3 de ferramenta na imagem final. O pip
+# do venv também é removido: além de não ser usado em runtime, ele embarca
+# dependências vendorizadas (msgpack/urllib3/setuptools) vistas pelo scan.
+RUN /opt/poetry-venv/bin/poetry install --no-interaction --no-ansi --no-root --only main \
+    && rm -rf /opt/venv/lib/python3.14/site-packages/pip \
+              /opt/venv/lib/python3.14/site-packages/pip-*.dist-info
 
 # ---------------------------------------------------------------------------
 # Runtime: dependências de SO de runtime, código e usuário não-root.
@@ -47,7 +54,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Bibliotecas de runtime do WeasyPrint (PDF), cliente do MariaDB 10.5
 # (mysqldump/mysql para backup e restore) e curl (healthcheck). Sem
 # compiladores nem headers -dev.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     tzdata \
@@ -64,6 +73,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-urw-base35 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
+
+# Remove o pip do interpretador base: não é usado em runtime e embarca
+# dependências vendorizadas sinalizadas pelo scan de imagem.
+RUN rm -rf /usr/local/lib/python3.14/site-packages/pip \
+           /usr/local/lib/python3.14/site-packages/pip-*.dist-info
 
 RUN groupadd -g 1000 appgroup \
     && useradd -u 1000 -g appgroup -m -s /sbin/nologin appuser
