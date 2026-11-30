@@ -230,6 +230,7 @@ class ReportScenarioTests(TestCase):
         self.assertEqual(
             log.export_format, FinancialExportAuditLog.ExportFormat.CSV
         )
+        assert log.filters is not None
         self.assertEqual(log.filters["term"], "all")
 
     # TST-REP-001

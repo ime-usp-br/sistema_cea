@@ -223,6 +223,7 @@ class FinalDecisionSegregationTests(TestCase):
         event = decided.events.get(
             event_code="application.final_decision_segregation_exception"
         )
+        assert event.metadata is not None
         self.assertEqual(event.actor_id, self.secretariat.pk)
         self.assertEqual(event.metadata["reviewer_id"], self.secretariat.pk)
         self.assertEqual(

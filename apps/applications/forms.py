@@ -611,7 +611,7 @@ class FinalDecisionForm(forms.Form):
         approver_field.queryset = candidates
 
     def clean(self):
-        cleaned_data = super().clean()
+        cleaned_data = super().clean() or {}
         decision = cleaned_data.get("decision")
         if decision and self.application is not None:
             from .final_decision import is_divergent
