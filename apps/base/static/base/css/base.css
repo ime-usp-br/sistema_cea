@@ -560,6 +560,38 @@ h3 {
     background-color: var(--gray-100);
 }
 
+.btn-outline-primary {
+    background-color: transparent;
+    color: var(--brand-strong);
+    border-color: var(--brand-strong);
+}
+
+.btn-outline-primary:hover {
+    background-color: var(--brand-strong);
+    color: #fff;
+}
+
+.btn-outline-danger {
+    background-color: transparent;
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.btn-outline-danger:hover {
+    background-color: var(--danger-bg);
+    color: var(--danger);
+}
+
+.btn-outline-secondary {
+    background-color: transparent;
+    color: var(--text-color);
+    border-color: var(--border-color);
+}
+
+.btn-outline-secondary:hover {
+    background-color: var(--gray-100);
+}
+
 .btn-outline-warning {
     background-color: transparent;
     color: var(--warning);
@@ -1275,6 +1307,40 @@ legend.catalog-group-title,
     gap: 0.75rem;
     flex-wrap: wrap;
     margin-top: 0.5rem;
+}
+
+.form-actions form.d-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.form-actions form.d-inline input[type="text"],
+.form-actions form.d-inline input[type="search"],
+.form-actions form.d-inline input[type="email"],
+.form-actions form.d-inline input[type="number"],
+.form-actions form.d-inline select {
+    height: 2.575rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    font-family: inherit;
+    font-size: 0.95rem;
+    min-width: 300px;
+}
+
+.form-actions form.d-inline input:focus,
+.form-actions form.d-inline select:focus {
+    outline: none;
+    border-color: var(--usp-blue-pri);
+    box-shadow: 0 0 0 3px rgba(16, 148, 171, 0.15);
+}
+
+.form-actions form.d-inline .btn {
+    min-height: 2.575rem;
 }
 
 /* Toolbar de listagem (ex.: seletor de semestre) */
