@@ -300,10 +300,11 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PIX-016 | `apps/pix/tests.py` | `test_webhook_recusa_ip_fora_da_allowlist` |
 | TST-PIX-017 | `apps/pix/tests.py` | `test_webhook_aceita_ip_da_allowlist` |
 | TST-PIX-018 | `apps/pix/tests.py` | `test_TST_PIX_018_segundo_pix_quitado_vai_para_revisao` |
-| TST-PRV-001 | `apps/applications/test_ctn_read_log.py` | `test_TST_PRV_001_alerta_de_enumeracao_sem_dados_pessoais` |
+| TST-PRV-001 | `apps/base/test_TST_OPS_config.py` | `test_TST_PRV_001_eliminacao_pii_tmp_com_prova_no_registro` |
 | TST-PRV-002 | `apps/applications/test_ctn_read_log.py` | `test_TST_PRV_002_listagem_restrita_e_registra_consulta` |
 | TST-PRV-003 | `apps/applications/test_ctn_read_log.py` | `test_TST_PRV_003_retencao_e_anonimizacao_do_log` |
 | TST-PRV-004 | `apps/applications/test_ctn_read_log.py` | `test_TST_PRV_004_retencao_respeita_limites_90_365` |
+| TST-PRV-005 | `apps/applications/test_ctn_read_log.py` | `test_TST_PRV_005_alerta_de_enumeracao_sem_dados_pessoais` |
 | TST-PRV-010 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_010_ausencia_de_pii_em_todos_os_modelos_inventariados` |
 | TST-PRV-011 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_011_comando_exige_actor_administrador` |
 | TST-PRV-012 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_012_reexecucao_idempotente_e_limpeza_de_storage` |

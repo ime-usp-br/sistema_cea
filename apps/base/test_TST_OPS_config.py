@@ -3,6 +3,10 @@
 O teste lê os arquivos de infraestrutura do repositório sem depender de Docker:
 valida pinning de imagens, jobs de scan/SBOM no CI, hardening de runtime,
 ``STORAGES`` e o ``MEDIA_ROOT`` gravável da stack E2E.
+
+Também cobre a eliminação de PII real do diretório ``tmp/`` (DOS-013 / DTC-002):
+verifica a ausência dos artefatos eliminados e a presença das provas de
+SHA-256/contagem no registro ``docs/privacidade/REGISTRO_ELIMINACAO.md``.
 """
 
 from __future__ import annotations
@@ -197,3 +201,88 @@ class OpsConfigTests(SimpleTestCase):
         )
         self.assertIn("path: sbom.cdx.json", sbom_job)
         self.assertIn("retention-days:", sbom_job)
+
+
+REGISTRY_PATH = Path("docs/privacidade/REGISTRO_ELIMINACAO.md")
+
+REMOVED_PII_PATHS = (
+    "tmp/legacy_converted.json",
+    "tmp/cea_20260925_1000.sql",
+    "tmp/ficha-real-teste.pdf",
+    "tmp/legacy_failed.json",
+    "tmp/import_output.txt",
+    "tmp/full_import_output.txt",
+    "tmp/import_test_migrate.txt",
+    "tmp/import_test_output.txt",
+    "tmp/resend_pdf_attachments.py",
+    "tmp/send_all_emails_test.py",
+    "tmp/email_alinhamentos_cea.md",
+    "tmp/939310966.pdf",
+    "tmp/939310966 (1).pdf",
+    "tmp/ficha-gerada.pdf",
+    "tmp/resumo-gerado.pdf",
+)
+
+LOCAL_COPY_PATHS = (
+    "/home/ayrtondouglas/cea_20260925_1000.sql",
+    "/home/ayrtondouglas/ime/dev/inscricoes-cea/tmp/cea_20260925_1000.sql",
+    "/home/ayrtondouglas/Downloads/old1/939310966.pdf",
+    "/home/ayrtondouglas/Downloads/old1/939310966 (1).pdf",
+    "/home/ayrtondouglas/Downloads/old1/ficha-939310966.pdf",
+    "/home/ayrtondouglas/Downloads/old1/ficha-939310966 (1).pdf",
+    "/home/ayrtondouglas/Downloads/old1/resumo-939310966.pdf",
+    "/home/ayrtondouglas/Downloads/old1/resumo-939310966 (1).pdf",
+)
+
+REGISTRY_ROW_RE = re.compile(
+    r"^\|\s*\d+\s*\|\s*`(?P<path>[^`]+)`\s*\|\s*`(?P<sha256>[0-9a-f]{64})`\s*\|",
+    re.MULTILINE,
+)
+
+
+class PrivacyEliminationTests(SimpleTestCase):
+    # TST-PRV-001
+    def test_TST_PRV_001_eliminacao_pii_tmp_com_prova_no_registro(self) -> None:
+        root = BASE_DIR
+        registry_file = root / REGISTRY_PATH
+        self.assertTrue(
+            registry_file.is_file(),
+            f"registro de eliminação ausente: {REGISTRY_PATH}",
+        )
+        registry = registry_file.read_text(encoding="utf-8")
+
+        rows = {
+            match.group("path"): match.group("sha256")
+            for match in REGISTRY_ROW_RE.finditer(registry)
+        }
+
+        for relative in REMOVED_PII_PATHS:
+            self.assertFalse(
+                (root / relative).exists(),
+                f"{relative} ainda existe: PII não eliminada",
+            )
+            self.assertIn(
+                relative,
+                rows,
+                f"{relative} sem linha de prova (SHA-256 antes) no registro",
+            )
+            self.assertRegex(rows[relative], r"^[0-9a-f]{64}$")
+
+        self.assertIn("tmp/resend_pdf_attachments.py", REMOVED_PII_PATHS)
+        self.assertIn("tmp/send_all_emails_test.py", REMOVED_PII_PATHS)
+
+        for copy_path in LOCAL_COPY_PATHS:
+            self.assertIn(
+                copy_path,
+                registry,
+                f"cópia local {copy_path} não documentada no registro",
+            )
+
+        for marker in (
+            "shred -u -z -n 3",
+            "Cópias e backups locais eliminados",
+            "Responsável",
+            "SHA-256 antes",
+            "SHA-256 depois",
+        ):
+            self.assertIn(marker, registry)
