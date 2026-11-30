@@ -54,22 +54,23 @@
 {% include "base/_pagination.html" with page_obj=page_obj %}
 
 {% if rows %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Relatório financeiro">
         <table class="table">
+            <caption class="visually-hidden">Relatório financeiro</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Modalidade</th>
-                    <th>Pesquisador</th>
-                    <th>CPF</th>
-                    <th>E-mail</th>
-                    <th>Dados Bancários</th>
-                    <th>Recibo Reembolso</th>
-                    <th>Reembolso / Devolução</th>
-                    <th>Taxa de Inscrição</th>
-                    <th>Taxa de Projeto</th>
-                    <th>Complemento</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Modalidade</th>
+                    <th scope="col">Pesquisador</th>
+                    <th scope="col">CPF</th>
+                    <th scope="col">E-mail</th>
+                    <th scope="col">Dados Bancários</th>
+                    <th scope="col">Recibo Reembolso</th>
+                    <th scope="col">Reembolso / Devolução</th>
+                    <th scope="col">Taxa de Inscrição</th>
+                    <th scope="col">Taxa de Projeto</th>
+                    <th scope="col">Complemento</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

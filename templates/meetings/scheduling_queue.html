@@ -19,13 +19,14 @@
 {% if can_register_decision %}
 <h2>Triagens de Projetos</h2>
 {% if projects %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Triagens de Projetos aguardando agendamento">
         <table class="table">
+            <caption class="visually-hidden">Triagens de Projetos aguardando agendamento</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Pesquisador</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Pesquisador</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>
@@ -55,13 +56,14 @@
 {% if can_register_decision %}
 <h2>Reuniões de Consulta</h2>
 {% if consultations %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Reuniões de Consulta aguardando agendamento">
         <table class="table">
+            <caption class="visually-hidden">Reuniões de Consulta aguardando agendamento</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Pesquisador</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Pesquisador</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>
@@ -90,14 +92,15 @@
 
 <h2>Triagens aguardando resultado</h2>
 {% if screenings_result %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Triagens aguardando resultado">
         <table class="table">
+            <caption class="visually-hidden">Triagens aguardando resultado</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Pesquisador</th>
-                    <th>Agendada</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Pesquisador</th>
+                    <th scope="col">Agendada</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>
@@ -137,14 +140,15 @@
 
 <h2>Reuniões aguardando resultado</h2>
 {% if consultations_result %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Reuniões aguardando resultado">
         <table class="table">
+            <caption class="visually-hidden">Reuniões aguardando resultado</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Pesquisador</th>
-                    <th>Agendada</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Pesquisador</th>
+                    <th scope="col">Agendada</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

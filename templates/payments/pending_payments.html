@@ -19,17 +19,18 @@
 </div>
 
 {% if rows %}
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Pagamentos pendentes">
         <table class="table">
+            <caption class="visually-hidden">Pagamentos pendentes</caption>
             <thead>
                 <tr>
-                    <th>Protocolo</th>
-                    <th>Candidato</th>
-                    <th>Modalidade</th>
-                    <th>Período</th>
-                    <th>Taxas pendentes</th>
-                    <th>Total</th>
-                    <th>Ações</th>
+                    <th scope="col">Protocolo</th>
+                    <th scope="col">Candidato</th>
+                    <th scope="col">Modalidade</th>
+                    <th scope="col">Período</th>
+                    <th scope="col">Taxas pendentes</th>
+                    <th scope="col">Total</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

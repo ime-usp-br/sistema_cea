@@ -269,16 +269,17 @@
 
         {% if object.refund_requests.all %}
             <h3>Reembolsos</h3>
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-label="Reembolsos da inscrição">
                 <table class="table">
+                    <caption class="visually-hidden">Reembolsos da inscrição</caption>
                     <thead>
                         <tr>
-                            <th>#</th>
-                            <th>Status</th>
-                            <th>Valor</th>
-                            <th>Motivo</th>
-                            <th>Solicitado por</th>
-                            <th>Data</th>
+                            <th scope="col">#</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Valor</th>
+                            <th scope="col">Motivo</th>
+                            <th scope="col">Solicitado por</th>
+                            <th scope="col">Data</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -402,14 +403,15 @@
 <div class="card">
     <div class="card-header"><h2 class="card-title">Trilha de auditoria</h2></div>
     <div class="card-body">
-        <div class="table-responsive">
+        <div class="table-responsive" tabindex="0" role="region" aria-label="Trilha de auditoria">
             <table class="table">
+                <caption class="visually-hidden">Trilha de auditoria</caption>
                 <thead>
                     <tr>
-                        <th>Quando</th>
-                        <th>Evento</th>
-                        <th>Descrição</th>
-                        <th>Autor</th>
+                        <th scope="col">Quando</th>
+                        <th scope="col">Evento</th>
+                        <th scope="col">Descrição</th>
+                        <th scope="col">Autor</th>
                     </tr>
                 </thead>
                 <tbody>

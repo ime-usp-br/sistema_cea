@@ -30,14 +30,15 @@
     <div class="card" style="max-width: 780px;">
         <div class="card-header"><h2 class="card-title">Taxas da inscrição</h2></div>
         <div class="card-body">
-            <div class="table-responsive">
+            <div class="table-responsive" tabindex="0" role="region" aria-label="Taxas da inscrição">
                 <table class="table">
+                    <caption class="visually-hidden">Taxas da inscrição</caption>
                     <thead>
                         <tr>
-                            <th>Taxa</th>
-                            <th>Valor</th>
-                            <th>Situação</th>
-                            <th>Ações</th>
+                            <th scope="col">Taxa</th>
+                            <th scope="col">Valor</th>
+                            <th scope="col">Situação</th>
+                            <th scope="col">Ações</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -94,16 +95,17 @@
     </div>
 
     <h2>Instrumentos de pagamento — {{ fee.get_fee_type_display }}</h2>
-    <div class="table-responsive">
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Instrumentos de pagamento">
         <table class="table">
+            <caption class="visually-hidden">Instrumentos de pagamento</caption>
             <thead>
                 <tr>
-                    <th>#</th>
-                    <th>Método</th>
-                    <th>Valor</th>
-                    <th>Estado</th>
-                    <th>Data</th>
-                    <th>Ações</th>
+                    <th scope="col">#</th>
+                    <th scope="col">Método</th>
+                    <th scope="col">Valor</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Data</th>
+                    <th scope="col">Ações</th>
                 </tr>
             </thead>
             <tbody>

@@ -649,6 +649,13 @@ h3 {
     background-color: var(--card-bg);
 }
 
+/* Contêiner de rolagem horizontal recebe foco por teclado (WCAG 2.1/2.2). */
+.table-responsive:focus,
+.table-responsive:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
 .table {
     width: 100%;
     border-collapse: collapse;
