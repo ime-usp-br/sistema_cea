@@ -1,11 +1,15 @@
 import os
+import shutil
 import tempfile
 import threading
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from django.core import mail
 from django.core.cache import cache
+from django.core.files.storage import default_storage
 from django.core.management import call_command
 from django.db import close_old_connections
 from django.test import TestCase, TransactionTestCase, override_settings
@@ -16,6 +20,7 @@ from applications.models import ApplicationEvent, ServiceApplication
 from audits.models import DatasetAuditSubmission
 from audits.services import DatasetAuditService
 from files.models import FileAsset
+from imports import storage_journal
 from imports.importers import LegacyImporter
 from imports.models import LegacyOwnershipClaim
 from imports.services import LegacyClaimError, LegacyClaimService
@@ -205,6 +210,151 @@ class LegacyImportScenarioTests(TestCase):
         self.assertFalse(app.dataset_audit_required)
         self.assertIsNone(app.dataset_audit_state)
         self.assertEqual(DatasetAuditSubmission.objects.filter(application=app).count(), 0)
+
+    # TST-IMP-001
+    def test_TST_IMP_001_historico_de_auditoria_e_decisao_final_legada(self):
+        approved = dict(LEGACY_RECORD)
+        approved["protocol"] = "200000101"
+        approved["lifecycle_status"] = (
+            ServiceApplication.LifecycleStatus.APPROVED_AS_PROJECT
+        )
+        approved["triages"] = [
+            {
+                "legacy_id": 11,
+                "scheduled_date": "2025-05-01",
+                "scheduled_time": "10:00",
+                "meeting_mode": "online",
+                "virtual_link": "https://meet.example/aprovado",
+                "decision": "approved_as_project",
+                "decision_note": "Parecer favorável da triagem.",
+                "teacher_feedback": "screening_completed",
+                "state": "completed",
+                "created_at": "2025-05-01 09:00:00",
+                "updated_at": "2025-05-01 11:00:00",
+            }
+        ]
+
+        rejected = dict(LEGACY_RECORD)
+        rejected["protocol"] = "200000102"
+        rejected["lifecycle_status"] = ServiceApplication.LifecycleStatus.NOT_APPROVED
+        rejected["triages"] = [
+            {
+                "legacy_id": 12,
+                "scheduled_date": "2025-05-02",
+                "scheduled_time": "14:00",
+                "meeting_mode": "online",
+                "virtual_link": "https://meet.example/rejeitado",
+                "decision": "not_approved",
+                "decision_note": "Parecer desfavorável da triagem.",
+                "teacher_feedback": "screening_completed",
+                "state": "completed",
+                "created_at": "2025-05-02 13:00:00",
+                "updated_at": "2025-05-02 15:00:00",
+            }
+        ]
+
+        report = self.importer.import_records([approved, rejected])
+        self.assertEqual(report.errors, [])
+
+        approved_app = ServiceApplication.all_objects.get(protocol="200000101")
+        self.assertEqual(approved_app.lifecycle_status, "approved_as_project")
+        self.assertEqual(approved_app.final_decision, "approved_as_project")
+        self.assertEqual(
+            approved_app.final_decision_note, "Parecer favorável da triagem."
+        )
+        self.assertIsNotNone(approved_app.final_decision_recorded_at)
+        self.assertEqual(approved_app.dataset_audit_state, "approved")
+        self.assertTrue(approved_app.dataset_audit_required)
+        self.assertEqual(
+            approved_app.project_screening.decision, "approved_as_project"
+        )
+        review_event = approved_app.events.get(
+            event_code="legacy.audit_review"
+        )
+        self.assertEqual(
+            review_event.metadata["decision"], "approved_as_project"
+        )
+        self.assertEqual(
+            review_event.metadata["note"], "Parecer favorável da triagem."
+        )
+        decision_event = approved_app.events.get(
+            event_code="legacy.final_decision"
+        )
+        self.assertEqual(
+            decision_event.metadata["final_decision"], "approved_as_project"
+        )
+
+        rejected_app = ServiceApplication.all_objects.get(protocol="200000102")
+        self.assertEqual(rejected_app.final_decision, "not_approved")
+        self.assertEqual(
+            rejected_app.final_decision_note, "Parecer desfavorável da triagem."
+        )
+        self.assertEqual(rejected_app.dataset_audit_state, "rejected")
+        self.assertTrue(
+            rejected_app.events.filter(
+                event_code="legacy.final_decision",
+                metadata__final_decision="not_approved",
+            ).exists()
+        )
+        self.assertEqual(DatasetAuditSubmission.objects.count(), 0)
+
+    # TST-IMP-103
+    def test_TST_IMP_103_falha_apos_gravar_anexo_e_primeiro_registro_invalido(self):
+        media_root = tempfile.mkdtemp(prefix="cea-import-103-")
+        self.addCleanup(shutil.rmtree, media_root, True)
+
+        invalid = dict(LEGACY_RECORD)
+        invalid["protocol"] = "200000201"
+        invalid["lifecycle_status"] = "status_inexistente"
+
+        valid_after = dict(LEGACY_RECORD)
+        valid_after["protocol"] = "200000203"
+
+        with tempfile.TemporaryDirectory() as storage_root, override_settings(
+            MEDIA_ROOT=media_root
+        ):
+            with open(os.path.join(storage_root, "anexo.pdf"), "wb") as handle:
+                handle.write(b"%PDF-1.4 falha simulada")
+
+            failing = dict(LEGACY_RECORD)
+            failing["protocol"] = "200000202"
+            failing["attachments"] = [
+                {
+                    "legacy_path": "anexo.pdf",
+                    "original_filename": "anexo.pdf",
+                }
+            ]
+
+            original_save = default_storage.save
+
+            def _save_then_fail(name, content, *args, **kwargs):
+                if name == storage_journal.JOURNAL_KEY:
+                    return original_save(name, content, *args, **kwargs)
+                original_save(name, content, *args, **kwargs)
+                raise RuntimeError("falha simulada após gravar anexo")
+
+            with mock.patch.object(
+                default_storage, "save", side_effect=_save_then_fail
+            ):
+                report = LegacyImporter(
+                    attachments_root=storage_root
+                ).import_records([invalid, failing, valid_after])
+
+            self.assertEqual(report.created_count, 1)
+            self.assertEqual(
+                list(
+                    ServiceApplication.all_objects.values_list(
+                        "protocol", flat=True
+                    )
+                ),
+                ["200000203"],
+            )
+            self.assertFalse(FileAsset.objects.exists())
+            self.assertEqual(storage_journal.list_entries(), [])
+            self.assertEqual(list(Path(media_root).rglob("anexo.pdf")), [])
+            errors = "\n".join(report.errors)
+            self.assertIn("status_inexistente", errors)
+            self.assertIn("falha simulada", errors)
 
     def test_TS_IMP_006_transferencia_preserva_ausencia_de_dono(self):
         app = self.import_record(LEGACY_RECORD)

@@ -202,6 +202,9 @@ de saída `!= 0` e o resumo dos erros.
   `UnknownFeeTypeError`. O conversor isola o registro em quarentena, reporta o
   protocolo e a taxa inválida e não persiste nenhuma entidade daquela
   inscrição. Não existe fallback silencioso para `application_fee`.
+- **Status desconhecido também é isolado:** `status` fora do mapa canônico
+  levanta `ValueError` na conversão. Com `conversion_errors`, o protocolo e o
+  erro são reportados, o registro não é convertido e o lote continua.
 - **Journal de storage:** antes de gravar um anexo ou comprovante, a importação
   registra a intenção em `legacy_import/storage_journal.json` com
   `storage_key`, `sha256`, protocolo e estado `pending`. Depois do commit da
@@ -213,6 +216,35 @@ de saída `!= 0` e o resumo dos erros.
   rollback regrava a mesma chave e não duplica `FileAsset`.
 - **`--dry-run`:** valida e reverte o lote, não grava arquivos nem entradas de
   journal.
+
+## Histórico de auditoria e decisão final
+
+A importação preserva o histórico acadêmico do legado sem fabricar submissões
+ou revisões `dataset_audit_*` inexistentes no dump (`RGN-010`).
+
+- **Parecer final:** o `status` terminal é convertido para `final_decision` e
+  `dataset_audit_state` na própria inscrição, mantendo `lifecycle_status` como
+  estado do ciclo de vida (`RGN-006`):
+
+  | `status` legado | `final_decision` | `dataset_audit_state` |
+  |---|---|---|
+  | Aprovado como projeto | `approved_as_project` | `approved` |
+  | Aprovado como consulta | `approved_as_consultation` | `approved` |
+  | Não aprovado | `not_approved` | `rejected` |
+
+  `final_decision_note` e `final_decision_recorded_at` vêm da triagem/reunião
+  correspondente (ou do `updated_at` da inscrição). `final_decision_recorded_by`
+  permanece nulo, porque o dump não identifica um usuário do novo portal.
+- **Trilha somente leitura:** cada triagem/reunião com decisão, nota ou feedback
+  gera `ApplicationEvent` `legacy.audit_review` e o parecer terminal gera
+  `legacy.final_decision`, com `metadata` contendo decisão, nota e origem. Os
+  eventos são deduplicados por `event_code` + `legacy_id` na reimportação.
+- **Anexos e comprovantes:** usam o mesmo `storage_journal` descrito acima;
+  falha após a gravação física remove o arquivo e a intenção, e a limpeza
+  idempotente roda antes de cada lote.
+- **Inscrições já movimentadas no portal:** `--update` não regrava parecer,
+  taxa, auditoria ou eventos de inscrição protegida (dono, eventos do novo
+  portal, reembolso, isenção/cancelamento ou instrumento não legado).
 
 ## Validação
 
@@ -229,6 +261,8 @@ print('anexos', ApplicationAttachment.objects.filter(application__in=qs).count()
 print('comprovantes', FileAsset.objects.filter(application__in=qs, purpose='payment_receipt').count())
 print('triagens', ProjectScreening.objects.filter(application__in=qs).count())
 print('reuniões', ConsultationMeeting.objects.filter(application__in=qs).count())
+print('pareceres', qs.exclude(final_decision__isnull=True).count())
+print('auditorias', qs.exclude(dataset_audit_state__isnull=True).count())
 print('eventos', ApplicationEvent.objects.filter(application__in=qs).count())
 print('taxas', FeeRequirement.objects.filter(application__in=qs).count())
 print('instrumentos', PaymentInstrument.objects.filter(fee_requirement__application__in=qs).count())
