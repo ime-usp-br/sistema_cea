@@ -213,7 +213,10 @@ class NotificationTriggerTests(TestCase):
             desidentification_declared=True,
         )
         DatasetAuditService().review_submission(
-            submission=submission, reviewer=self.teacher, outcome="approved"
+            submission=submission,
+            reviewer=self.teacher,
+            outcome="approved",
+            note="Auditoria aprovada para notificação.",
         )
         self.assertIn("dataset_approved", self._codes(application))
 
@@ -299,7 +302,10 @@ class NotificationTriggerTests(TestCase):
             desidentification_declared=True,
         )
         DatasetAuditService().review_submission(
-            submission=submission, reviewer=self.teacher, outcome="approved"
+            submission=submission,
+            reviewer=self.teacher,
+            outcome="approved",
+            note="Auditoria aprovada para notificação final.",
         )
         FinalDecisionService().record_final_decision(
             application=application,

@@ -75,11 +75,15 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-APP-110 | `apps/applications/tests/test_secretaria_screens.py` | `test_lixeira_pagina_busca_e_filtra` |
 | TST-APP-111 | `apps/applications/tests/test_secretaria_screens.py` | `test_historico_pagina_busca_e_filtra` |
 | TST-APP-112 | `apps/applications/tests/test_secretaria_screens.py` | `test_detalhe_sem_regressao_n_mais_1` |
-| TST-AUD-001 | `apps/audits/tests.py` | `test_validate_external_url_helper` |
-| TST-AUD-002 | `apps/audits/tests.py` | `test_TST_AUD_002_GAP_001_link_externo_nao_pode_apontar_para_localhost_ssrf` |
-| TST-AUD-003 | `apps/audits/tests.py` | `test_TST_AUD_003_GAP_001b_url_publica_continua_aceita` |
+| TST-AUD-001 | `apps/audits/test_ctn_audit.py` | `test_TST_AUD_001_correcao_apos_aprovacao_sem_apagar_revisao` |
+| TST-AUD-002 | `apps/audits/test_ctn_audit.py` | `test_TST_AUD_002_parecer_bloqueado_ate_reanalise` |
 | TST-AUD-004 | `apps/audits/tests.py` | `test_TST_AUD_004_candidato_nao_revisa_auditoria` |
 | TST-AUD-005 | `apps/audits/tests.py` | `test_view_selecao_em_leva_convoca_inscricao_elegivel` |
+| TST-AUD-006 | `apps/audits/tests.py` | `test_validate_external_url_helper` |
+| TST-AUD-007 | `apps/audits/tests.py` | `test_TST_AUD_007_GAP_001_link_externo_nao_pode_apontar_para_localhost_ssrf` |
+| TST-AUD-008 | `apps/audits/tests.py` | `test_TST_AUD_008_GAP_001b_url_publica_continua_aceita` |
+| TST-AUD-009 | `apps/audits/tests.py` | `test_TST_AUD_009_revisao_exige_justificativa` |
+| TST-AUD-010 | `apps/audits/tests.py` | `test_TST_AUD_010_correcao_bloqueada_para_mesmo_revisor` |
 | TST-AUTH-101 | `apps/users/test_security_hardening.py` | `test_TST_AUTH_101_login_local_de_docente_negado_em_homolog` |
 | TST-AUTH-102 | `apps/users/test_security_hardening.py` | `test_TST_AUTH_102_login_local_de_candidato_em_dev_permitido` |
 | TST-BASE-001 | `apps/base/test_rate_limit.py` | `test_login_limita_por_ip_e_username` |
@@ -280,6 +284,8 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-REP-001 | `apps/reports/tests.py` | `test_views_requerem_permissao_secretaria` |
 | TST-REP-002 | `apps/reports/tests.py` | `test_views_disponiveis_para_secretaria_e_admin` |
 | TST-REP-017 | `apps/reports/tests.py` | `test_relatorio_financeiro_sem_regressao_n_mais_1` |
+| TST-REP-018 | `apps/reports/tests.py` | `test_TST_REP_018_relatorio_auditoria_inclui_parecer_e_divergencia` |
+| TST-REP-019 | `apps/reports/tests.py` | `test_TST_REP_019_exportacao_auditoria_restrita_e_registrada` |
 | TST-SEC-101 | `apps/users/test_security_hardening.py` | `test_TST_SEC_101_candidato_nao_baixa_boleto_de_terceiro` |
 | TST-SEC-102 | `apps/users/test_security_hardening.py` | `test_TST_SEC_102_candidato_nao_baixa_qrcode_de_terceiro` |
 | TST-SEC-103 | `apps/users/test_security_hardening.py` | `test_TST_SEC_103_candidato_nao_baixa_anexo_de_terceiro` |

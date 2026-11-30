@@ -146,6 +146,7 @@ class PaymentScenarioTests(TestCase):
             submission=submission,
             reviewer=self.teacher,
             outcome="approved",
+            note="Auditoria aprovada para fluxo financeiro.",
         )
         application.refresh_from_db()
 

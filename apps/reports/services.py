@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 import openpyxl
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.http import HttpResponse
 from django.utils import timezone
@@ -24,6 +25,8 @@ AUDIT_FIELDS = [
     "submission_state",
     "teacher_decision",
     "admin_decision",
+    "final_decision",
+    "divergence",
     "submissions",
     "corrections",
 ]
@@ -592,7 +595,10 @@ class ReportService:
                 if submission.state == submission.State.NEEDS_CORRECTION
             )
             for submission in submissions:
-                review = next(iter(submission.reviews.all()), None)
+                review = next(
+                    (item for item in submission.reviews.all() if item.is_current),
+                    None,
+                )
                 resolution = next(iter(submission.resolutions.all()), None)
                 rows.append(
                     {
@@ -615,19 +621,46 @@ class ReportService:
                         "admin_decision": (
                             resolution.get_resolution_display() if resolution else ""
                         ),
+                        "final_decision": (
+                            app.get_final_decision_display()
+                            if app.final_decision
+                            else ""
+                        ),
+                        "divergence": app.final_decision_divergence_alert,
                         "submissions": submission_count,
                         "corrections": correction_count,
                     }
                 )
         return rows
 
-    def export_audit_csv(self, *, user: Any = None) -> HttpResponse:
-        rows = self.build_audit_report_data()
+    def export_audit_csv(
+        self,
+        term: Any = None,
+        *,
+        user: Any = None,
+        query: str = "",
+        status: str = "",
+        modality: str = "",
+    ) -> HttpResponse:
+        from users.models import User
+
+        if not (
+            getattr(user, "is_superuser", False)
+            or getattr(user, "role", None)
+            in {User.Role.SECRETARIAT, User.Role.ADMINISTRATOR}
+        ):
+            raise PermissionDenied(
+                "A exportação do relatório de auditoria é restrita à "
+                "Secretaria ou Administração."
+            )
+        rows = self.build_audit_report_data(
+            term, query=query, status=status, modality=modality
+        )
         self._log_export(
             user=user,
             export_format=FinancialExportAuditLog.ExportFormat.CSV,
-            term=None,
-            filters={"term": "all"},
+            term=term,
+            filters=self._export_filters(term, query, status, modality),
             row_count=len(rows),
             report_type=FinancialExportAuditLog.ReportType.AUDIT,
         )

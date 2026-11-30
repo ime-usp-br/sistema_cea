@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    AuditExportCsvView,
     AuditReportView,
     FinancialExportCsvView,
     FinancialExportXlsxView,
@@ -35,5 +36,10 @@ urlpatterns = [
         "gestao/relatorios/auditoria/",
         AuditReportView.as_view(),
         name="audit_report",
+    ),
+    path(
+        "gestao/relatorios/auditoria/csv/",
+        AuditExportCsvView.as_view(),
+        name="audit_csv",
     ),
 ]

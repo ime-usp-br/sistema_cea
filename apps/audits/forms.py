@@ -65,4 +65,9 @@ class DatasetReviewForm(forms.Form):
         choices=DatasetAuditReview.Outcome.choices,
         label="Decisão",
     )
-    note = forms.CharField(widget=forms.Textarea, required=False, label="Observação")
+    note = forms.CharField(
+        widget=forms.Textarea,
+        required=True,
+        label="Justificativa",
+        help_text="Justifique a decisão de auditoria.",
+    )

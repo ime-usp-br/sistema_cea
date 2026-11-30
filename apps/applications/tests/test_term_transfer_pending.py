@@ -138,6 +138,8 @@ class TermTransferPendingTests(TestCase):
             reviewer=self.secretariat,
             outcome=DatasetAuditReview.Outcome.APPROVED,
             reviewed_at=timezone.now(),
+            is_current=True,
+            current_unique_lock=submission.pk,
         )
 
         TermTransferService().transfer_to_next_semester(

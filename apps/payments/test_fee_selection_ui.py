@@ -128,7 +128,10 @@ class FeeSelectionUITests(TestCase):
             desidentification_declared=True,
         )
         DatasetAuditService().review_submission(
-            submission=submission, reviewer=self.teacher, outcome="approved"
+            submission=submission,
+            reviewer=self.teacher,
+            outcome="approved",
+            note="Auditoria aprovada para seleção de taxa.",
         )
         from applications.final_decision import FinalDecisionService
 

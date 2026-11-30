@@ -177,3 +177,21 @@ class AuditReportView(RoleRequiredMixin, View):
                 **{**term_context, "page_size": page_size},
             },
         )
+
+
+class AuditExportCsvView(RoleRequiredMixin, View):
+    allowed_roles = frozenset({User.Role.SECRETARIAT, User.Role.ADMINISTRATOR})
+
+    def get(self, request):
+        if _needs_all_confirmation(request):
+            return HttpResponseBadRequest(
+                "Confirme explicitamente a exportação de todos os semestres "
+                "(?term=all&confirm=1). " + PII_WARNING,
+                content_type="text/plain; charset=utf-8",
+            )
+        term_context = _term_context(request)
+        return _service.export_audit_csv(
+            term=term_context["selected_term"],
+            user=request.user,
+            **_filters(request),
+        )

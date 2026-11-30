@@ -1,0 +1,56 @@
+{% extends "base/base.html" %}
+
+{% block title %}Corrigir revisão da submissão #{{ submission.pk }}{% endblock %}
+{% block app_name %}Inscrições CEA{% endblock %}
+
+{% block breadcrumbs %}
+{% url 'audits:teacher_queue' as parent_url %}
+{% include "base/_breadcrumbs.html" with current_page="Corrigir revisão #"|add:submission.pk parent_label="Fila de auditoria" parent_url=parent_url %}
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Corrigir revisão da submissão #{{ submission.pk }}</h1>
+        <p class="page-subtitle">
+            Inscrição: <a href="{% url 'applications:detail' submission.application.protocol %}"><strong>{{ submission.application.protocol }}</strong></a> ·
+            Canal: {{ submission.get_submission_channel_display }}
+        </p>
+    </div>
+    <a href="{% url 'audits:teacher_queue' %}" class="btn btn-ghost">Voltar à fila</a>
+</div>
+
+{% if previous_review %}
+    <div class="card">
+        <div class="card-body">
+            <h2 class="section-title">Revisão vigente</h2>
+            <p>
+                Revisão #{{ previous_review.revision_number }} ·
+                {{ previous_review.get_outcome_display }} ·
+                {{ previous_review.reviewed_at }}
+            </p>
+            <p><strong>Justificativa registrada:</strong> {{ previous_review.note|default:"—" }}</p>
+        </div>
+    </div>
+{% endif %}
+
+<div class="alert alert-warning" role="note">
+    A revisão anterior é preservada no histórico. A correção reabre a inscrição
+    para nova análise e bloqueia o Parecer Final até a reanálise.
+</div>
+
+<div class="card" style="max-width: 760px;">
+    <div class="card-body">
+        <form method="post" class="form">
+            {% csrf_token %}
+            {{ form.as_p }}
+            {% if form.non_field_errors %}
+                <div class="alert alert-error">{{ form.non_field_errors }}</div>
+            {% endif %}
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Registrar correção</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
