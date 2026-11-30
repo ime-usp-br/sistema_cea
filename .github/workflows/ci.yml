@@ -73,6 +73,13 @@ jobs:
       - name: Instalar cliente MariaDB (backup/restore)
         run: sudo apt-get update && sudo apt-get install -y mariadb-client
 
+      - name: Preparar banco de testes (Django cria test_uspdb)
+        # O serviço MariaDB concede ao usuário apenas ALL ON uspdb.*; o runner
+        # de testes do Django precisa de CREATE/DROP para test_uspdb.
+        run: |
+          mysql --protocol=tcp -h 127.0.0.1 -P 3306 -uroot -pusproot \
+            -e "GRANT ALL PRIVILEGES ON *.* TO 'uspuser'@'%'; FLUSH PRIVILEGES;"
+
       - name: Instalar dependências
         env:
           VIRTUAL_ENV: ${{ github.workspace }}/.venv
