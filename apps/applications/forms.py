@@ -253,6 +253,21 @@ class ApplicationForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.user = user
         self.label_suffix = ""
+        # Nomes acessíveis ajudam o preenchimento automático de identidade e
+        # contato (WCAG 1.3.5 / DTC-003).
+        autocomplete_attrs = {
+            "researcher_name": "name",
+            "contact_email": "email",
+            "contact_email_confirmation": "email",
+            "contact_phone": "tel",
+            "tax_id": "off",
+            "institution_name": "organization",
+            "course_name": "organization-title",
+        }
+        for field_name, autocomplete in autocomplete_attrs.items():
+            field = self.fields.get(field_name)
+            if field is not None:
+                field.widget.attrs.setdefault("autocomplete", autocomplete)
         if not self.is_bound:
             latest_term = AcademicTerm.current()
             if latest_term:

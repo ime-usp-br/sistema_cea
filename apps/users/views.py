@@ -7,6 +7,8 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views import View
 
+from base.errors import public_domain_error
+
 from .forms import (
     CandidateSignupForm,
     EmailVerificationAuthenticationForm,
@@ -52,7 +54,7 @@ class CandidateSignupView(View):
                 request=request,
             )
         except RegistrationError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             return render(request, self.template_name, {"form": form}, status=400)
         request.session["signup_email"] = user.email
         return redirect(reverse("users:signup_done"))
@@ -82,7 +84,7 @@ class VerifyEmailView(View):
             return render(
                 request,
                 self.template_name,
-                {"success": False, "message": str(exc)},
+                {"success": False, "message": public_domain_error(exc)},
                 status=400,
             )
         return render(

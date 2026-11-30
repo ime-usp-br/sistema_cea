@@ -1,3 +1,13 @@
+{% if field.use_fieldset %}
+<fieldset class="form-row form-row-group{% if field.errors %} has-error{% endif %}"{% if field.aria_describedby %} aria-describedby="{{ field.aria_describedby }}"{% endif %}>
+    <legend>{% if label %}{{ label }}{% else %}{{ field.label }}{% endif %}</legend>
+    <div class="form-row-control inline-group">
+        {{ field }}
+        {% if field.errors %}<div class="field-errors" id="error-{{ field.html_name }}">{{ field.errors }}</div>{% endif %}
+        {% if field.help_text %}<div class="helptext">{{ field.help_text }}</div>{% endif %}
+    </div>
+</fieldset>
+{% else %}
 <div class="form-row{% if field.errors %} has-error{% endif %}">
     <div class="form-row-label">
         {% if label %}<label for="{{ field.id_for_label }}">{{ label }}</label>{% else %}{{ field.label_tag }}{% endif %}
@@ -8,3 +18,4 @@
         {% if field.help_text %}<div class="helptext">{{ field.help_text }}</div>{% endif %}
     </div>
 </div>
+{% endif %}

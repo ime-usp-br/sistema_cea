@@ -43,10 +43,7 @@
         <form method="post" class="form">
             {% csrf_token %}
             <input type="hidden" name="form_action" value="feedback">
-            {{ feedback_form.as_p }}
-            {% if feedback_form.non_field_errors %}
-                <div class="alert alert-error">{{ feedback_form.non_field_errors }}</div>
-            {% endif %}
+            {% include "base/_form_fields.html" with form=feedback_form %}
             <div class="form-actions">
                 <button type="submit" name="submit_feedback" class="btn btn-secondary">Registrar feedback</button>
             </div>

@@ -21,10 +21,7 @@
     <div class="card-body">
         <form method="post" class="form">
             {% csrf_token %}
-            {{ form.as_p }}
-            {% if form.non_field_errors %}
-                <div class="alert alert-error">{{ form.non_field_errors }}</div>
-            {% endif %}
+            {% include "base/_form_fields.html" with form=form %}
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary">
                     {% if meeting %}Reagendar{% else %}Agendar{% endif %}
@@ -63,7 +60,7 @@
     function sync() {
         var mode = modeSelect.value;
         watched.forEach(function (input) {
-            var wrapper = input.closest('p');
+            var wrapper = input.closest('p') || input.closest('.form-row');
             if (!wrapper) return;
             var visible = input.getAttribute('data-meeting-field') === mode;
             wrapper.style.display = visible ? '' : 'none';

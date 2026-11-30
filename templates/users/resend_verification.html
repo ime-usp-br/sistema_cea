@@ -14,7 +14,7 @@
         {% endif %}
         <form method="post" novalidate class="form">
             {% csrf_token %}
-            {{ form.as_p }}
+            {% include "base/_form_fields.html" with form=form %}
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary" data-loading-text="Enviando…">Reenviar link</button>
             </div>

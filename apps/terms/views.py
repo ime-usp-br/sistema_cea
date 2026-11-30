@@ -9,6 +9,7 @@ from django.urls import reverse_lazy
 from django.views import View
 from django.views.generic import CreateView, ListView, UpdateView
 
+from base.errors import public_domain_error
 from users.mixins import RoleRequiredMixin
 from users.models import User
 
@@ -129,7 +130,7 @@ class AcademicTermSetCurrentView(SecretariatTermMixin, View):
                 manual=True,
             )
         except TermSelectionError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
             return redirect("terms:list")
         if latest is not None and latest.pk != term.pk:
             messages.warning(
@@ -164,7 +165,7 @@ class AcademicTermExtendWindowView(SecretariatTermMixin, View):
                 reason=form.cleaned_data["reason"],
             )
         except TermSelectionError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
             return redirect("terms:list")
         messages.warning(
             request,

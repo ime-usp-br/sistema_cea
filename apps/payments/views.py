@@ -11,7 +11,7 @@ from django.views import View
 
 from applications.models import ServiceApplication
 from bank_slips.services import BankSlipPaymentService
-from base.errors import user_facing_error
+from base.errors import public_domain_error, user_facing_error
 from pix.services import PixPaymentService
 from terms.models import AcademicTerm
 from terms.utils import resolve_term
@@ -122,7 +122,7 @@ class FeePaymentView(LoginRequiredMixin, View):
             )
             return redirect("bank_slips:detail", protocol=application.protocol)
         except PaymentDomainError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -179,7 +179,7 @@ class ManualPaymentConfirmationView(RoleRequiredMixin, View):
                 note=form.cleaned_data.get("note") or None,
             )
         except PaymentDomainError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -246,7 +246,7 @@ class FeeWaiverView(RoleRequiredMixin, View):
                 actor=user,
             )
         except WaiverError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -324,7 +324,7 @@ class RefundRequestCreateView(LoginRequiredMixin, View):
                 reason=form.cleaned_data.get("reason") or None,
             )
         except PaymentDomainError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             return render(
                 request,
                 self.template_name,
@@ -424,8 +424,10 @@ class RefundActionView(RoleRequiredMixin, View):
                 raise Http404("Ação de reembolso desconhecida.")
         except PaymentDomainError as exc:
             if action == "execute":
-                return self.render_execution_error(request, str(exc))
-            messages.error(request, str(exc))
+                return self.render_execution_error(
+                    request, public_domain_error(exc)
+                )
+            messages.error(request, public_domain_error(exc))
         return redirect("payments:refund_list")
 
 

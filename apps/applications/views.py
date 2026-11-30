@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import DetailView, FormView, TemplateView
 
+from base.errors import public_domain_error
 from base.pagination import PAGE_SIZE_CHOICES, paginate
 from payments.billing import fee_status_label
 from payments.models import PaymentInstrument
@@ -232,10 +233,10 @@ class CreateApplicationView(LoginRequiredMixin, FormView):
                 attachments=form.cleaned_data.get("attachments") or [],
             )
         except ApplicationOutsideWindowError as exc:
-            form.add_error("term", str(exc))
+            form.add_error("term", public_domain_error(exc))
             return self.form_invalid(form)
         except ApplicationSubmissionError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             return self.form_invalid(form)
         messages.success(
             self.request,
@@ -612,7 +613,7 @@ class ApplicationModalityChangeView(RoleRequiredMixin, View):
                     application=application, decided_by=user, note=note
                 )
         except (ModalityChangeError, ValueError) as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
             return redirect(reverse("applications:detail", args=[protocol]))
         messages.success(request, "Modalidade convertida com sucesso.")
         return redirect(reverse("applications:detail", args=[protocol]))
@@ -640,7 +641,7 @@ class ApplicationCancelView(LoginRequiredMixin, View):
                 by_candidate=by_candidate,
             )
         except (CancellationError, ValueError) as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
         else:
             messages.success(request, "Inscrição cancelada.")
         return redirect(reverse("applications:detail", args=[protocol]))
@@ -661,7 +662,7 @@ class ApplicationDeleteView(RoleRequiredMixin, View):
                 reason=reason,
             )
         except (CancellationError, ValueError) as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
             return redirect(reverse("applications:detail", args=[protocol]))
         messages.success(request, "Inscrição enviada para a Lixeira.")
         return redirect(reverse("applications:list"))
@@ -751,7 +752,7 @@ class ApplicationContactUpdateView(RoleRequiredMixin, View):
                 },
             )
         except PrivacyError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
         else:
             messages.success(
                 request,
@@ -777,7 +778,7 @@ class ApplicationAnonymizeView(RoleRequiredMixin, View):
                 confirm=confirm,
             )
         except PrivacyError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
         else:
             messages.success(
                 request,
@@ -832,7 +833,7 @@ class DataSubjectRequestCreateView(LoginRequiredMixin, View):
                 description=(request.POST.get("description") or "").strip(),
             )
         except DataSubjectRequestError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
         else:
             messages.success(
                 request,
@@ -880,7 +881,7 @@ class DataSubjectRequestMediateView(RoleRequiredMixin, View):
                 note=(request.POST.get("note") or "").strip(),
             )
         except DataSubjectRequestError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
         else:
             messages.success(request, "Mediação do pedido registrada.")
         return redirect(reverse("applications:detail", args=[protocol]))
@@ -932,7 +933,7 @@ class TransferSemesterView(RoleRequiredMixin, View):
                 application, decided_by=user, note=note
             )
         except (TermTransferError, ValueError) as exc:
-            messages.error(request, str(exc))
+            messages.error(request, public_domain_error(exc))
         else:
             messages.success(request, "Transferência de semestre processada.")
         return redirect(reverse("applications:detail", args=[protocol]))
@@ -1012,7 +1013,7 @@ class FinalDecisionView(RoleRequiredMixin, View):
                 exception_reason=form.cleaned_data.get("exception_reason") or None,
             )
         except (FinalDecisionError, ValueError) as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, public_domain_error(exc))
             return render(
                 request,
                 self.template_name,
