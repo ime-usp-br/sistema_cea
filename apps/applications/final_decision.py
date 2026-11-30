@@ -425,9 +425,27 @@ class FinalDecisionService:
             fee_type=FeeRequirement.FeeType.APPLICATION_FEE
         ).first()
         if app_fee is not None and not app_fee.is_waived:
-            needed = APPLICATION_FEE_CONSULTATION - app_fee.paid_amount
-            if needed > Decimal("0.00"):
-                self.fee_service.create_supplement_fee(application, amount=needed)
+            total_paid = sum(
+                (fee.paid_amount for fee in application.fee_requirements.all()),
+                Decimal("0.00"),
+            )
+            if total_paid >= APPLICATION_FEE_CONSULTATION:
+                # Já coberto pela modalidade de Consulta: nenhuma cobrança nova.
+                pass
+            elif total_paid > Decimal("0.00"):
+                # Complemento calculado apenas sobre o valor efetivamente pago.
+                self.fee_service.create_supplement_fee(
+                    application,
+                    amount=APPLICATION_FEE_CONSULTATION - total_paid,
+                )
+            else:
+                # Nada pago: a taxa inicial única assume o valor da Consulta,
+                # sem criar uma segunda taxa sobre valor não pago.
+                self._align_application_fee(
+                    app_fee,
+                    amount=APPLICATION_FEE_CONSULTATION,
+                    reason="Alinhada à modalidade Consulta.",
+                )
         application.modality = ServiceApplication.Modality.CONSULTATION
         application.dataset_audit_required = False
         application.dataset_audit_state = (
@@ -436,6 +454,26 @@ class FinalDecisionService:
         application.modality_credit_amount = Decimal("0.00")
         application.lifecycle_status = (
             ServiceApplication.LifecycleStatus.APPROVED_AS_CONSULTATION
+        )
+
+    @staticmethod
+    def _align_application_fee(
+        fee: FeeRequirement, *, amount: Decimal, reason: str
+    ) -> None:
+        """Alinha a taxa inicial única ao valor da modalidade atual."""
+        from payments.modality import cancel_open_instruments
+
+        cancel_open_instruments(fee, reason)
+        fee.base_amount = amount
+        fee.adjustment_amount = Decimal("0.00")
+        fee.amount = amount
+        fee.save(
+            update_fields=[
+                "base_amount",
+                "adjustment_amount",
+                "amount",
+                "updated_at",
+            ]
         )
 
     def _apply_approved_as_project(self, application: ServiceApplication) -> None:
