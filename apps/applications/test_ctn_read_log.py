@@ -115,7 +115,7 @@ class TeacherReadLogTests(TestCase):
         TEACHER_READ_ALERT_WINDOW_HOURS=24,
         NOTIFICATION_CENTER_EMAIL="centro-cea@example.com",
     )
-    def test_TST_PRV_001_alerta_de_enumeracao_sem_dados_pessoais(self) -> None:
+    def test_TST_PRV_005_alerta_de_enumeracao_sem_dados_pessoais(self) -> None:
         request = self._request(self.teacher)
         for index in range(3):
             record_read_access(
