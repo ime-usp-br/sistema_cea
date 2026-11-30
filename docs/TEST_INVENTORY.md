@@ -302,9 +302,11 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PRV-017 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_017_comando_reidentify_exige_flags_e_administrador` |
 | TST-PRV-018 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_018_limpeza_remove_original_e_custodia_orfa` |
 | TST-PRV-019 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_019_boot_gate_exige_custodia_de_chave` |
-| TST-PRV-020 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_020_pseudonimizacao_nao_reverte_rotacao` |
-| TST-PRV-021 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_021_falha_ao_apagar_original_e_reprocessada` |
+| TST-PRV-020 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_020_recusa_de_papel_nao_autorizado_em_dados_retidos` |
+| TST-PRV-021 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_021_acesso_administrador_registra_evento` |
 | TST-PRV-022 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_022_rotacao_remove_custodia_antiga_apenas_pos_commit` |
+| TST-PRV-023 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_023_pseudonimizacao_nao_reverte_rotacao` |
+| TST-PRV-024 | `apps/applications/test_ctn_privacy.py` | `test_TST_PRV_024_falha_ao_apagar_original_e_reprocessada` |
 | TST-REF-CONC-001 | `apps/payments/test_ctn_refund.py` | `test_TST_REF_CONC_001_duas_solicitacoes_integrais_concorrentes` |
 | TST-REF-CONC-002 | `apps/payments/test_ctn_refund.py` | `test_TST_REF_CONC_002_duas_execucoes_intercaladas_sem_reler_estado` |
 | TST-REF-UPLOAD-001 | `apps/payments/test_ctn_refund.py` | `test_TST_REF_UPLOAD_001_falha_apaga_temporario` |

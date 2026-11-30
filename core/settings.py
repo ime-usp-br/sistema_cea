@@ -416,6 +416,13 @@ PSEUDONYMIZATION_ACTIVE_VERSION = env(
     'PSEUDONYMIZATION_ACTIVE_VERSION', default=''
 ).strip()
 
+# ---- Retenção separada de PII e contábil (RGN-015/RRS-005) ----
+# A PII de inscrições terminais é pseudonimizada após este prazo, preservando
+# integralmente o lastro contábil. O prazo contábil é apenas de guarda: esta
+# política NUNCA elimina FeeRequirement, PaymentInstrument ou RefundRequest.
+PII_RETENTION_DAYS = env.int('PII_RETENTION_DAYS', default=730)
+ACCOUNTING_RETENTION_DAYS = env.int('ACCOUNTING_RETENTION_DAYS', default=1825)
+
 # Celery
 # https://docs.celeryq.dev/en/stable/django/first-steps-with-django.html
 CELERY_BROKER_URL = REDIS_URL
@@ -473,6 +480,13 @@ CELERY_BEAT_SCHEDULE = {
     },
     "purge-data-access-logs": {
         "task": "applications.tasks.purge_data_access_logs_task",
+        "schedule": 86400.0,
+    },
+    # Retenção de PII separada da contábil (RGN-015/RRS-005): pseudonimiza a
+    # PII vencida de inscrições terminais e registra RetentionExecutionLog,
+    # preservando taxas, pagamentos e devoluções.
+    "apply-retention-policy": {
+        "task": "applications.tasks.apply_retention_policy_task",
         "schedule": 86400.0,
     },
 }

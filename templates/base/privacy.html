@@ -73,8 +73,14 @@
             operacionais são lógicas (Lixeira) e não eliminam a trilha financeira.
             A retenção contábil é separada da retenção de dados pessoais: o lastro
             financeiro permanece íntegro mesmo após a pseudonimização da PII.
-            Prazos definitivos de guarda do acervo histórico e a avaliação de impacto
-            (DPIA) serão consolidados com o Encarregado de Dados da USP.
+            A retenção de PII e a retenção contábil têm prazos distintos e
+            configuráveis institucionalmente (<code>PII_RETENTION_DAYS</code> e
+            <code>ACCOUNTING_RETENTION_DAYS</code>). O vencimento do prazo de PII dispara a
+            pseudonimização por rotina agendada, com registro de execução; o prazo
+            contábil é apenas de guarda e nunca elimina taxas, pagamentos ou
+            devoluções. Prazos definitivos de guarda do acervo histórico e a
+            avaliação de impacto (DPIA) serão consolidados com o Encarregado de
+            Dados da USP.
         </p>
         <p>
             Quando o prazo ou a finalidade da PII se encerram, os dados pessoais são
@@ -106,6 +112,13 @@
             reidentificação é restrita ao perfil Administrador e somente ocorre com
             motivo, identificador do DSAR e aprovação registrados, gerando trilha de
             acesso específica.
+        </p>
+        <p>
+            O estado dos dados retidos (categorias, prazos e lastro contábil, sem
+            dados pessoais em claro) é exposto em endpoint restrito ao Administrador,
+            e cada consulta gera evento de auditoria com ator, protocolo, categorias
+            e instante do acesso. Secretaria, Docente e candidato não acessam esse
+            endpoint.
         </p>
         <p>
             Contato do CEA: <a href="mailto:cea@ime.usp.br">cea@ime.usp.br</a>.<br>

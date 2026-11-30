@@ -7,7 +7,7 @@ import hashlib
 import json
 import shutil
 import tempfile
-from datetime import date, time
+from datetime import date, time, timedelta
 from decimal import Decimal
 from io import StringIO
 from unittest import mock
@@ -18,11 +18,18 @@ from django.core.files.storage import default_storage
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
+from applications.dsar import (
+    DataSubjectRequestError,
+    DataSubjectRequestService,
+)
 from applications.models import (
     ApplicationEvent,
+    DataSubjectRequest,
     PseudonymAccessLog,
+    RetentionExecutionLog,
     ServiceApplication,
     SubjectPseudonym,
 )
@@ -32,6 +39,7 @@ from applications.privacy import (
     SubjectAnonymizationService,
 )
 from applications.services import ApplicationSubmissionService
+from applications.tasks import apply_retention_policy_task
 from audits.models import (
     DatasetAuditResolution,
     DatasetAuditReview,
@@ -101,10 +109,13 @@ class PseudonymizationTests(TestCase):
         self._media_override.disable()
         shutil.rmtree(self.media_root, ignore_errors=True)
 
-    def _closed_application(self) -> ServiceApplication:
+    def _closed_application(
+        self, owner: User | None = None
+    ) -> ServiceApplication:
+        owner = owner or self.owner
         application = ApplicationSubmissionService().create_application(
             term=self.term,
-            owner=self.owner,
+            owner=owner,
             modality="project",
             researcher_name=ORIGINAL_NAME,
             contact_email=ORIGINAL_EMAIL,
@@ -381,6 +392,7 @@ class PseudonymizationTests(TestCase):
             (RefundRequest, ["reason", "note", "denial_reason"]),
             (ProjectScreening, ["decision_note", "virtual_link"]),
             (ConsultationMeeting, ["decision_note", "virtual_link"]),
+            (DataSubjectRequest, ["description", "mediation_note"]),
             (FileAsset, ["original_filename", "storage_key"]),
         ]
         for model, fields in checks:
@@ -407,6 +419,56 @@ class PseudonymizationTests(TestCase):
         assert isinstance(fee, FeeRequirement)
         fee_amounts = list(
             application.fee_requirements.values_list("amount", flat=True)
+        )
+
+        self.client.force_login(self.owner)
+        response = self.client.post(
+            reverse(
+                "applications:dsar_create", args=[application.protocol]
+            ),
+            {
+                "request_type": DataSubjectRequest.RequestType.ACCESS,
+                "description": "Solicito acesso aos meus dados pessoais.",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        dsar = DataSubjectRequest.objects.get(application=application)
+        self.assertEqual(dsar.status, DataSubjectRequest.Status.REQUESTED)
+        self.assertTrue(
+            ApplicationEvent.objects.filter(
+                application=application,
+                event_code="privacy.dsar_requested",
+                actor=self.owner,
+            ).exists()
+        )
+        with self.assertRaises(DataSubjectRequestError):
+            DataSubjectRequestService().mediate(
+                dsar=dsar,
+                actor=self.owner,
+                status=DataSubjectRequest.Status.FULFILLED,
+                note="Tentativa do titular.",
+            )
+        self.client.force_login(self.secretariat)
+        response = self.client.post(
+            reverse(
+                "applications:dsar_mediate",
+                args=[application.protocol, dsar.pk],
+            ),
+            {
+                "status": DataSubjectRequest.Status.FULFILLED,
+                "note": "Pedido atendido pela Secretaria.",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        dsar.refresh_from_db()
+        self.assertEqual(dsar.status, DataSubjectRequest.Status.FULFILLED)
+        self.assertEqual(dsar.mediated_by, self.secretariat)
+        self.assertTrue(
+            ApplicationEvent.objects.filter(
+                application=application,
+                event_code="privacy.dsar_mediated",
+                actor=self.secretariat,
+            ).exists()
         )
 
         result = self._pseudonymize(application)
@@ -471,6 +533,81 @@ class PseudonymizationTests(TestCase):
                 dsar_id="DSAR-2026-002",
                 approval_id="APROV-2026-002",
             )
+
+        # Rotina agendada: apenas PII vencida é pseudonimizada e o lastro
+        # contábil (taxa, instrumento e devolução) é preservado.
+        expired_owner = User.objects.create_user(
+            username="titular-vencido",
+            email="titular-vencido@example.com",
+            password="pass",
+            role=User.Role.CANDIDATE,
+            full_name=ORIGINAL_NAME,
+            tax_id="111.111.111-11",
+        )
+        fresh_owner = User.objects.create_user(
+            username="titular-recente",
+            email="titular-recente@example.com",
+            password="pass",
+            role=User.Role.CANDIDATE,
+            full_name=ORIGINAL_NAME,
+            tax_id="222.222.222-22",
+        )
+        expired_app = self._closed_application(owner=expired_owner)
+        fresh_app = self._closed_application(owner=fresh_owner)
+        expired_fee = expired_app.fee_requirements.first()
+        assert expired_fee is not None
+        expired_amount = expired_fee.amount
+        expired_instrument = expired_fee.payment_instruments.first()
+        assert expired_instrument is not None
+        RefundRequest.objects.create(
+            application=expired_app,
+            payment_instrument=expired_instrument,
+            status=RefundRequest.Status.DENIED,
+            amount=Decimal("10.00"),
+            reason="Solicitação negada.",
+            denial_reason="Fora do prazo.",
+            denied_by=self.admin,
+            denied_at=timezone.now(),
+        )
+        old = timezone.now() - timedelta(days=10)
+        ServiceApplication.all_objects.filter(pk=expired_app.pk).update(
+            updated_at=old
+        )
+
+        with override_settings(
+            PII_RETENTION_DAYS=1,
+            ACCOUNTING_RETENTION_DAYS=1825,
+        ):
+            retention = apply_retention_policy_task()
+
+        expired_app.refresh_from_db()
+        fresh_app.refresh_from_db()
+        expired_fee.refresh_from_db()
+        self.assertEqual(expired_app.researcher_name, "Titular pseudonimizado")
+        self.assertNotEqual(expired_app.contact_email, ORIGINAL_EMAIL)
+        self.assertEqual(fresh_app.researcher_name, ORIGINAL_NAME)
+        self.assertEqual(fresh_app.contact_email, ORIGINAL_EMAIL)
+        self.assertEqual(expired_fee.amount, expired_amount)
+        self.assertTrue(
+            PaymentInstrument.objects.filter(
+                fee_requirement=expired_fee,
+                state=PaymentInstrument.State.PAID,
+            ).exists()
+        )
+        self.assertTrue(
+            RefundRequest.objects.filter(
+                application=expired_app,
+                status=RefundRequest.Status.DENIED,
+                amount=Decimal("10.00"),
+            ).exists()
+        )
+        self.assertEqual(retention["pseudonymized"], 1)
+        self.assertGreaterEqual(retention["preserved_accounting"], 3)
+        log = RetentionExecutionLog.objects.latest("executed_at")
+        self.assertEqual(log.category, RetentionExecutionLog.Category.PII)
+        self.assertEqual(log.pseudonymized_applications, 1)
+        self.assertGreaterEqual(log.preserved_accounting_records, 3)
+        self.assertEqual(log.details["pii_retention_days"], 1)
 
     # TST-PRV-010
     def test_TST_PRV_010_ausencia_de_pii_em_todos_os_modelos_inventariados(
@@ -845,7 +982,7 @@ class PseudonymizationTests(TestCase):
         )
 
     # TST-PRV-020
-    def test_TST_PRV_020_pseudonimizacao_nao_reverte_rotacao(self) -> None:
+    def test_TST_PRV_023_pseudonimizacao_nao_reverte_rotacao(self) -> None:
         application = self._closed_application()
         create_file_asset_from_bytes(
             application=application,
@@ -884,7 +1021,7 @@ class PseudonymizationTests(TestCase):
             self.assertEqual(pseudonym.key_version, "2")
 
     # TST-PRV-021
-    def test_TST_PRV_021_falha_ao_apagar_original_e_reprocessada(self) -> None:
+    def test_TST_PRV_024_falha_ao_apagar_original_e_reprocessada(self) -> None:
         from files import services as files_services
 
         application = self._closed_application()
@@ -1013,3 +1150,56 @@ class PseudonymizationTests(TestCase):
         self.assertIn(new_custody_key, deleted_keys)
         self.assertFalse(default_storage.exists(new_custody_key))
         self.assertTrue(default_storage.exists(old_custody_key))
+
+    # TST-PRV-020
+    def test_TST_PRV_020_recusa_de_papel_nao_autorizado_em_dados_retidos(
+        self,
+    ) -> None:
+        application = self._closed_application()
+        teacher = User.objects.create_user(
+            username="teacher-prv",
+            email="teacher-prv@example.com",
+            password="pass",
+            role=User.Role.TEACHER,
+        )
+        url = reverse(
+            "applications:retained_data", args=[application.protocol]
+        )
+        for user in (self.secretariat, teacher, self.owner):
+            self.client.force_login(user)
+            with mock.patch(
+                "applications.views.RetainedDataSummaryService.summarize"
+            ) as summarize:
+                response = self.client.get(url)
+            self.assertEqual(response.status_code, 403)
+            summarize.assert_not_called()
+        self.assertFalse(
+            ApplicationEvent.objects.filter(
+                event_code="privacy.retained_data_accessed"
+            ).exists()
+        )
+
+    # TST-PRV-021
+    def test_TST_PRV_021_acesso_administrador_registra_evento(self) -> None:
+        application = self._closed_application()
+        url = reverse(
+            "applications:retained_data", args=[application.protocol]
+        )
+        self.client.force_login(self.admin)
+
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        event = ApplicationEvent.objects.get(
+            application=application,
+            event_code="privacy.retained_data_accessed",
+        )
+        self.assertEqual(event.actor, self.admin)
+        self.assertEqual(event.metadata["protocol"], application.protocol)
+        self.assertEqual(event.metadata["actor_id"], self.admin.pk)
+        self.assertIn("dados_financeiros", event.metadata["categories"])
+        self.assertTrue(event.metadata["accessed_at"])
+        for needle in (ORIGINAL_NAME, ORIGINAL_EMAIL, ORIGINAL_CPF):
+            self.assertNotContains(response, needle)
+        self.assertContains(response, application.protocol)
+        self.assertContains(response, "dados_financeiros")

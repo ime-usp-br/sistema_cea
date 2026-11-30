@@ -62,6 +62,7 @@ from users.models import IdentityProviderLink, User
 from .events import record_application_event
 from .models import (
     ApplicationEvent,
+    DataSubjectRequest,
     PseudonymAccessLog,
     ServiceApplication,
     SubjectPseudonym,
@@ -532,6 +533,9 @@ class SubjectAnonymizationService:
             if owner is not None
             else []
         )
+        data_subject_requests = list(
+            DataSubjectRequest.objects.filter(application__in=applications)
+        )
         assets = list(
             FileAsset.objects.filter(
                 Q(application__in=applications)
@@ -557,6 +561,7 @@ class SubjectAnonymizationService:
             "meetings": meetings,
             "identity_links": identity_links,
             "assets": assets,
+            "data_subject_requests": data_subject_requests,
         }
 
     def _payload_bucket(
@@ -615,6 +620,17 @@ class SubjectAnonymizationService:
                     "contact_email": self._email_token("claim", claim.pk),
                     "contact_tax_id": self._tax_token(claim.pk),
                     "review_note": PSEUDONYMIZED_TEXT,
+                },
+                originals,
+            )
+
+        for dsar in records["data_subject_requests"]:
+            originals = self._payload_bucket(payload, "DataSubjectRequest", dsar.pk)
+            self._scrub(
+                dsar,
+                {
+                    "description": PSEUDONYMIZED_TEXT,
+                    "mediation_note": PSEUDONYMIZED_TEXT,
                 },
                 originals,
             )
@@ -843,9 +859,10 @@ class SubjectAnonymizationService:
         self,
         *,
         application: ServiceApplication,
-        actor: Any,
+        actor: Any = None,
         reason: str,
         confirm: bool = False,
+        system: bool = False,
     ) -> dict[str, Any]:
         reason = (reason or "").strip()
         if not confirm:
@@ -854,11 +871,22 @@ class SubjectAnonymizationService:
             )
         if not reason:
             raise PrivacyError("Informe a fundamentação jurídica/institucional.")
-        self._assert_admin(actor)
-        if application.owner_id and getattr(actor, "pk", None) == application.owner_id:
-            raise PrivacyError(
-                "O Administrador responsável não pode ser o próprio titular."
-            )
+        if system:
+            # Somente a rotina agendada de retenção (task do beat) usa o modo
+            # de sistema; não há endpoint que o exponha.
+            if actor is not None:
+                raise PrivacyError(
+                    "O modo de sistema não admite ator humano."
+                )
+        else:
+            self._assert_admin(actor)
+            if (
+                application.owner_id
+                and getattr(actor, "pk", None) == application.owner_id
+            ):
+                raise PrivacyError(
+                    "O Administrador responsável não pode ser o próprio titular."
+                )
         self.assert_anonymizable(application)
 
         applications = self._subject_applications(application)
