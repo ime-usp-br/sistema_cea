@@ -255,12 +255,13 @@
                 break;
             }
         }
-        var hasOther = catalog.some(function (cb) {
-            return cb.getAttribute("data-other") === "true";
+        catalog.forEach(function (cb) {
+            if (cb.getAttribute("data-other") !== "true") return;
+            var fieldName = "catalog_other_text_" + cb.getAttribute("data-category");
+            if (!valueOf(fieldName) && !valueOf("catalog_other_text")) {
+                errors[fieldName] = MESSAGES.catalog_other_text;
+            }
         });
-        if (hasOther && !valueOf("catalog_other_text")) {
-            errors.catalog_other_text = MESSAGES.catalog_other_text;
-        }
 
         if (modality === "project") {
             if (radioValue("data_already_collected") !== "true") {
@@ -363,6 +364,8 @@
     function errorContainerFor(el) {
         var row = el.closest ? el.closest(".form-row") : null;
         if (row) return { container: row.querySelector(".form-row-control") || row, row: row };
+        var other = el.closest ? el.closest(".catalog-other-field") : null;
+        if (other) return { container: other };
         var block = el.closest ? el.closest(".form-block") : null;
         if (block) return { container: block, block: block };
         return { container: el.parentNode };
@@ -489,7 +492,7 @@
             renderErrors(validate(), false);
             return;
         }
-        if (LIVE_FIELDS.indexOf(el.name) === -1) return;
+        if (LIVE_FIELDS.indexOf(el.name) === -1 && el.name.indexOf("catalog_other_text_") !== 0) return;
         var errors = validate();
         updateFieldError(el.name, errors[el.name]);
         if (el.name === "contact_email") {
@@ -499,7 +502,9 @@
             updateFieldError("contact_phone", errors.contact_phone);
         }
         if (el.name === "catalog_options") {
-            updateFieldError("catalog_other_text", errors.catalog_other_text);
+            form.querySelectorAll('input[name^="catalog_other_text_"]').forEach(function (field) {
+                updateFieldError(field.name, errors[field.name]);
+            });
             updateFieldError("mentor_name", errors.mentor_name);
             updateFieldError("mentor_declaration_accepted", errors.mentor_declaration_accepted);
         }

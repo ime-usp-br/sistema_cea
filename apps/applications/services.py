@@ -346,6 +346,7 @@ class ApplicationSubmissionService:
         refund_bank_account_type: str | None = None,
         catalog_option_ids: list[int] | None = None,
         catalog_other_text: str | None = None,
+        catalog_other_texts: dict[str, str] | None = None,
         attachments: list[UploadedFile] | None = None,
     ) -> ServiceApplication:
         term = self._resolve_term(term)
@@ -433,7 +434,10 @@ class ApplicationSubmissionService:
                         protocol=protocol, **values
                     )
                     self._add_catalog_selections(
-                        application, catalog_option_ids or [], catalog_other_text
+                        application,
+                        catalog_option_ids or [],
+                        catalog_other_text,
+                        catalog_other_texts,
                     )
                     for uploaded_file in attachments or []:
                         self._add_attachment(application, owner, uploaded_file)
@@ -497,13 +501,23 @@ class ApplicationSubmissionService:
         application: ServiceApplication,
         option_ids: list[int],
         other_text: str | None,
+        other_texts: dict[str, str] | None = None,
     ) -> None:
-        other_ids = set(CatalogOption.objects.filter(id__in=option_ids, code="other").values_list("id", flat=True))
+        other_options = {
+            option.id: option
+            for option in CatalogOption.objects.filter(
+                id__in=option_ids, code="other"
+            )
+        }
         for option_id in option_ids:
+            option = other_options.get(option_id)
+            selection_text = None
+            if option is not None:
+                selection_text = (other_texts or {}).get(option.category) or other_text
             ApplicationCatalogSelection.objects.create(
                 application=application,
                 option_id=option_id,
-                other_text=other_text if option_id in other_ids else None,
+                other_text=selection_text,
             )
 
     def _add_attachment(

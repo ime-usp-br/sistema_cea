@@ -252,7 +252,7 @@ class TestCatalogOptionsMatrix:
         )
         form = ApplicationForm(data=payload)
         assert not form.is_valid()
-        assert "catalog_other_text" in form.errors
+        assert f"catalog_other_text_{category}" in form.errors
 
     def test_TS_APP_007_outro_com_texto_complementar_passa(self, term) -> None:
         other = CatalogOption.objects.get(category="institutional_tie", code="other")
@@ -260,10 +260,35 @@ class TestCatalogOptionsMatrix:
             modality="consultation",
             term_pk=term.pk,
             catalog_options=[str(other.pk)],
-            catalog_other_text="Vínculo externo à USP",
+            catalog_other_text_institutional_tie="Vínculo externo à USP",
         )
         form = ApplicationForm(data=payload)
         assert form.is_valid(), form.errors
+
+    def test_TS_APP_007_outro_em_duas_secoes_exige_dois_textos(self, term) -> None:
+        institutional = CatalogOption.objects.get(
+            category="institutional_tie", code="other"
+        )
+        funding = CatalogOption.objects.get(category="funding_agency", code="other")
+        payload = build_valid_form_payload(
+            modality="consultation",
+            term_pk=term.pk,
+            catalog_options=[str(institutional.pk), str(funding.pk)],
+            catalog_other_text="",
+        )
+        form = ApplicationForm(data=payload)
+        assert not form.is_valid()
+        assert "catalog_other_text_institutional_tie" in form.errors
+        assert "catalog_other_text_funding_agency" in form.errors
+
+        payload["catalog_other_text_institutional_tie"] = "Vínculo externo"
+        payload["catalog_other_text_funding_agency"] = "Financiamento próprio"
+        form = ApplicationForm(data=payload)
+        assert form.is_valid(), form.errors
+        assert form.catalog_other_texts() == {
+            "institutional_tie": "Vínculo externo",
+            "funding_agency": "Financiamento próprio",
+        }
 
     def test_TS_APP_007_sem_opcao_outro_nao_exige_texto_passa(self, term) -> None:
         publication = CatalogOption.objects.get(

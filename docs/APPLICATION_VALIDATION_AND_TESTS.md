@@ -54,9 +54,10 @@ O formulário de inscrição (`ApplicationForm`) deve aplicar estritamente as re
   - `refund_branch_number` e `refund_bank_account_number` aceitam apenas dígitos (a máscara é removida no servidor).
   - `refund_receipt_details` não pode conter apenas símbolos; `refund_bank_name` deve conter letras.
 
-### 1.5 Regras do Catálogo de Opções (`catalog_options` e `catalog_other_text`)
+### 1.5 Regras do Catálogo de Opções (`catalog_options` e textos de "Outro")
 - Máximo de 1 opção por categoria (`institutional_tie`, `project_purpose`, `knowledge_area`, `funding_agency`).
-- Se qualquer uma das opções selecionadas tiver código `other`, o campo `catalog_other_text` torna-se **OBRIGATÓRIO**.
+- Cada categoria que tiver código `other` selecionado exige seu próprio texto complementar (`catalog_other_text_<categoria>`).
+- Se mais de uma categoria tiver "Outro" selecionado, cada uma exibe e exige um campo de texto independente.
 
 ### 1.6 Reembolso (serviço)
 - O valor solicitado não pode exceder o saldo pago disponível: total efetivamente pago menos reembolsos já solicitados/aprovados/executados.

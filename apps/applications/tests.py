@@ -205,10 +205,17 @@ class ApplicationScenarioTests(TestCase):
         # Selecionar apenas "Outro" sem texto complementar exige preenchimento.
         response = self.post_application(
             modality="project",
-            data={"catalog_options": [str(other.pk)], "catalog_other_text": ""},
+            data={
+                "catalog_options": [str(other.pk)],
+                "catalog_other_text": "",
+                "catalog_other_text_institutional_tie": "",
+            },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("catalog_other_text", response.context["form"].errors)
+        self.assertIn(
+            "catalog_other_text_institutional_tie",
+            response.context["form"].errors,
+        )
         self.assertEqual(ServiceApplication.objects.count(), 0)
 
         # Selecionar apenas "Outro" com texto é aceito e salva other_text.
@@ -216,7 +223,8 @@ class ApplicationScenarioTests(TestCase):
             modality="project",
             data={
                 "catalog_options": [str(other.pk)],
-                "catalog_other_text": "Outro vínculo institucional",
+                "catalog_other_text": "",
+                "catalog_other_text_institutional_tie": "Outro vínculo institucional",
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -224,6 +232,31 @@ class ApplicationScenarioTests(TestCase):
         selections = application.catalog_selections.all()
         self.assertEqual(selections.count(), 1)
         self.assertEqual(selections.get(option=other).other_text, "Outro vínculo institucional")
+
+    def test_TS_APP_007_outro_em_duas_secoes_salva_textos_independentes(self) -> None:
+        institutional = CatalogOption.objects.get(
+            category="institutional_tie", code="other"
+        )
+        funding = CatalogOption.objects.get(category="funding_agency", code="other")
+        self.login()
+
+        response = self.post_application(
+            modality="consultation",
+            data={
+                "catalog_options": [str(institutional.pk), str(funding.pk)],
+                "catalog_other_text": "",
+                "catalog_other_text_institutional_tie": "Vínculo externo",
+                "catalog_other_text_funding_agency": "Financiamento próprio",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        application = ServiceApplication.objects.get()
+        texts = {
+            selection.option.category: selection.other_text
+            for selection in application.catalog_selections.all()
+        }
+        self.assertEqual(texts["institutional_tie"], "Vínculo externo")
+        self.assertEqual(texts["funding_agency"], "Financiamento próprio")
 
     def test_TS_APP_008_anexos_de_inscricao(self) -> None:
         self.login()

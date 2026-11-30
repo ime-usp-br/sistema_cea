@@ -1,6 +1,6 @@
 <div class="catalog-groups">
     {% for group in groups %}
-        <fieldset class="catalog-group">
+        <fieldset class="catalog-group" data-category="{{ group.category }}">
             <legend class="catalog-group-title">{{ group.title }}</legend>
             {% for opt in group.options %}
                 <label class="catalog-option">
@@ -12,6 +12,14 @@
                     <span>{{ opt.label }}</span>
                 </label>
             {% endfor %}
+            {% if group.other_field %}
+                <div class="catalog-other-field" data-category="{{ group.category }}"
+                     {% if group.other_checked %}style="display: flex;"{% endif %}>
+                    <label for="{{ group.other_field.id_for_label }}" class="visually-hidden">{{ group.other_field.label }}</label>
+                    {{ group.other_field }}
+                    {% if group.other_field.errors %}<div class="field-errors" id="error-{{ group.other_field.html_name }}">{{ group.other_field.errors }}</div>{% endif %}
+                </div>
+            {% endif %}
         </fieldset>
     {% endfor %}
 </div>

@@ -1210,6 +1210,7 @@ legend.catalog-group-title,
 .catalog-other-field {
     display: none;
     align-items: center;
+    flex-wrap: wrap;
     gap: 0.5rem;
     margin: 0.35rem 0 0 1.75rem;
 }
