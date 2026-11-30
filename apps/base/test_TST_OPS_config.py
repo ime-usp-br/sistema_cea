@@ -7,12 +7,20 @@ valida pinning de imagens, jobs de scan/SBOM no CI, hardening de runtime,
 Também cobre a eliminação de PII real do diretório ``tmp/`` (DOS-013 / DTC-002):
 verifica a ausência dos artefatos eliminados e a presença das provas de
 SHA-256/contagem no registro ``docs/privacidade/REGISTRO_ELIMINACAO.md``.
+
+Por fim, valida a ausência de deriva documental (DOS-036 / DTC-007): os
+documentos normativos/operacionais só podem citar apps, comandos, classes,
+tabelas, índices, rotas e alvos ``make`` que existem no repositório.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import re
+import shutil
+import tempfile
 from pathlib import Path
+from types import ModuleType
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -286,3 +294,68 @@ class PrivacyEliminationTests(SimpleTestCase):
             "SHA-256 depois",
         ):
             self.assertIn(marker, registry)
+
+
+def _load_docs_drift_module() -> ModuleType:
+    script = BASE_DIR / "scripts" / "check_docs_drift.py"
+    spec = importlib.util.spec_from_file_location("check_docs_drift", script)
+    if spec is None or spec.loader is None:  # pragma: no cover - defensivo
+        raise AssertionError(f"não foi possível carregar {script}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class DocumentationDriftTests(SimpleTestCase):
+    # TST-DOC-001
+    def test_TST_DOC_001_documentos_citam_componentes_existentes(self) -> None:
+        module = _load_docs_drift_module()
+        errors = module.collect_errors(BASE_DIR)
+        self.assertEqual(errors, [], "\n".join(errors))
+
+    # TST-DOC-017
+    def test_TST_DOC_017_detector_reporta_referencias_inexistentes(self) -> None:
+        module = _load_docs_drift_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("apps", "core", "scripts", "templates", "docker", "e2e"):
+                source = BASE_DIR / name
+                if source.is_dir():
+                    shutil.copytree(
+                        source,
+                        root / name,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+                    )
+            makefile = BASE_DIR / "Makefile"
+            if makefile.is_file():
+                shutil.copy2(makefile, root / "Makefile")
+            for relative in module.DOCUMENTS:
+                source = BASE_DIR / relative
+                destination = root / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, destination)
+
+            arch = root / "docs/ARCHITECTURE.md"
+            with arch.open("a", encoding="utf-8") as handle:
+                handle.write(
+                    "\n\n## 99. Estado financeiro agregado (teste)\n\n"
+                    "| Estado | Descrição |\n|---|---|\n"
+                    "| `estado_fantasma` | inexistente |\n\n"
+                    "```sql\n"
+                    "CREATE TABLE tabela_fantasma (id BIGINT);\n"
+                    "CREATE INDEX idx_fantasma ON tabela_fantasma (id);\n"
+                    "```\n\n"
+                    "```text\nClasseFantasmaService\n```\n\n"
+                    "```text\nGET /rota-fantasma/\n```\n\n"
+                    "make alvo-fantasma\n"
+                )
+
+            errors = module.collect_errors(root)
+
+        joined = "\n".join(errors)
+        self.assertIn("estado 'estado_fantasma' não existe em payment_state", joined)
+        self.assertIn("tabela citada não existe: tabela_fantasma", joined)
+        self.assertIn("índice citado não existe: idx_fantasma", joined)
+        self.assertIn("classe/serviço citado não existe: ClasseFantasmaService", joined)
+        self.assertIn("rota citada não existe: /rota-fantasma/", joined)
+        self.assertIn("alvo make citado não existe: alvo-fantasma", joined)

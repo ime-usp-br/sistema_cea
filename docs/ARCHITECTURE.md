@@ -187,7 +187,7 @@ sistema_cea/
 
 ## 5. Módulos principais
 
-### 5.1 `accounts`
+### 5.1 `users`
 
 Responsável por:
 
@@ -281,8 +281,8 @@ Responsável por:
 - pedido de correção;
 - aprovação;
 - rejeição;
-- decisão administrativa;
-- histórico de submissões.
+- histórico de submissões e revisões (o Parecer Final soberano fica em
+  `ServiceApplication.final_decision`).
 
 ---
 
@@ -360,15 +360,15 @@ Responsável por:
 
 ---
 
-### 5.14 `integrations`
+### 5.14 Integrações externas (sem app próprio)
 
-Responsável por:
+Não existe app Django `integrations`. Os clientes externos vivem nos apps de
+domínio, com adaptadores simuláveis em testes:
 
-- cliente Pix;
-- cliente SOAP de boleto;
-- integração com provedor de login USP;
-- integração com storage externo, se aplicável;
-- adaptadores para testes.
+- cliente Pix (`PixGateway`) em `apps/pix/`;
+- cliente SOAP de boleto (`BankSlipGateway`) em `apps/bank_slips/`;
+- login USP em `apps/users/senhaunica.py`;
+- storage de arquivos em `apps/files/services.py`.
 
 ---
 
@@ -471,8 +471,8 @@ Pode:
 - gerenciar períodos;
 - confirmar pagamento manual;
 - gerenciar cobranças;
-- decidir auditorias rejeitadas;
-- registrar a decisão final de triagens e reuniões (após o feedback do docente);
+- selecionar inscrições para auditoria em levas;
+- registrar o Parecer Final soberano da inscrição;
 - converter modalidade;
 - transferir período;
 - criar solicitações de reembolso;
@@ -534,11 +534,12 @@ Ao acessar `/`:
 Rotas principais:
 
 ```text
-/entrar
-/cadastro
-/recuperar-senha
-/auth/usp/login
-/auth/usp/callback
+/
+/auth/login/
+/auth/password_reset/
+/cadastro/
+/login/usp/
+/callback/
 ```
 
 ---
@@ -1154,7 +1155,7 @@ PixPaymentInstrument
 BankSlipPaymentInstrument
 ManualPaymentConfirmation
 RefundRequest
-PaymentEvent
+ApplicationEvent
 ```
 
 ---
@@ -1243,6 +1244,8 @@ Regra fundamental:
 
 ```text
 Apenas um instrumento ativo por taxa.
+No máximo um instrumento quitado (paid/manual_confirmed) por taxa;
+pagamento excedente é isolado em requires_review com devolução.
 ```
 
 Serviço responsável:
@@ -1489,10 +1492,10 @@ Regra:
 - conciliar pagamentos não recebidos por webhook;
 - registrar divergências.
 
-Serviço:
+Tarefa:
 
 ```text
-PixReconciliationService
+reconcile_completed_pix_task
 ```
 
 ---
@@ -1685,70 +1688,67 @@ O candidato pode ver o status atualizado no painel.
 
 ## 24. Estado financeiro agregado
 
-Serviço:
+O `payment_state` é recalculado por `refresh_payment_state` em
+`apps/payments/services.py`, considerando apenas as taxas não isentas e não
+canceladas. Os valores possíveis são os de `ServiceApplication.PaymentState`,
+garantidos pelo check físico `chk_service_applications_payment_state`:
 
-```text
-FeeStatusService
-```
-
-Prioridade:
-
-1. pago por Pix, boleto ou manual;
-2. ativo e não expirado;
-3. vencido;
-4. expirado;
-5. substituído;
-6. não emitido.
-
-Estados agregados sugeridos:
-
-| Estado | Descrição |
+| `payment_state` | Condição |
 |---|---|
-| `paid` | pago |
-| `active` | cobrança ativa |
-| `overdue` | vencida |
-| `expired` | expirada |
-| `requires_review` | requer revisão |
-| `pending` | pendente |
-| `not_issued` | não emitido |
+| `None` | não há taxa não isenta e não cancelada (nenhuma taxa emitida ou isenção integral) |
+| `pending` | há taxa não isenta em aberto e nenhuma delas paga |
+| `partially_paid` | ao menos uma taxa não isenta paga e ainda há taxa em aberto |
+| `paid` | todas as taxas não isentas estão quitadas |
+| `partially_refunded` | valor do enum reservado à devolução parcial; o fluxo vigente recusa reembolso parcial (INV-002) |
+| `refunded` | reembolso integral executado (`RefundRequestService`), gravado diretamente na inscrição |
+
+`refresh_payment_state` produz `None`, `pending`, `partially_paid` ou `paid`.
+`refunded` é gravado pela execução do reembolso integral; `partially_refunded`
+permanece no enum sem uso pelo fluxo atual, que só admite devolução integral.
+
+A seleção da próxima taxa a exibir fica em `FeeSelectionService`, que ordena
+inscrição → projeto → complemento e devolve a primeira taxa não isenta e não
+paga; sem taxa pendente, devolve a primeira taxa existente.
 
 ---
 
 ## 25. Regras financeiras
 
-## 25.1 Projeto aprovado na auditoria
+## 25.1 Taxa inicial e fluxo sequencial
 
-Quando um Projeto é aprovado na auditoria:
-
-- a taxa de inscrição (R$ 80,00) já foi criada na submissão e paga antes do envio dos dados;
-- nenhuma taxa é gerada na aprovação;
-- inscrição segue para `awaiting_screening_scheduling`.
+- A submissão cria uma única taxa inicial no valor da modalidade vigente
+  (`application_fee`: R$ 80,00 em Projeto; R$ 140,00 em Consulta).
+- O pagamento ou a isenção integral da taxa inicial leva a inscrição a
+  `awaiting_screening_scheduling` (Projeto) ou
+  `awaiting_consultation_scheduling` (Consulta).
+- Em Projeto, a triagem apenas registra feedback e leva a
+  `awaiting_audit_selection`; a seleção para auditoria é manual e em levas.
+- Nenhuma taxa é emitida na triagem ou na seleção para auditoria.
 
 ---
 
-## 25.2 Projeto aprovado como projeto
+## 25.2 Parecer Final aprovado como projeto
 
-Quando a triagem ou decisão final aprova como Projeto:
+`FinalDecisionService` registra o Parecer Final soberano e emite a Taxa de
+Projeto uma única vez (idempotente):
 
-- gerar `project_fee`;
 - valor base: R$ 250,00;
-- aplicar créditos de modalidade, se existirem.
+- com crédito de modalidade de R$ 60,00 válido: R$ 190,00;
+- não cria uma segunda taxa inicial.
 
 ---
 
-## 25.3 Projeto aprovado como consulta
+## 25.3 Parecer Final aprovado como consulta
 
-Quando um Projeto é aprovado como Consulta:
-
-- se taxa de inscrição Projeto não paga:
-  - gerar taxa de Consulta de R$ 140,00;
-- se taxa de inscrição Projeto paga:
-  - gerar complemento de R$ 60,00;
-- se já existir complemento ativo:
-  - não duplicar;
-- se valor pago for igual ou superior a R$ 140,00:
-  - nada a cobrar;
-  - se houver excesso, encaminhar para análise/reembolso.
+- a modalidade passa a Consulta e a auditoria deixa de ser exigida;
+- taxa de Projeto não paga é cancelada;
+- se a taxa inicial estiver isenta, não há cobrança complementar;
+- se o total já pago for igual ou superior a R$ 140,00, não há nova cobrança e
+  eventual excesso segue para análise/reembolso;
+- se houver valor pago parcial, cria-se um único complemento limitado à
+  diferença efetivamente devida;
+- se nada foi pago, a taxa inicial única é alinhada para R$ 140,00, sem criar
+  uma segunda taxa sobre valor não pago.
 
 ---
 
@@ -1790,19 +1790,19 @@ Quando uma Consulta ainda não paga se torna Projeto:
 
 ---
 
-## 25.6 Projeto rejeitado com pagamento
+## 25.6 Parecer Final não aprovado com pagamento
 
-Como o Projeto paga a taxa de inscrição antes de enviar os dados para auditoria,
-qualquer rejeição de auditoria ocorre após o pagamento:
+A decisão acadêmica `not_approved` é registrada no Parecer Final e não dispara
+devolução automática:
 
-- a taxa de inscrição (R$ 80,00) já está paga quando o Projeto é rejeitado;
-- a secretaria decide: converter em Consulta (gerando o complemento de
-  R$ 60,00 se apropriado), reembolso, ou transferir de período;
-- a conversão recalcula taxas conforme a situação de pagamento.
+- as taxas já pagas permanecem registradas para fins contábeis;
+- cobranças e agendamentos em aberto são encerrados;
+- a Secretaria pode abrir solicitação de reembolso administrativo integral
+  (`RefundRequestService`), converter a modalidade ou transferir de período.
 
 ---
 
-## 25.7 Projeto rejeitado com pagamento existente
+## 25.7 Inscrição paga rejeitada ou convertida
 
 Casos com pagamento existente podem ocorrer em:
 
@@ -1810,12 +1810,13 @@ Casos com pagamento existente podem ocorrer em:
 - conversões de Consulta para Projeto;
 - exceções administrativas.
 
-Se uma inscrição paga for rejeitada:
+Nesses casos:
 
-- a secretaria pode criar solicitação de reembolso;
-- ou pode converter em Consulta, se aplicável;
-- a conversão recalcula taxas;
-- se houver excesso de pagamento, pode-se criar solicitação de reembolso.
+- a conversão de modalidade recalcula taxas e créditos sem duplicar a taxa
+  inicial;
+- eventual excesso de pagamento é registrado e pode originar solicitação de
+  reembolso integral;
+- não há reembolso automático fora de `RefundRequestService`.
 
 ---
 
@@ -1838,7 +1839,11 @@ Campos:
 | `status` | estado |
 | `requested_by` | solicitante |
 | `approved_by` | aprovador |
+| `executed_by` | executor |
 | `executed_at` | data de execução |
+| `receipt_file_asset` | comprovante de devolução |
+| `denial_reason` | fundamento da negativa |
+| `denied_by` / `denied_at` | autor e data da negativa |
 | `note` | observação |
 | `created_at` | criação |
 
@@ -1853,10 +1858,11 @@ Estados:
 
 Regras:
 
-- reembolso não é automático;
-- execução ocorre fora do sistema;
-- sistema registra solicitação, aprovação e execução;
-- eventos são registrados.
+- reembolso é administrativo, integral e em parcela única;
+- valor parcial ou acima do pago é recusado com orientação;
+- a execução é idempotente por solicitação e exige comprovante;
+- aprovação e execução exigem aprovador distinto do solicitante;
+- cada transição registra evento de auditoria.
 
 ---
 
@@ -1919,10 +1925,11 @@ Regra:
 Quando uma inscrição com usuário dono se torna Projeto:
 
 - `dataset_audit_required` é habilitado;
-- se a taxa de inscrição já estiver paga, a inscrição entra em
-  `awaiting_dataset_submission`;
+- se a taxa de inscrição já estiver paga/isenta, a inscrição segue o fluxo
+  sequencial e a auditoria continua manual, em levas: `awaiting_audit_selection`
+  → `awaiting_dataset_submission`;
 - se a taxa de inscrição ainda não estiver paga, a inscrição entra em
-  `awaiting_payment` e só envia os dados após o pagamento;
+  `awaiting_payment` e só avança após pagamento/isentação;
 - exceções podem ser definidas pela secretaria.
 
 Quando uma inscrição importada sem dono se torna Projeto:
@@ -2079,36 +2086,41 @@ Campos:
 | `subject` | assunto |
 | `body` | corpo |
 | `is_active` | ativo |
+| `is_mandatory` | obrigatória (`True` = decisão/cobrança) |
+| `catalog_version` | versão do catálogo explícito |
 
 ---
 
-## 30.2 Eventos recomendados
+## 30.2 Catálogo de eventos (`apps/notifications/catalog.py`)
 
-| Código | Descrição |
-|---|---|
-| `account_created` | conta criada |
-| `email_verification` | confirmação de e-mail |
-| `password_reset` | recuperação de senha |
-| `application_submitted_candidate` | inscrição enviada para candidato |
-| `application_submitted_center` | inscrição enviada para CEA |
-| `payment_created` | cobrança criada |
-| `payment_confirmed` | pagamento confirmado |
-| `payment_expired` | cobrança expirada |
-| `dataset_submitted` | dados enviados |
-| `dataset_correction_requested` | correção solicitada |
-| `dataset_approved` | dados aprovados |
-| `dataset_rejected` | dados rejeitados |
-| `dataset_resolution_completed` | decisão administrativa concluída |
-| `screening_scheduled` | triagem agendada |
-| `screening_rescheduled` | triagem reagendada |
-| `screening_canceled` | triagem cancelada |
-| `screening_decision` | decisão de triagem |
-| `consultation_scheduled` | reunião agendada |
-| `consultation_rescheduled` | reunião reagendada |
-| `consultation_canceled` | reunião cancelada |
-| `consultation_decision` | decisão de reunião |
-| `term_transferred` | transferência de período |
-| `legacy_claim_instructions` | instruções de resgate |
+| Código | Obrigatória | Descrição |
+|---|---|---|
+| `account_created` | não | conta criada |
+| `application_submitted_candidate` | não | inscrição enviada para candidato |
+| `application_submitted_center` | não | inscrição enviada para CEA |
+| `audit_selection_invitation` | não | convocação para envio de dados |
+| `bank_slip_generation_failure` | não | falha ao gerar boleto |
+| `consultation_canceled` | não | reunião cancelada |
+| `consultation_scheduled` | não | reunião agendada |
+| `dataset_correction_requested` | não | correção solicitada |
+| `dataset_rejected_secretariat` | não | dados rejeitados (aviso à Secretaria) |
+| `email_verification` | não | confirmação de e-mail |
+| `legacy_claim_code` | não | código de resgate de inscrição |
+| `screening_canceled` | não | triagem cancelada |
+| `screening_scheduled` | não | triagem agendada |
+| `dataset_approved` | sim | dados aprovados |
+| `dataset_rejected` | sim | dados rejeitados |
+| `final_decision_approved_consultation` | sim | Parecer Final aprovado como Consulta |
+| `final_decision_approved_project` | sim | Parecer Final aprovado como Projeto |
+| `final_decision_not_approved` | sim | Parecer Final não aprovado |
+| `screening_decision` | sim | decisão de triagem |
+| `consultation_decision` | sim | decisão de reunião |
+| `payment_created` | sim | cobrança criada |
+| `payment_confirmed` | sim | pagamento confirmado |
+| `overdue_payment_reminder` | sim | lembrete de cobrança vencida |
+| `payment_failure_regenerated` | sim | cobrança regenerada após falha |
+| `payment_slip_regenerated` | sim | boleto regenerado |
+| `service_modality_changed` | sim | mudança de modalidade |
 
 ---
 
@@ -2152,10 +2164,9 @@ Documentos:
 
 | Documento | Descrição |
 |---|---|
-| `application_summary_pdf` | resumo da inscrição |
+| `application_firstpage_pdf` | primeira página/resumo da inscrição |
 | `application_full_pdf` | ficha completa |
 | `payment_receipt_pdf` | comprovante |
-| `dataset_audit_report_pdf` | relatório de auditoria |
 | `screening_summary_pdf` | resumo de triagem |
 
 Requisitos:
@@ -2220,7 +2231,7 @@ Mostra:
 - canal de envio;
 - estado da análise;
 - decisão docente;
-- decisão administrativa;
+- Parecer Final (decisão acadêmica);
 - histórico de correções.
 
 ---
@@ -2236,7 +2247,7 @@ Formatos:
 Serviço:
 
 ```text
-ReportExportService
+ReportService
 ```
 
 ---
@@ -2306,51 +2317,58 @@ Eventos importantes:
 
 ```text
 users
+email_verification_tokens
 identity_provider_links
+admin_codpes_approvals
+security_access_logs
 academic_terms
+term_selection_logs
+catalog_options
 service_applications
 application_catalog_selections
-catalog_options
-file_assets
 application_attachments
+application_events
+subject_pseudonyms
+pseudonym_access_logs
+data_access_logs
+data_subject_requests
+retention_execution_logs
 dataset_audit_submissions
 dataset_audit_reviews
 dataset_audit_resolutions
+file_assets
 fee_requirements
+fee_waivers
 payment_instruments
-pix_payment_instruments
-bank_slip_payment_instruments
 manual_payment_confirmations
 refund_requests
-payment_events
+pix_payment_instruments
 pix_webhook_events
+bank_slip_payment_instruments
 project_screenings
 consultation_meetings
 notification_templates
 notification_dispatches
-application_events
 legacy_ownership_claims
+financial_export_audit_logs
 ```
 
 ---
 
 ## 34.3 Índices importantes
 
-- `service_applications.protocol` único;
-- `service_applications.owner`;
-- `service_applications.term`;
-- `service_applications.lifecycle_status`;
-- `service_applications.modality`;
-- `service_applications.dataset_audit_required`;
-- `fee_requirements.application`;
-- `payment_instruments.fee_requirement`;
-- `payment_instruments.state`;
-- `pix_payment_instruments.pix_reference` único;
-- `bank_slip_payment_instruments.bank_slip_reference`;
-- `application_events.application`;
-- `application_events.occurred_at`;
-- `dataset_audit_submissions.application`;
-- `legacy_ownership_claims.application`.
+- `idx_svc_applications_protocol` (`protocol` único);
+- `idx_svc_applications_owner` (`owner`);
+- `idx_svc_applications_term` (`term`);
+- `idx_svc_apps_term_stat_created` (`term`, `lifecycle_status`, `created_at`);
+- `idx_svc_apps_soft_deleted` (`soft_deleted_at`);
+- `idx_app_events_app_occurred` (`application`, `occurred_at`);
+- `idx_app_events_code_occurred` (`event_code`, `occurred_at`);
+- `idx_audit_sub_state_submitted` (`state`, `submitted_at`);
+- `idx_bank_slips_status_due` (`bank_status`, `due_date`);
+- `idx_pix_webhooks_reference` (`pix_reference`);
+- `idx_legacy_claims_application` (`application`);
+- `idx_legacy_claims_status` (`status`).
 
 ---
 
@@ -2753,10 +2771,12 @@ Health checks:
 PixGateway
 BankSlipGateway
 NotificationService
-FileStorageService
 DocumentRenderingService
-OAuthProviderService
 ```
+
+Os adaptadores de storage (`apps/files/services.py`) e de autenticação
+(`apps/users/senhaunica.py`) são funções de módulo; os testes os substituem por
+dublês/fakes.
 
 ---
 
@@ -2888,8 +2908,8 @@ POST /logout/
 
 # Candidato
 GET  /painel/
-GET  /inscricoes/nova
-POST /inscricoes/nova
+GET  /inscricoes/nova/
+POST /inscricoes/nova/
 GET  /inscricoes/
 GET  /inscricoes/<protocol>/
 GET  /pagamento/inscricao/<protocol>/
@@ -2897,10 +2917,10 @@ POST /pagamento/inscricao/<protocol>/
 POST /pagamento/inscricao/<protocol>/pix/gerar/
 GET  /pagamento/inscricao/<protocol>/pix/
 POST /pagamento/inscricao/<protocol>/pix/verificar/
-GET  /pix/<id>/qrcode/
+GET  /pix/<pix_id>/qrcode/
 POST /pagamento/inscricao/<protocol>/boleto/gerar/
 GET  /pagamento/inscricao/<protocol>/boleto/
-GET  /boleto/<id>/pdf/
+GET  /boleto/<slip_id>/pdf/
 GET  /auditoria/inscricao/<protocol>/enviar/
 POST /auditoria/inscricao/<protocol>/enviar/
 GET  /inscricoes/<protocol>/cancelar/
@@ -2919,7 +2939,9 @@ GET  /semestres/
 GET  /auditoria/selecao/
 GET  /auditoria/fila/
 GET  /parecer/
-GET  /triagens/  /reunioes/  /agendamentos/
+GET  /triagens/
+GET  /reunioes/
+GET  /agendamentos/
 GET  /pagamentos/pendentes/
 GET  /cobrancas/vencidos/
 GET  /reembolsos/
@@ -2947,7 +2969,7 @@ GET  /admin/           (somente Administrador em homolog/prod)
 | `FeeCalculationService` | calcular taxas e créditos |
 | `PaymentOrchestrationService` | orquestrar cobranças |
 | `PixPaymentService` | gerar/consultar Pix |
-| `PixReconciliationService` | reconciliar Pix |
+| `reconcile_completed_pix_task` | reconciliar Pix |
 | `BankSlipPaymentService` | gerir boletos |
 | `ManualPaymentService` | confirmar pagamento manual |
 | `RefundRequestService` | gerir reembolsos |
@@ -2958,9 +2980,8 @@ GET  /admin/           (somente Administrador em homolog/prod)
 | `ConsultationMeetingService` | gerir reuniões |
 | `NotificationService` | enviar e-mails |
 | `DocumentRenderingService` | gerar PDFs |
-| `FileStorageService` | armazenar arquivos |
-| `DataImportService` | importar dados |
-| `AttachmentImportService` | importar anexos |
+| `create_file_asset` | armazenar arquivos |
+| `LegacyImporter` | importar dados, anexos e comprovantes |
 
 ---
 

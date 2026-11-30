@@ -81,10 +81,11 @@ Constraints físicas relevantes:
 - `academic_terms`: `is_current`/`current_unique_lock` (um vigente) e intervalos
   `teaching_*`/`submission_*`;
 - `fee_requirements`: única `(application, fee_type)`, `amount >= 0`,
-  `base_amount >= 0`; `amount = base_amount + adjustment_amount` salvo
-  `is_waived=True`;
-- `fee_waivers`: uma por taxa, autoridade `cea`, percentual 0–100 **ou** valor
-  absoluto, justificativa e responsável;
+  `base_amount >= 0`; `amount = base_amount + adjustment_amount` quando não
+  isenta e `amount = 0.00` quando `is_waived=True` (INV-001);
+- `fee_waivers`: uma por taxa, autoridade `cea`, valor absoluto integral,
+  justificativa e responsável; `percentage` permanece apenas para registros
+  históricos, sem novas concessões percentuais;
 - `payment_instruments`: `created`/`active` exigem
   `active_unique_fee_token = fee_requirement_id`; demais estados exigem token
   nulo; `idempotency_key` única por tentativa;
@@ -323,9 +324,9 @@ CREATE TABLE service_applications (
         FOREIGN KEY (final_decision_recorded_by_id) REFERENCES users(id) ON DELETE SET NULL
 );
 
-CREATE INDEX idx_service_applications_term ON service_applications(term_id);
-CREATE INDEX idx_service_applications_owner ON service_applications(owner_id);
-CREATE INDEX idx_service_applications_protocol ON service_applications(protocol);
+CREATE INDEX idx_svc_applications_term ON service_applications(term_id);
+CREATE INDEX idx_svc_applications_owner ON service_applications(owner_id);
+CREATE INDEX idx_svc_applications_protocol ON service_applications(protocol);
 ```
 
 ---
@@ -435,6 +436,8 @@ CREATE TABLE dataset_audit_submissions (
     external_link_declaration BOOLEAN NOT NULL DEFAULT FALSE,
     note TEXT NULL,
     state VARCHAR(30) NOT NULL DEFAULT 'submitted',
+    is_current BOOLEAN NOT NULL DEFAULT TRUE,
+    current_unique_lock BIGINT NULL UNIQUE,
     submitted_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME(6) NOT NULL,
@@ -442,7 +445,17 @@ CREATE TABLE dataset_audit_submissions (
     CONSTRAINT fk_audit_submissions_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE RESTRICT,
     CONSTRAINT fk_audit_submissions_user FOREIGN KEY (submitted_by) REFERENCES users(id) ON DELETE SET NULL,
     CONSTRAINT fk_audit_submissions_file FOREIGN KEY (file_asset_id) REFERENCES file_assets(id) ON DELETE RESTRICT,
-    CONSTRAINT chk_audit_submissions_channel CHECK (submission_channel IN ('file', 'external_link'))
+    CONSTRAINT chk_audit_submissions_channel CHECK (submission_channel IN ('file', 'external_link')),
+    CONSTRAINT chk_audit_submissions_state CHECK (
+        state IN ('submitted', 'needs_correction', 'approved', 'rejected')
+    ),
+    -- unicidade de current_unique_lock via unique=True na coluna (índice único do
+    -- campo), sem constraint nomeada; o modelo também declara a UniqueConstraint
+    -- condicional uq_audit_submissions_current_per_application.
+    CONSTRAINT chk_audit_submissions_current_lock CHECK (
+        (is_current = TRUE AND current_unique_lock = application_id)
+        OR (is_current = FALSE AND current_unique_lock IS NULL)
+    )
 );
 ```
 
@@ -457,12 +470,23 @@ CREATE TABLE dataset_audit_reviews (
     reviewer_id BIGINT NULL,
     outcome VARCHAR(20) NOT NULL,
     note TEXT NULL,
+    revision_number INT NOT NULL DEFAULT 1,
+    is_current BOOLEAN NOT NULL DEFAULT TRUE,
+    supersedes_id BIGINT NULL,
+    current_unique_lock BIGINT NULL UNIQUE,
     reviewed_at DATETIME(6) NOT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT uq_dataset_audit_reviews_submission UNIQUE (submission_id),
+    CONSTRAINT uq_dataset_audit_reviews_submission_revision UNIQUE (submission_id, revision_number),
+    -- unicidade de current_unique_lock via unique=True na coluna, sem constraint nomeada.
     CONSTRAINT fk_audit_reviews_submission FOREIGN KEY (submission_id) REFERENCES dataset_audit_submissions(id) ON DELETE CASCADE,
-    CONSTRAINT fk_audit_reviews_reviewer FOREIGN KEY (reviewer_id) REFERENCES users(id) ON DELETE SET NULL
+    CONSTRAINT fk_audit_reviews_reviewer FOREIGN KEY (reviewer_id) REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT fk_audit_reviews_supersedes FOREIGN KEY (supersedes_id) REFERENCES dataset_audit_reviews(id) ON DELETE SET NULL,
+    CONSTRAINT chk_audit_reviews_current_lock CHECK (
+        (is_current = TRUE AND current_unique_lock = submission_id)
+        OR (is_current = FALSE AND current_unique_lock IS NULL)
+    ),
+    CONSTRAINT chk_audit_reviews_outcome CHECK (outcome IN ('approved', 'rejected', 'needs_correction'))
 );
 
 CREATE TABLE dataset_audit_resolutions (
@@ -506,7 +530,17 @@ CREATE TABLE fee_requirements (
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME(6) NOT NULL,
 
-    CONSTRAINT fk_fee_requirements_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE RESTRICT
+    CONSTRAINT fk_fee_requirements_app FOREIGN KEY (application_id) REFERENCES service_applications(id) ON DELETE RESTRICT,
+    CONSTRAINT uq_fee_requirements_application_fee_type UNIQUE (application_id, fee_type),
+    CONSTRAINT chk_fee_requirements_fee_type CHECK (
+        fee_type IN ('application_fee', 'project_fee', 'supplement_fee')
+    ),
+    CONSTRAINT chk_fee_requirements_amount CHECK (
+        (is_waived = FALSE AND amount = base_amount + adjustment_amount)
+        OR (is_waived = TRUE AND amount = 0.00)
+    ),
+    CONSTRAINT chk_fee_requirements_amount_non_negative CHECK (amount >= 0.00),
+    CONSTRAINT chk_fee_requirements_base_non_negative CHECK (base_amount >= 0.00)
 );
 ```
 
@@ -528,12 +562,31 @@ CREATE TABLE payment_instruments (
     created_by BIGINT NULL,
     superseded_by BIGINT NULL,
     active_unique_fee_token BIGINT NULL,
+    settled_unique_lock BIGINT NULL UNIQUE,
+    requires_refund BOOLEAN NOT NULL DEFAULT FALSE,
+    idempotency_key VARCHAR(64) NULL UNIQUE,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME(6) NOT NULL,
 
-    CONSTRAINT uq_payment_instruments_active UNIQUE (active_unique_fee_token),
+    CONSTRAINT uq_payment_instruments_active_token UNIQUE (active_unique_fee_token),
+    -- unicidade de settled_unique_lock e idempotency_key via unique=True nas colunas,
+    -- sem constraints nomeadas.
     CONSTRAINT fk_payment_instruments_fee FOREIGN KEY (fee_requirement_id) REFERENCES fee_requirements(id) ON DELETE RESTRICT,
-    CONSTRAINT chk_payment_instruments_method CHECK (method IN ('pix', 'bank_slip', 'manual'))
+    CONSTRAINT chk_payment_instruments_method CHECK (method IN ('pix', 'bank_slip', 'manual')),
+    CONSTRAINT chk_payment_instruments_state CHECK (
+        state IN (
+            'created', 'active', 'paid', 'expired', 'canceled', 'superseded',
+            'failed', 'manual_confirmed', 'requires_review'
+        )
+    ),
+    CONSTRAINT chk_payment_instruments_active_token CHECK (
+        (state IN ('created', 'active') AND active_unique_fee_token = fee_requirement_id)
+        OR (state NOT IN ('created', 'active') AND active_unique_fee_token IS NULL)
+    ),
+    CONSTRAINT chk_payment_instruments_settled_lock CHECK (
+        (state IN ('paid', 'manual_confirmed') AND settled_unique_lock = fee_requirement_id)
+        OR (state NOT IN ('paid', 'manual_confirmed') AND settled_unique_lock IS NULL)
+    )
 );
 ```
 
@@ -605,21 +658,18 @@ CREATE TABLE pix_webhook_events (
     raw_payload JSONB NOT NULL,
     token_valid BOOLEAN NOT NULL DEFAULT FALSE,
     processed BOOLEAN NOT NULL DEFAULT FALSE,
+    processing_state VARCHAR(30) NOT NULL DEFAULT 'received',
     error_message TEXT NULL,
-    received_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    received_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT chk_pix_webhook_events_processing_state CHECK (
+        processing_state IN (
+            'received', 'verification_pending', 'confirmed', 'review', 'failed'
+        )
+    )
 );
 
-CREATE TABLE payment_events (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    application_id BIGINT NULL,
-    fee_requirement_id BIGINT NULL,
-    payment_instrument_id BIGINT NULL,
-    event_code VARCHAR(100) NOT NULL,
-    description TEXT NULL,
-    metadata JSONB NULL,
-    occurred_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+CREATE INDEX idx_pix_webhooks_reference ON pix_webhook_events(pix_reference);
 
 CREATE TABLE application_events (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
