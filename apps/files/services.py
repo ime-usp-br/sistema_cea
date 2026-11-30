@@ -17,6 +17,9 @@ from .models import FileAsset
 logger = logging.getLogger(__name__)
 
 TEMP_UPLOAD_PREFIX = "tmp/uploads/"
+PSEUDONYM_TEMP_PREFIX = "tmp/pseudonymization/"
+PSEUDONYM_FINAL_PREFIX = "pseudonimizado/"
+PSEUDONYM_CUSTODY_PREFIX = "custodia-pseudonimizacao/"
 
 
 def _sanitize_filename(filename: str | None) -> str:
@@ -134,6 +137,45 @@ def _iter_storage_keys(prefix: str) -> Iterator[str]:
         yield from _iter_storage_keys(f"{prefix}{directory}/")
 
 
+def iter_storage_keys(prefix: str) -> Iterator[str]:
+    """Expõe a varredura de storage para a limpeza de resíduos de privacidade."""
+    yield from _iter_storage_keys(prefix)
+
+
+def storage_key_exists(storage_key: str | None) -> bool:
+    if not storage_key:
+        return False
+    try:
+        return default_storage.exists(storage_key)
+    except (NotImplementedError, OSError):
+        return False
+
+
+def storage_key_is_older_than(storage_key: str, min_age_seconds: int) -> bool:
+    """True quando a chave já pode ser removida (idade mínima atingida)."""
+    if min_age_seconds <= 0:
+        return True
+    try:
+        modified_at = default_storage.get_modified_time(storage_key)
+    except (NotImplementedError, AttributeError, OSError):
+        return True
+    return (timezone.now() - modified_at).total_seconds() >= min_age_seconds
+
+
+def delete_storage_key(storage_key: str | None) -> bool:
+    """Remove uma chave logando (sem silenciar) eventuais falhas de storage."""
+    if not storage_key:
+        return False
+    try:
+        if not default_storage.exists(storage_key):
+            return False
+        default_storage.delete(storage_key)
+    except Exception:  # noqa: BLE001 - nova execução da limpeza reprocessa
+        logger.exception("Falha ao remover chave de storage %s.", storage_key)
+        return False
+    return True
+
+
 def finalize_pending_refund_receipts() -> int:
     """Reprocessa comprovantes que ficaram em chave temporária."""
     finalized = 0
@@ -168,6 +210,98 @@ def delete_orphan_temp_uploads(*, min_age_seconds: int = 3600) -> int:
             default_storage.delete(storage_key)
             removed += 1
     return removed
+
+
+def store_pseudonymization_temp(*, asset_id: Any, content: bytes) -> str:
+    """Grava o conteúdo pseudonimizado em chave temporária.
+
+    A promoção para ``pseudonimizado/`` ocorre apenas no ``on_commit`` da
+    transação que atualizou o ``FileAsset``; em rollback a chave é removida.
+    """
+    temp_key = f"{PSEUDONYM_TEMP_PREFIX}{asset_id}/{uuid.uuid4().hex}.bin"
+    return default_storage.save(temp_key, ContentFile(content))
+
+
+def finalize_pseudonymized_asset(
+    *, asset_id: Any, temp_key: str, original_key: str | None = None
+) -> bool:
+    """Promove a chave temporária para a chave definitiva pseudonimizada.
+
+    A remoção da chave temporária e do arquivo original com PII é reprocessável:
+    falhas são logadas (nunca silenciadas) e uma nova execução da limpeza volta a
+    tentar, usando o ``original_storage_key`` registrado no payload de custódia.
+    """
+    asset = FileAsset.objects.filter(pk=asset_id).first()
+    if asset is None:
+        delete_storage_key(temp_key)
+        return False
+    final_key = f"{PSEUDONYM_FINAL_PREFIX}{asset_id}/{uuid.uuid4().hex}.bin"
+    with default_storage.open(temp_key, "rb") as handle:
+        stored_key = default_storage.save(final_key, handle)
+    FileAsset.objects.filter(pk=asset_id).update(storage_key=stored_key)
+    delete_storage_key(temp_key)
+    if original_key and not original_key.startswith(PSEUDONYM_FINAL_PREFIX):
+        delete_storage_key(original_key)
+    return True
+
+
+def delete_pseudonymization_temp(storage_key: str | None) -> None:
+    """Remove uma chave temporária de pseudonimização (rollback/cancelamento)."""
+    if not storage_key or not storage_key.startswith(PSEUDONYM_TEMP_PREFIX):
+        return
+    delete_storage_key(storage_key)
+
+
+def store_pseudonymized_custody(
+    *, subject_hash: str, asset_id: Any, content: bytes
+) -> str:
+    """Grava o conteúdo original cifrado em custódia de armazenamento."""
+    custody_key = (
+        f"{PSEUDONYM_CUSTODY_PREFIX}{subject_hash}/"
+        f"{asset_id}-{uuid.uuid4().hex}.bin"
+    )
+    return default_storage.save(custody_key, ContentFile(content))
+
+
+def read_pseudonymized_custody(storage_key: str) -> bytes:
+    """Lê o conteúdo cifrado mantido sob custódia de chave."""
+    with default_storage.open(storage_key, "rb") as handle:
+        return handle.read()
+
+
+def delete_pseudonymized_custody(storage_key: str | None) -> None:
+    """Remove um conteúdo de custódia (rollback)."""
+    if not storage_key or not storage_key.startswith(PSEUDONYM_CUSTODY_PREFIX):
+        return
+    delete_storage_key(storage_key)
+
+
+def cleanup_pseudonymization_residues(*, min_age_seconds: int = 3600) -> int:
+    """Limpa resíduos de pseudonimização de forma idempotente.
+
+    Chaves temporárias referenciadas por um ``FileAsset`` pendente de commit
+    são promovidas; chaves órfãs são removidas. Isso cobre falhas parciais
+    entre a gravação do arquivo e o commit da transação.
+    """
+    cleaned = 0
+    for storage_key in list(_iter_storage_keys(PSEUDONYM_TEMP_PREFIX)):
+        asset = FileAsset.objects.filter(storage_key=storage_key).first()
+        if asset is not None:
+            try:
+                if finalize_pseudonymized_asset(
+                    asset_id=asset.pk, temp_key=storage_key
+                ):
+                    cleaned += 1
+            except Exception:  # noqa: BLE001 - nova execução reprocessa
+                logger.exception(
+                    "Falha ao finalizar resíduo de pseudonimização %s.", storage_key
+                )
+            continue
+        if not storage_key_is_older_than(storage_key, min_age_seconds):
+            continue
+        if delete_storage_key(storage_key):
+            cleaned += 1
+    return cleaned
 
 
 def create_file_asset_from_bytes(

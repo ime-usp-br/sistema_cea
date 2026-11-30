@@ -93,6 +93,12 @@ x-app-environment: &app-environment
   # Simulação de pagamento: permitida em dev/homolog, proibida em prod.
   ALLOW_PAYMENT_SIMULATION: "${ALLOW_PAYMENT_SIMULATION:-False}"
 
+  # --- Privacidade / custódia de chave (RGN-015) --------------------------
+  # JSON {"<versao>": "<chave base64/hex de 32 bytes>"}. Nunca no banco:
+  # vive apenas em env/secret manager, com custódia separada segurança x DBA.
+  PSEUDONYMIZATION_KEYS: "${PSEUDONYMIZATION_KEYS:-}"
+  PSEUDONYMIZATION_ACTIVE_VERSION: "${PSEUDONYMIZATION_ACTIVE_VERSION:-}"
+
   # --- Pix (WSPIX) --------------------------------------------------------
   PIX_BASE_URL: "${PIX_BASE_URL:-}"
   PIX_USERNAME: "${PIX_USERNAME:-}"

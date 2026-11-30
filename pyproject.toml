@@ -21,6 +21,7 @@ celery = "^5.3"
 redis = "^5.0"
 zeep = "^4.3.3"
 openpyxl = "^3.1.5"
+cryptography = "^50.0.0"
 
 [tool.poetry.group.dev.dependencies]
 ruff = "*"
