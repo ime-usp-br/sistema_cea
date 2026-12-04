@@ -6,8 +6,11 @@ import json
 import logging
 import os
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from typing import Any, cast
 
+from core.celery import keep_django_logging
+from core.gunicorn_logging import DjangoLogger
 from core.logging import JsonFormatter, MultiProcessRotatingFileHandler
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -96,3 +99,34 @@ class StructuredLoggingTests(SimpleTestCase):
         ):
             self.assertNotIn(secret, text)
         self.assertIn("***", text)
+
+
+class CoreLoggingIntegrationTests(SimpleTestCase):
+    # TST-LOG-002
+    def test_TST_LOG_002_gunicorn_propaga_para_handlers_do_django(self) -> None:
+        logger = DjangoLogger.__new__(DjangoLogger)
+        logger.error_log = logging.getLogger("tst.gunicorn.error")
+        logger.access_log = logging.getLogger("tst.gunicorn.access")
+
+        logger.setup(SimpleNamespace(loglevel="debug"))
+
+        self.assertEqual(logger.error_log.level, logging.DEBUG)
+        self.assertEqual(logger.access_log.level, logging.INFO)
+        self.assertTrue(logger.error_log.propagate)
+        self.assertTrue(logger.access_log.propagate)
+
+    # TST-LOG-003
+    def test_TST_LOG_003_gunicorn_nivel_desconhecido_cai_para_info(self) -> None:
+        logger = DjangoLogger.__new__(DjangoLogger)
+        logger.error_log = logging.getLogger("tst.gunicorn.default")
+        logger.access_log = logging.getLogger("tst.gunicorn.default.access")
+
+        logger.setup(SimpleNamespace())
+        self.assertEqual(logger.error_log.level, logging.INFO)
+
+        logger.setup(SimpleNamespace(loglevel="nonsense"))
+        self.assertEqual(logger.error_log.level, logging.INFO)
+
+    # TST-LOG-004
+    def test_TST_LOG_004_celery_preserva_logging_do_django(self) -> None:
+        self.assertTrue(keep_django_logging(sender=None))
