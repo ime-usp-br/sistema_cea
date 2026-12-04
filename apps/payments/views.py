@@ -443,7 +443,7 @@ class OverdueBillingListView(RoleRequiredMixin, View):
     template_name = "payments/overdue_list.html"
 
     def get(self, request):
-        terms = list(AcademicTerm.objects.all())
+        terms = list(AcademicTerm.objects.order_by("-year", "-period"))
         raw_term = request.GET.get("term") or request.GET.get("semester_id")
         selected_term = None if raw_term == "all" else resolve_term(request)
         rows = _overdue_service.build_overdue_rows(term=selected_term)
