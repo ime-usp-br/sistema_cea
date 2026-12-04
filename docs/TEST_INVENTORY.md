@@ -207,6 +207,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-IMP-107 | `apps/imports/test_sql_dump.py` | `test_read_dump_extrai_tabelas` |
 | TST-IMP-LINK-001 | `apps/imports/tests.py` | `test_TST_IMP_LINK_001_normaliza_link_sem_esquema` |
 | TST-IMP-LINK-002 | `apps/imports/tests.py` | `test_TST_IMP_LINK_002_rejeita_link_invalido_ou_perigoso` |
+| TST-LOG-001 | `apps/base/test_logging.py` | `test_TST_LOG_001_rotacao_de_arquivo_multiprocesso` |
 | TST-MEET-001 | `apps/meetings/test_screenings.py` | `test_TST_MEET_001_TRIAGENS_filtra_por_semestre_atual_por_default` |
 | TST-MEET-002 | `apps/meetings/test_screenings.py` | `test_TST_MEET_002_REUNIOES_nao_tem_coluna_taxa_projeto` |
 | TST-MEET-003 | `apps/meetings/test_screenings.py` | `test_TST_MEET_003_TRIAGENS_exibe_taxa_projeto_para_secretaria` |

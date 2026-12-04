@@ -16,6 +16,7 @@ import os
 import sys
 from datetime import date
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote_plus, urlparse
 
 import environ
@@ -448,6 +449,10 @@ CELERY_TASK_ALWAYS_EAGER = env.bool('CELERY_TASK_ALWAYS_EAGER', default=False)
 CELERY_TASK_EAGER_PROPAGATES = env.bool(
     'CELERY_TASK_EAGER_PROPAGATES', default=True
 )
+# Nível dos loggers do Celery. O worker/beat usam o LOGGING do Django
+# (core/celery.py silencia a reconfiguração do Celery), então o nível é
+# aplicado no dict LOGGING abaixo.
+CELERY_LOG_LEVEL = env('CELERY_LOG_LEVEL', default='INFO').upper()
 CELERY_BEAT_SCHEDULE = {
     # Paridade com o cron do legado (Console/Kernel.php, a cada 15 min): varre
     # os boletos emitidos e consulta a situação no gateway, desbloqueando o
@@ -648,20 +653,54 @@ if PAYMENT_GATEWAY_FAKE and (
 
 # ---- Logs estruturados (TS-NFR-003) ----
 LOG_LEVEL = env('LOG_LEVEL', default='INFO')
+# Diretório de logs persistentes (volume da stack). Vazio = apenas stdout.
+LOG_DIR = env('LOG_DIR', default='').strip()
+LOG_FILE_NAME = env('LOG_FILE_NAME', default='app.log').strip() or 'app.log'
+LOG_FILE_MAX_BYTES = env.int('LOG_FILE_MAX_BYTES', default=10 * 1024 * 1024)
+LOG_FILE_BACKUP_COUNT = env.int('LOG_FILE_BACKUP_COUNT', default=5)
+
+_log_handlers: dict[str, Any] = {
+    'console': {
+        'class': 'logging.StreamHandler',
+        'formatter': 'json',
+    },
+}
+_log_root_handlers = ['console']
+
+if LOG_DIR:
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+    except OSError:
+        LOG_DIR = ''
+    else:
+        _log_handlers['file'] = {
+            'class': 'core.logging.MultiProcessRotatingFileHandler',
+            'filename': os.path.join(LOG_DIR, LOG_FILE_NAME),
+            'maxBytes': LOG_FILE_MAX_BYTES,
+            'backupCount': LOG_FILE_BACKUP_COUNT,
+            'encoding': 'utf-8',
+            'formatter': 'json',
+            'delay': True,
+        }
+        _log_root_handlers.append('file')
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
     'formatters': {
         'json': {'()': 'core.logging.JsonFormatter'},
     },
-    'handlers': {
-        'console': {
-            'class': 'logging.StreamHandler',
-            'formatter': 'json',
+    'handlers': _log_handlers,
+    'loggers': {
+        # Celery não reconfigura o root (core/celery.py); aplica-se o nível
+        # configurado e os records seguem para os handlers do root.
+        'celery': {
+            'level': CELERY_LOG_LEVEL,
+            'propagate': True,
         },
     },
     'root': {
-        'handlers': ['console'],
+        'handlers': _log_root_handlers,
         'level': LOG_LEVEL,
     },
 }

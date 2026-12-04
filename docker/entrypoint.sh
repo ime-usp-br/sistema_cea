@@ -45,6 +45,17 @@ if [ -z "$DJANGO_ENV" ]; then
 fi
 WEB_PORT="${WEB_PORT:-8000}"
 
+# Logs persistentes em volume (LOG_DIR). Quando não gravável, cai para stdout.
+LOG_DIR="${LOG_DIR:-}"
+if [ -n "$LOG_DIR" ]; then
+    if mkdir -p "$LOG_DIR" 2>/dev/null && [ -w "$LOG_DIR" ]; then
+        log "Logs persistentes em ${LOG_DIR}."
+    else
+        log "AVISO: LOG_DIR '${LOG_DIR}' não é gravável; usando apenas stdout."
+        LOG_DIR=""
+    fi
+fi
+
 case "${CONTAINER_ROLE}" in
     web | worker | beat) ;;
     *) die "CONTAINER_ROLE inválido: '${CONTAINER_ROLE}' (use web, worker ou beat)." ;;
@@ -128,12 +139,15 @@ fi
 
 if [ "${DJANGO_ENV}" = "production" ]; then
     log "Iniciando Gunicorn em 0.0.0.0:${WEB_PORT}..."
+    # DjangoLogger mantém gunicorn.access/error no LOGGING do Django, que grava
+    # no volume de logs com rotação e segurança multiprocesso.
     exec gunicorn core.wsgi:application \
         --bind "0.0.0.0:${WEB_PORT}" \
         --workers "${GUNICORN_WORKERS:-3}" \
         --timeout "${GUNICORN_TIMEOUT:-60}" \
         --max-requests "${GUNICORN_MAX_REQUESTS:-1000}" \
         --max-requests-jitter "${GUNICORN_MAX_REQUESTS_JITTER:-100}" \
+        --logger-class core.gunicorn_logging.DjangoLogger \
         --access-logfile - \
         --error-logfile -
 fi
