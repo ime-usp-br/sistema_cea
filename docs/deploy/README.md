@@ -39,7 +39,12 @@ O `beszel-agent`, quando usado, entra por overlay explícito
 - A aplicação **não publica portas**. O NPM alcança o container pelo alias
   estável `sistema-cea-<APP_ENV>-web` na rede `web`.
 - O Redis é broker/cache interno da stack (não é banco de dados) e não é exposto.
-- Logs vão para stdout/stderr (rotação 10 MB × 3); healthcheck em `/health/live/`.
+- Logs vão para stdout/stderr (rotação 10 MB × 3) **e** para arquivos
+  persistentes no volume `logs` (`/app/logs`): `web.log` (inclui acesso/erro
+  do Gunicorn), `worker.log` e `beat.log` (Celery), e, no Redis,
+  `/data/redis.log` (volume `redis_data`). A rotação dos arquivos da aplicação
+  é controlada por `LOG_FILE_MAX_BYTES`/`LOG_FILE_BACKUP_COUNT` (10 MB × 5 por
+  padrão). Healthcheck em `/health/live/`.
 
 ### Por que `web` também está na rede `default`
 

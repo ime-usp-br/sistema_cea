@@ -87,7 +87,7 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY . .
 
-RUN mkdir -p staticfiles media backups \
+RUN mkdir -p staticfiles media backups logs \
     && chmod +x docker/entrypoint.sh scripts/*.sh \
     && chown -R appuser:appgroup /app
 

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+from tempfile import TemporaryDirectory
 from typing import Any, cast
 
-from core.logging import JsonFormatter
+from core.logging import JsonFormatter, MultiProcessRotatingFileHandler
 from django.conf import settings
 from django.test import SimpleTestCase
 
@@ -41,6 +43,31 @@ class StructuredLoggingTests(SimpleTestCase):
         self.assertEqual(
             logging_config["handlers"]["console"]["formatter"], "json"
         )
+
+    def test_TST_LOG_001_rotacao_de_arquivo_multiprocesso(self) -> None:
+        """TST-LOG-001: handler de arquivo rotaciona com limite de tamanho."""
+        with TemporaryDirectory() as tmp:
+            log_path = os.path.join(tmp, "app.log")
+            handler = MultiProcessRotatingFileHandler(
+                log_path, maxBytes=1024, backupCount=2, delay=True
+            )
+            handler.setFormatter(JsonFormatter())
+            logger = logging.getLogger("tst.log.rotation")
+            logger.setLevel(logging.INFO)
+            logger.addHandler(handler)
+            logger.propagate = False
+            try:
+                for index in range(100):
+                    logger.info("linha %s", index)
+            finally:
+                logger.removeHandler(handler)
+                handler.close()
+
+            self.assertTrue(os.path.exists(log_path))
+            self.assertTrue(os.path.exists(f"{log_path}.lock"))
+            self.assertTrue(os.path.exists(f"{log_path}.1"))
+            for name in os.listdir(tmp):
+                self.assertLessEqual(os.path.getsize(os.path.join(tmp, name)), 2048)
 
     def test_TS_INT_006_segredos_nao_aparecem_em_logs(self) -> None:
         record = logging.LogRecord(

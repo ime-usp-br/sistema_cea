@@ -14,7 +14,7 @@ export APP_IMAGE
 FILE ?=
 RESTORE_ARGS ?=
 
-.PHONY: help up up-local pull down migrate seed test test-e2e logs ps health config config-monitoring prod-check scan sbom shell db-check backup-db restore-db
+.PHONY: help up up-local pull down migrate seed test test-e2e logs logs-files ps health config config-monitoring prod-check scan sbom shell db-check backup-db restore-db
 
 help:
 	@echo "Alvos disponíveis:"
@@ -27,6 +27,7 @@ help:
 	@echo "  test          Roda pytest na stack isolada de testes"
 	@echo "  test-e2e      Roda a suíte E2E de navegador (stack descartável)"
 	@echo "  logs          Acompanha logs de web e worker"
+	@echo "  logs-files    Lista os arquivos de log persistentes no volume logs"
 	@echo "  ps            Status dos serviços"
 	@echo "  health        Valida o healthcheck da aplicação"
 	@echo "  config        Valida docker compose config"
@@ -68,6 +69,9 @@ test-e2e:
 
 logs:
 	$(COMPOSE) -f $(COMPOSE_FILE) logs -f --tail=200 web worker
+
+logs-files:
+	$(COMPOSE) -f $(COMPOSE_FILE) exec $(APP_SERVICE) sh -c 'ls -lh "$${LOG_DIR:-/app/logs}"'
 
 ps:
 	$(COMPOSE) -f $(COMPOSE_FILE) ps

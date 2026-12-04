@@ -5,9 +5,16 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import os
 import re
 from datetime import UTC, datetime
+from logging.handlers import RotatingFileHandler
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - POSIX é o alvo de deploy.
+    fcntl = None  # type: ignore[assignment]
 
 SENSITIVE_KEY_RE = re.compile(
     r"(?i)\b(password|senha|token|secret|authorization|api[_-]?key|x-password)\b"
@@ -56,6 +63,48 @@ class JsonFormatter(logging.Formatter):
                 redact_sensitive(self.formatException(record.exc_info))
             )
         return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+class MultiProcessRotatingFileHandler(RotatingFileHandler):
+    """RotatingFileHandler seguro entre processos (Gunicorn/Celery).
+
+    O ``RotatingFileHandler`` padrão não é seguro para múltiplos processos:
+    enquanto um rotaciona, os demais seguem escrevendo no descritor antigo.
+    Aqui a escrita e a rotação são serializadas por ``flock`` em um arquivo
+    ``.lock`` ao lado do log, mantendo o volume de logs limitado.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        filename = kwargs.get("filename") or (args[0] if args else "")
+        self._lock_path = f"{filename}.lock"
+        kwargs.setdefault("delay", True)
+        super().__init__(*args, **kwargs)
+        self._lock_fd: int | None = None
+        if fcntl is not None and filename:
+            try:
+                self._lock_fd = os.open(
+                    self._lock_path, os.O_CREAT | os.O_RDWR, 0o600
+                )
+            except OSError:
+                self._lock_fd = None
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if fcntl is None or self._lock_fd is None:
+            super().emit(record)
+            return
+        fcntl.flock(self._lock_fd, fcntl.LOCK_EX)
+        try:
+            super().emit(record)
+        finally:
+            fcntl.flock(self._lock_fd, fcntl.LOCK_UN)
+
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            if self._lock_fd is not None:
+                os.close(self._lock_fd)
+                self._lock_fd = None
 
 
 REQUEST_ID_CTX: contextvars.ContextVar[str | None] = contextvars.ContextVar(
