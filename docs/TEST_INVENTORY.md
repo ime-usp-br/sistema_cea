@@ -208,6 +208,9 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-IMP-LINK-001 | `apps/imports/tests.py` | `test_TST_IMP_LINK_001_normaliza_link_sem_esquema` |
 | TST-IMP-LINK-002 | `apps/imports/tests.py` | `test_TST_IMP_LINK_002_rejeita_link_invalido_ou_perigoso` |
 | TST-LOG-001 | `apps/base/test_logging.py` | `test_TST_LOG_001_rotacao_de_arquivo_multiprocesso` |
+| TST-LOG-002 | `apps/base/test_logging.py` | `test_TST_LOG_002_gunicorn_propaga_para_handlers_do_django` |
+| TST-LOG-003 | `apps/base/test_logging.py` | `test_TST_LOG_003_gunicorn_nivel_desconhecido_cai_para_info` |
+| TST-LOG-004 | `apps/base/test_logging.py` | `test_TST_LOG_004_celery_preserva_logging_do_django` |
 | TST-MEET-001 | `apps/meetings/test_screenings.py` | `test_TST_MEET_001_TRIAGENS_filtra_por_semestre_atual_por_default` |
 | TST-MEET-002 | `apps/meetings/test_screenings.py` | `test_TST_MEET_002_REUNIOES_nao_tem_coluna_taxa_projeto` |
 | TST-MEET-003 | `apps/meetings/test_screenings.py` | `test_TST_MEET_003_TRIAGENS_exibe_taxa_projeto_para_secretaria` |
@@ -287,6 +290,14 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-PAY-115 | `apps/payments/test_ctn_waiver_hardening.py` | `test_TST_PAY_115_isencao_aborta_em_confirmacao_concorrente` |
 | TST-PAY-CONC-001 | `apps/payments/test_ctn_settlement.py` | `test_TST_PAY_CONC_001_dois_pagamentos_simultaneos_preservam_paid_amount` |
 | TST-PAY-CONC-002 | `apps/payments/test_ctn_settlement.py` | `test_TST_PAY_CONC_002_quitado_sem_lock_e_rejeitado_pelo_banco` |
+| TST-PAYER-001 | `apps/payments/test_payer.py` | `test_TST_PAYER_001_usa_cpf_do_candidato_como_pf` |
+| TST-PAYER-002 | `apps/payments/test_payer.py` | `test_TST_PAYER_002_usa_cnpj_do_candidato_como_pj` |
+| TST-PAYER-003 | `apps/payments/test_payer.py` | `test_TST_PAYER_003_cai_para_documento_do_owner` |
+| TST-PAYER-004 | `apps/payments/test_payer.py` | `test_TST_PAYER_004_sem_documento_nao_estrangeiro` |
+| TST-PAYER-005 | `apps/payments/test_payer.py` | `test_TST_PAYER_005_estrangeiro_sem_cpf_usa_cnpj_institucional` |
+| TST-PAYER-006 | `apps/payments/test_payer.py` | `test_TST_PAYER_006_cnpj_institucional_invalido_falha` |
+| TST-PAYER-007 | `apps/payments/test_payer.py` | `test_TST_PAYER_007_nome_institucional_ausente_falha` |
+| TST-PAYER-008 | `apps/payments/test_payer.py` | `test_TST_PAYER_008_estrangeiro_com_cpf_nao_usa_institucional` |
 | TST-PIX-001 | `apps/pix/tests.py` | `test_webhook_endpoint_confirma_pagamento` |
 | TST-PIX-002 | `apps/pix/tests.py` | `test_webhook_endpoint_token_invalido_rejeitado` |
 | TST-PIX-003 | `apps/pix/tests.py` | `test_owner_pode_ver_a_pagina` |
@@ -348,7 +359,7 @@ em `TEST_SCENARIOS.md`; testes de infraestrutura/complementares usam `TST-*`.
 | TST-SEC-106 | `apps/users/test_security_hardening.py` | `test_TST_SEC_106_comandos_dev_bloqueados_em_prod` |
 | TST-SET-002 | `apps/payments/test_ctn_settlement.py` | `test_TST_SET_002_pagamento_manual_acima_do_valor_vai_para_revisao` |
 | TST-TERM-001 | `apps/terms/test_current.py` | `test_TST_TERM_001_CURRENT_ordena_por_ano_desc_segundo_dentro_do_ano` |
-| TST-TERM-002 | `apps/terms/test_current.py` | `test_TST_TERM_002_CURRENT_regressao_first_nao_eh_atual_quando_segundo_existe` |
+| TST-TERM-002 | `apps/terms/test_current.py` | `test_TST_TERM_002_LISTA_ordem_cronologica_decrescente` |
 | TST-TERM-003 | `apps/terms/test_current.py` | `test_TST_TERM_003_RESOLVE_lhe_term_e_semester_id` |
 | TST-TERM-004 | `apps/terms/test_current.py` | `test_TST_TERM_004_RESOLVE_fallback_ao_atual` |
 | TST-TERM-005 | `apps/terms/test_current.py` | `test_TST_TERM_005_FILTER_ID_retorna_bruto` |
