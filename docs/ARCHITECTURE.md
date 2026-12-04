@@ -1402,6 +1402,9 @@ Observações:
 - `valor` em formato pt-BR;
 - `docPesOrg` apenas números;
 - `tipoPessoa` pode ser `PF` ou `PJ`;
+- candidato com `is_foreigner_without_cpf=True` e sem CPF usa o CNPJ
+  institucional (`PAYMENT_FOREIGNER_CNPJ`) como `PJ`, com
+  `PAYMENT_FOREIGNER_NAME` no lugar do nome do pesquisador;
 - dados financeiros de produção devem vir de configuração.
 
 ---
@@ -1630,8 +1633,8 @@ Campos importantes:
 | `valorDocumento` | formato `80.00` |
 | `dataVencimentoBoleto` | formato `dd/mm/aaaa` |
 | `tipoSacado` | `PF` ou `PJ` |
-| `cpfCnpj` | apenas números |
-| `nomeSacado` | nome do pagador |
+| `cpfCnpj` | apenas números; estrangeiro sem CPF usa o CNPJ institucional (`PAYMENT_FOREIGNER_CNPJ`) |
+| `nomeSacado` | nome do pagador; estrangeiro sem CPF usa `PAYMENT_FOREIGNER_NAME` |
 | `instrucoesObjetoCobranca` | instruções |
 
 Vencimento padrão:

@@ -9,9 +9,9 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from applications.models import ServiceApplication
 from files.services import create_file_asset_from_bytes
 from payments.models import FeeRequirement, PaymentInstrument
+from payments.payer import resolve_payer
 from payments.services import (
     PaymentOrchestrationService,
     advance_lifecycle_after_application_fee,
@@ -95,16 +95,6 @@ class PixPaymentService:
         self.gateway = gateway or get_pix_gateway()
         self.orchestration = orchestration or PaymentOrchestrationService()
 
-    def _payer_data(self, application: ServiceApplication) -> tuple[str, str, str]:
-        doc = application.tax_id or ""
-        if not doc and application.owner_id is not None:
-            owner = application.owner
-            doc = getattr(owner, "tax_id", "") or ""
-        digits = "".join(ch for ch in str(doc) if ch.isdigit())
-        tipo_pessoa = "PJ" if len(digits) > 11 else "PF"
-        nome = application.researcher_name
-        return tipo_pessoa, digits, nome
-
     def generate_pix_for_fee(
         self,
         *,
@@ -142,12 +132,12 @@ class PixPaymentService:
                 return pix
 
         application = fee_requirement.application
-        tipo_pessoa, doc, nome = self._payer_data(application)
+        payer = resolve_payer(application)
         protocol = application.protocol
         payload = {
-            "tipoPessoa": tipo_pessoa,
-            "docPesOrg": doc,
-            "nomePesOrg": nome,
+            "tipoPessoa": payer.person_type,
+            "docPesOrg": payer.tax_id,
+            "nomePesOrg": payer.name,
             "valor": format_ptbr_amount(fee_requirement.amount),
             "infoCobranca": f"CEA {protocol} {fee_requirement.get_fee_type_display()}",
             "expiracao": settings.PIX_EXPIRATION_SECONDS,
@@ -186,8 +176,8 @@ class PixPaymentService:
                 external_status=str(result.get("status", "ativo")),
                 generated_at=generated_at,
                 expires_at=expires_at,
-                payer_name=result.get("payer_name") or nome,
-                payer_tax_id=result.get("payer_tax_id") or doc,
+                payer_name=result.get("payer_name") or payer.name,
+                payer_tax_id=result.get("payer_tax_id") or payer.tax_id,
                 bank_return_code=result.get("retornoBancario"),
             )
             # A imagem do QR é opcional: o payload copia-e-cola já permite o
@@ -221,6 +211,9 @@ class PixPaymentService:
                     "pix_reference": pix_reference,
                     "amount": str(fee_requirement.amount),
                     "expires_at": expires_at.isoformat(),
+                    "payer_document_source": (
+                        "institution_cnpj" if payer.is_institution else "application"
+                    ),
                 },
             )
         return pix

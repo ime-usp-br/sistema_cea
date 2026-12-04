@@ -90,6 +90,50 @@ class PixScenarioTests(TestCase):
             captured["codigoUnidadeDespesa"], 1
         )
 
+    # ------------------------------------------------------------------
+    # TS-PIX-013 — Estrangeiro sem CPF usa o CNPJ institucional
+    # ------------------------------------------------------------------
+
+    @override_settings(
+        PAYMENT_FOREIGNER_CNPJ="63025530000880",
+        PAYMENT_FOREIGNER_NAME="IME-USP",
+    )
+    def test_TS_PIX_013_estrangeiro_sem_cpf_usa_cnpj_do_ime(self) -> None:
+        foreigner = User.objects.create_user(
+            username="foreigner_pix",
+            email="foreigner_pix@example.com",
+            password="pass",
+        )
+        application = ApplicationSubmissionService().create_application(
+            term=self.term,
+            owner=foreigner,
+            modality="consultation",
+            researcher_name="John Foreigner",
+            contact_email="john@example.com",
+            is_foreigner_without_cpf=True,
+        )
+        captured: dict = {}
+
+        def fake_generate(payload):
+            captured.update(payload)
+            return PIX_RESULT
+
+        with patch("pix.gateways.PixGateway.generate_pix", side_effect=fake_generate):
+            pix = self.service.generate_pix_for_fee(
+                fee_requirement=self.get_fee(application),
+                created_by=foreigner,
+            )
+        self.assertEqual(captured["tipoPessoa"], "PJ")
+        self.assertEqual(captured["docPesOrg"], "63025530000880")
+        self.assertEqual(captured["nomePesOrg"], "IME-USP")
+        self.assertEqual(pix.payer_tax_id, "63025530000880")
+        self.assertTrue(
+            application.events.filter(
+                event_code="pix.generated",
+                metadata__payer_document_source="institution_cnpj",
+            ).exists()
+        )
+
     # A autenticação do gateway é coberta por
     # ``PixGatewayContractTests.test_headers_autenticacao_enviados`` (valores reais).
 

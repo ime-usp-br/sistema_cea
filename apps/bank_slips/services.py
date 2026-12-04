@@ -11,6 +11,7 @@ from django.utils import timezone
 from files.services import create_file_asset_from_bytes
 from notifications.services import NotificationService
 from payments.models import FeeRequirement, PaymentInstrument
+from payments.payer import resolve_payer
 from payments.services import (
     PaymentOrchestrationService,
     advance_lifecycle_after_application_fee,
@@ -36,15 +37,6 @@ class BankSlipPaymentService:
     ) -> None:
         self.gateway = gateway or get_bank_slip_gateway()
         self.orchestration = orchestration or PaymentOrchestrationService()
-
-    def _payer_data(self, application) -> tuple[str, str, str]:
-        doc = application.tax_id or ""
-        if not doc and application.owner_id is not None:
-            owner = application.owner
-            doc = getattr(owner, "tax_id", "") or ""
-        digits = "".join(ch for ch in str(doc) if ch.isdigit())
-        tipo = "PJ" if len(digits) > 11 else "PF"
-        return tipo, digits, application.researcher_name
 
     def generate_bank_slip_for_fee(
         self,
@@ -83,7 +75,7 @@ class BankSlipPaymentService:
                 return slip
 
         application = fee_requirement.application
-        tipo, cpf_cnpj, nome = self._payer_data(application)
+        payer = resolve_payer(application)
         due = now.date() + timedelta(days=settings.BANK_SLIP_DUE_DAYS)
         valor = f"{fee_requirement.amount:.2f}"
         payload = {
@@ -92,9 +84,9 @@ class BankSlipPaymentService:
             "estruturaHierarquica": settings.BANK_SLIP_ESTRUTURA_HIERARQUICA,
             "valorDocumento": valor,
             "dataVencimentoBoleto": due.strftime("%d/%m/%Y"),
-            "tipoSacado": tipo,
-            "cpfCnpj": cpf_cnpj,
-            "nomeSacado": nome,
+            "tipoSacado": payer.person_type,
+            "cpfCnpj": payer.tax_id,
+            "nomeSacado": payer.name[:60],
             "instrucoesObjetoCobranca": "Pagamento referente à taxa de inscrição.",
             "informacoesBoletoSacado": settings.BANK_SLIP_SACADO_INFO,
         }
@@ -133,6 +125,9 @@ class BankSlipPaymentService:
                     "bank_slip_reference": reference,
                     "amount": valor,
                     "due_date": due.isoformat(),
+                    "payer_document_source": (
+                        "institution_cnpj" if payer.is_institution else "application"
+                    ),
                 },
             )
         return slip
