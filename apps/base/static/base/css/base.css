@@ -748,15 +748,47 @@ h3 {
     width: 1%;
 }
 
-.table .actions > a,
-.table .actions > form {
+.table .actions > a {
     display: block;
+    margin-bottom: 0.35rem;
+}
+
+.table .actions > form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
     margin-bottom: 0.35rem;
 }
 
 .table .actions > form:last-child,
 .table .actions > a:last-child {
     margin-bottom: 0;
+}
+
+.table .actions form input[type="text"],
+.table .actions form input[type="search"],
+.table .actions form input[type="email"],
+.table .actions form input[type="number"],
+.table .actions form input[type="date"],
+.table .actions form select {
+    height: 2.05rem;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    font-family: inherit;
+    font-size: 0.85rem;
+    width: 11rem;
+    min-width: 8rem;
+}
+
+.table .actions form input:focus,
+.table .actions form select:focus {
+    outline: none;
+    border-color: var(--usp-blue-pri);
+    box-shadow: 0 0 0 3px rgba(16, 148, 171, 0.15);
 }
 
 .table .badge {
