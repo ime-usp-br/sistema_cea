@@ -622,6 +622,19 @@ BANK_SLIP_SACADO_INFO = env(
     default='Dúvidas: cea@ime.usp.br',
 )
 
+# ---- Pagador institucional (estrangeiro sem CPF) ----
+# Candidato estrangeiro sem CPF brasileiro não possui documento para os
+# gateways WSPIX/WS-Boleto. Nesse caso a cobrança é emitida com o CNPJ da
+# unidade (IME-USP) como pagador PJ. O valor deve conter apenas os 14 dígitos.
+PAYMENT_FOREIGNER_CNPJ = env(
+    'PAYMENT_FOREIGNER_CNPJ',
+    default='63025530000880',
+).strip()
+PAYMENT_FOREIGNER_NAME = env(
+    'PAYMENT_FOREIGNER_NAME',
+    default='Universidade de São Paulo - IME-USP',
+).strip()
+
 # ---- Gateways simulados (E2E) ----
 # Quando ligado, Pix e Boleto usam clientes em memória (sem rede). A stack E2E
 # define PAYMENT_GATEWAY_FAKE=True; em produção é proibido ligar.
@@ -847,6 +860,13 @@ def _boot_problems() -> list[str]:
         problems.append('SECRET_KEY fraca ou placeholder em homolog/prod.')
     if not PIX_WEBHOOK_TOKEN or PIX_WEBHOOK_TOKEN == 'dev-webhook-token':  # noqa: S105
         problems.append('PIX_WEBHOOK_TOKEN ausente ou default em homolog/prod.')
+    foreigner_tax_id = ''.join(
+        char for char in PAYMENT_FOREIGNER_CNPJ if char.isdigit()
+    )
+    if foreigner_tax_id and len(foreigner_tax_id) != 14:
+        problems.append(
+            'PAYMENT_FOREIGNER_CNPJ deve conter exatamente 14 dígitos.'
+        )
     if APP_ENV == 'prod':
         if _mail_driver in {'log', 'console'}:
             problems.append('MAIL_DRIVER=log/console não é permitido em produção.')

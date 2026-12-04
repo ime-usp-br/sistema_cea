@@ -223,6 +223,7 @@ Todas as chaves existem em todos os ambientes; apenas os valores mudam.
 | `ALLOW_PAYMENT_SIMULATION` | não | `true` | `true` | `false` | não | Proibida em prod |
 | `SENHAUNICA_*` | depende | credenciais dev | credenciais homolog | credenciais prod | **sim** | OAuth USP |
 | `PIX_*` / `BANK_SLIP_*` | depende | dev | homolog | prod | **sim** | Gateways |
+| `PAYMENT_FOREIGNER_CNPJ` / `PAYMENT_FOREIGNER_NAME` | não | CNPJ IME-USP | CNPJ IME-USP | CNPJ IME-USP | não | Pagador institucional de estrangeiro sem CPF |
 | `MAIL_*` | depende | `MAIL_DRIVER=log` | SMTP real | SMTP real | **sim** | Notificações |
 | `PSEUDONYMIZATION_KEYS` | sim (homolog/prod) | vazio (chave derivada) | mapa JSON | mapa JSON | **sim** | Custódia de chave; ver abaixo |
 | `PSEUDONYMIZATION_ACTIVE_VERSION` | sim (homolog/prod) | `dev`/vazio | versão ativa | versão ativa | não | Deve existir em `PSEUDONYMIZATION_KEYS` |

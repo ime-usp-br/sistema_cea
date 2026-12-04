@@ -155,6 +155,52 @@ class BankSlipScenarioTests(TestCase):
         )
 
     # ------------------------------------------------------------------
+    # TS-BSL-013 — Estrangeiro sem CPF usa o CNPJ institucional
+    # ------------------------------------------------------------------
+
+    @override_settings(
+        PAYMENT_FOREIGNER_CNPJ="63025530000880",
+        PAYMENT_FOREIGNER_NAME="IME-USP",
+    )
+    def test_TS_BSL_013_estrangeiro_sem_cpf_usa_cnpj_do_ime(self) -> None:
+        foreigner = User.objects.create_user(
+            username="foreigner_bsl",
+            email="foreigner_bsl@example.com",
+            password="pass",
+        )
+        application = ApplicationSubmissionService().create_application(
+            term=self.term,
+            owner=foreigner,
+            modality="consultation",
+            researcher_name="John Foreigner",
+            contact_email="john@example.com",
+            is_foreigner_without_cpf=True,
+        )
+        captured: dict = {}
+
+        def fake_gerar(payload):
+            captured.update(payload)
+            return SLIP_RESULT
+
+        with patch(
+            "bank_slips.gateways.BankSlipGateway.gerar_boleto",
+            side_effect=fake_gerar,
+        ):
+            self.service.generate_bank_slip_for_fee(
+                fee_requirement=self.get_fee(application),
+                created_by=foreigner,
+            )
+        self.assertEqual(captured["tipoSacado"], "PJ")
+        self.assertEqual(captured["cpfCnpj"], "63025530000880")
+        self.assertEqual(captured["nomeSacado"], "IME-USP")
+        self.assertTrue(
+            application.events.filter(
+                event_code="bank_slip.generated",
+                metadata__payer_document_source="institution_cnpj",
+            ).exists()
+        )
+
+    # ------------------------------------------------------------------
     # TS-BSL-003 — Consulta de situação
     # ------------------------------------------------------------------
 

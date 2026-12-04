@@ -1343,6 +1343,23 @@ Os testes devem considerar as seguintes regras operacionais:
 
 ---
 
+## TS-PIX-013 — Estrangeiro sem CPF usa o CNPJ institucional
+
+**Prioridade:** P0
+
+**Pré-condição:**
+- inscrição com `is_foreigner_without_cpf=True` e sem `tax_id` no candidato;
+- `PAYMENT_FOREIGNER_CNPJ`/`PAYMENT_FOREIGNER_NAME` configurados.
+
+**Resultado esperado:**
+- payload enviado ao WSPIX com `tipoPessoa=PJ`;
+- `docPesOrg` igual ao CNPJ institucional (somente dígitos);
+- `nomePesOrg` igual ao nome institucional configurado;
+- instrumento Pix salvo com o CNPJ institucional como `payer_tax_id`;
+- evento `pix.generated` registra `payer_document_source=institution_cnpj`.
+
+---
+
 # 11. Cenários boleto
 
 ## TS-BSL-001 — Geração de boleto registrado
@@ -1478,6 +1495,22 @@ Os testes devem considerar as seguintes regras operacionais:
 
 **Resultado esperado:**
 - task regenera boletos vencidos e notifica o candidato.
+
+---
+
+## TS-BSL-013 — Estrangeiro sem CPF usa o CNPJ institucional
+
+**Prioridade:** P0
+
+**Pré-condição:**
+- inscrição com `is_foreigner_without_cpf=True` e sem `tax_id` no candidato;
+- `PAYMENT_FOREIGNER_CNPJ`/`PAYMENT_FOREIGNER_NAME` configurados.
+
+**Resultado esperado:**
+- payload SOAP com `tipoSacado=PJ`;
+- `cpfCnpj` igual ao CNPJ institucional (somente dígitos);
+- `nomeSacado` igual ao nome institucional configurado;
+- evento `bank_slip.generated` registra `payer_document_source=institution_cnpj`.
 
 ---
 

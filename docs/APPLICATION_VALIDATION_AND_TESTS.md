@@ -9,6 +9,9 @@ O formulário de inscrição (`ApplicationForm`) deve aplicar estritamente as re
 - **CPF/CNPJ:** obrigatório para candidato sem `codpes` (externo), salvo quando
   marcado `is_foreigner_without_cpf=True` ("Sou estrangeiro(a) e não possuo CPF
   brasileiro"). Candidato com `codpes` (USP) não precisa informar CPF.
+  Nesse caso, Pix e boleto são emitidos com o CNPJ institucional do IME-USP
+  (`PAYMENT_FOREIGNER_CNPJ`, somente dígitos) e `PAYMENT_FOREIGNER_NAME` como
+  pagador PJ.
 - **Semestre:** o `term` do POST é ignorado; o servidor usa sempre
   `AcademicTerm.current()` (semestre vigente explícito por `is_current`).
 - **Janela de Projeto (fail-closed):** `submission_start_date` e

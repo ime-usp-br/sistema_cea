@@ -139,6 +139,10 @@ x-app-environment: &app-environment
   BANK_SLIP_ESTRUTURA_HIERARQUICA: "${BANK_SLIP_ESTRUTURA_HIERARQUICA:-\\DISTRIBUIDOR}"
   BANK_SLIP_SACADO_INFO: "${BANK_SLIP_SACADO_INFO:-Dúvidas: cea@ime.usp.br}"
 
+  # Pagador institucional para estrangeiro sem CPF (Pix e boleto).
+  PAYMENT_FOREIGNER_CNPJ: "${PAYMENT_FOREIGNER_CNPJ:-63025530000880}"
+  PAYMENT_FOREIGNER_NAME: "${PAYMENT_FOREIGNER_NAME:-Universidade de São Paulo - IME-USP}"
+
   # Gateways simulados: somente stacks de teste. Nunca em produção.
   PAYMENT_GATEWAY_FAKE: "${PAYMENT_GATEWAY_FAKE:-False}"
 
