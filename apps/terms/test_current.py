@@ -16,14 +16,16 @@ class CurrentTermTests(TestCase):
         self.assertEqual(AcademicTerm.current(), expected)
         self.assertEqual(AcademicTerm.latest(), expected)
 
-    def test_TST_TERM_002_CURRENT_regressao_first_nao_eh_atual_quando_segundo_existe(
-        self,
-    ) -> None:
+    def test_TST_TERM_002_LISTA_ordem_cronologica_decrescente(self) -> None:
+        from django.core.cache import cache
+
+        cache.clear()
+        older = AcademicTerm.objects.create(year=2025, period="second")
         first = AcademicTerm.objects.create(year=2026, period="first")
         second = AcademicTerm.objects.create(year=2026, period="second")
-        # ``Meta.ordering = ["-year", "period"]`` faz ``first()`` retornar o
-        # 1º semestre do ano mais recente; ``current()`` corrige isso.
-        self.assertEqual(AcademicTerm.objects.first(), first)
+        # A lista usada nos dropdowns força ``-year, -period``, mantendo a
+        # ordem cronológica decrescente: o 2º semestre vem antes do 1º.
+        self.assertEqual(AcademicTerm.cached_list(), [second, first, older])
         self.assertEqual(AcademicTerm.current(), second)
 
     def test_TST_TERM_003_RESOLVE_lhe_term_e_semester_id(self) -> None:

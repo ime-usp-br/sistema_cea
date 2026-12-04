@@ -16,7 +16,7 @@ class AcademicTermAdmin(NoDeleteAdminMixin, admin.ModelAdmin):
         "submission_end_display",
     )
     list_filter = ("year", "period")
-    ordering = ("-year", "period")
+    ordering = ("-year", "-period")
     readonly_fields = (
         "teaching_start_date",
         "teaching_end_date",

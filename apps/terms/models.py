@@ -6,7 +6,7 @@ from django.core.cache import cache
 from django.db import models, transaction
 
 CURRENT_TERM_CACHE_KEY = "cea:academic_term:current"
-TERMS_LIST_CACHE_KEY = "cea:academic_term:list"
+TERMS_LIST_CACHE_KEY = "cea:academic_term:list:v2"
 
 
 class TermSelectionError(ValueError):
@@ -117,7 +117,9 @@ class AcademicTerm(models.Model):
         cached = cache.get(TERMS_LIST_CACHE_KEY)
         if cached is not None:
             return list(cached)
-        terms: list[AcademicTerm] = list(cls.objects.all())
+        terms: list[AcademicTerm] = list(
+            cls.objects.order_by("-year", "-period")
+        )
         cache.set(TERMS_LIST_CACHE_KEY, terms, timeout=300)
         return terms
 

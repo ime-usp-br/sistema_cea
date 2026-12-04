@@ -168,7 +168,10 @@ class MultipleFileField(forms.Field):
 
 
 class ApplicationForm(forms.Form):
-    term = forms.ModelChoiceField(queryset=AcademicTerm.objects.all(), label="Período letivo")
+    term = forms.ModelChoiceField(
+        queryset=AcademicTerm.objects.order_by("-year", "-period"),
+        label="Período letivo",
+    )
     modality = forms.ChoiceField(
         choices=ServiceApplication.Modality.choices,
         widget=forms.RadioSelect,
